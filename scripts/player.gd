@@ -1,0 +1,770 @@
+class_name HunterPlayer
+extends CharacterBody3D
+## Third-person dhampir hunter controller: orbit camera with soft lock-on,
+## spring-arm collision, coyote-time jumping, sprinting, dodge rolls with
+## invulnerability frames, a five-hit light attack chain and respawn safety
+## nets. All combat animation lives in HunterModel.
+
+signal respawned
+signal health_changed(hp: float, max_hp: float)
+signal hurt(amount: float)
+signal died
+signal attack_swung(step: int, world_pos: Vector3)
+signal dodged(world_pos: Vector3)
+signal footstep(world_pos: Vector3, sprinting: bool)
+
+const WALK_SPEED := 3.15
+const RUN_SPEED := 6.35
+const LOCKED_MOVE_SPEED := 3.35
+const JUMP_VELOCITY := 6.3
+const GRAVITY := 19.0
+const ACCEL_GROUND := 24.0
+const ACCEL_AIR := 8.5
+const MOUSE_SENS := 0.0024
+const PITCH_MIN := -1.05
+const PITCH_MAX := 0.34
+const FALL_RECLAIM_Y := -2.3
+
+# --- Camera framing --------------------------------------------------------
+## The eye rides above the hunter's shoulders and looks down the road rather
+## than level with the hips. Lock-on lifts it a little further and keeps the
+## same raised, slightly downward vantage instead of flattening out.
+const CAM_HEIGHT := 1.95
+const CAM_PITCH := -0.24
+const LOCK_CAM_HEIGHT := 2.18
+const LOCK_PITCH_BIAS := 0.06
+
+# --- Combat tuning ---------------------------------------------------------
+const MAX_HP := 100.0
+const HURT_STUN := 0.30
+const HURT_KNOCKBACK := 6.8
+const LOCK_RANGE := 28.0
+const LOCK_BREAK_RANGE := 34.0
+const LOCK_CAM_RATE := 10.0
+const LOCK_SHOULDER := 0.72
+const LOCK_YAW_MAX := 0.28
+const DODGE_DURATION := 0.56
+const DODGE_DIST := 4.4
+const DODGE_BACKSTEP_DIST := 2.7
+const DODGE_IFRAME_START := 0.03
+const DODGE_IFRAME_END := 0.42
+const DODGE_COOLDOWN := 0.16
+## Fraction of the roll after which holding Shift + a direction cancels the
+## stand-up tail and bursts straight into a sprint (i-frames end at 0.75).
+const DODGE_SPRINT_CANCEL := 0.84
+const COMBO_GRACE := 0.55
+
+## Five-hit light attack chain. Every link escalates in damage, reach, lunge,
+## blade glow, screen-shake and silhouette. `hit` is the moment the blade
+## connects, `cancel` the moment a buffered next attack may begin.
+const ATTACKS := [
+	{"name": "Opening Cut", "damage": 14.0, "duration": 0.50, "hit": 0.19, "cancel": 0.30, "lunge": 1.05, "range": 2.55, "arc": 105.0, "fx": "diag_r", "fx_radius": 2.35, "shake": 0.10, "glow": Color(0.62, 0.78, 1.0, 0.95)},
+	{"name": "Rising Riposte", "damage": 17.0, "duration": 0.48, "hit": 0.185, "cancel": 0.30, "lunge": 1.05, "range": 2.60, "arc": 105.0, "fx": "diag_l", "fx_radius": 2.45, "shake": 0.12, "glow": Color(0.68, 0.82, 1.0, 0.95)},
+	{"name": "Heaven's Cleave", "damage": 21.0, "duration": 0.56, "hit": 0.245, "cancel": 0.39, "lunge": 1.30, "range": 2.85, "arc": 72.0, "fx": "vertical", "fx_radius": 2.50, "shake": 0.18, "glow": Color(0.76, 0.86, 1.0, 1.0)},
+	{"name": "Wheel of Vesper", "damage": 26.0, "duration": 0.66, "hit": 0.365, "cancel": 0.52, "lunge": 1.15, "range": 3.05, "arc": 180.0, "fx": "spin", "fx_radius": 2.90, "shake": 0.22, "glow": Color(0.92, 0.86, 0.97, 1.0)},
+	{"name": "Vesper's Verdict", "damage": 34.0, "duration": 0.76, "hit": 0.375, "cancel": 0.55, "lunge": 1.65, "range": 3.30, "arc": 98.0, "fx": "verdict", "fx_radius": 3.30, "shake": 0.34, "glow": Color(1.0, 0.62, 0.42, 1.0)},
+]
+
+var model: HunterModel
+var cam_pivot: Node3D
+var spring_arm: SpringArm3D
+var camera: Camera3D
+var hero_light: OmniLight3D
+
+var yaw := 0.0
+var pitch := CAM_PITCH
+var spring_dist := 5.35
+var _target_spring := 5.35
+var input_locked := false
+var spawn_point := Vector3(0.0, 0.15, 18.0)
+var safe_position := Vector3(0.0, 0.15, 18.0)
+var _safe_timer := 0.0
+var _coyote := 0.0
+var _jump_buffer := 0.0
+var _cam_height := CAM_HEIGHT
+var _shoulder_x := 0.0
+var _land_smooth := 0.0
+var _fall_cooldown := 0.0
+var _step_time := 0.0
+var mouse_captured := false
+
+# --- Combat state ----------------------------------------------------------
+var hp := MAX_HP
+var targets: Array = []
+var lock_target: BridgeGhoul = null
+var fx_parent: Node3D
+
+var _attack_queued := false
+var _combo_buffer := false
+var combo_step := 0
+var combo_window := 0.0
+var _attack_dir := Vector3(0.0, 0.0, -1.0)
+var _attack_hit_done := true
+var _attack_fx_done := true
+
+var _dodge_dir := Vector3.ZERO
+var _dodge_dist := 0.0
+var _dodge_cd := 0.0
+var _dodge_backward := false
+var _sprint_snap := false
+var _hurt_time := 0.0
+var _hurt_knock := Vector3.ZERO
+var _shake := 0.0
+var _fov_punch := 0.0
+
+# Instrumentation read by the automated combat self-test.
+var attack_log: Array = []
+var hit_log: Array = []
+
+
+func _ready() -> void:
+	collision_layer = 2
+	collision_mask = 1
+	floor_max_angle = deg_to_rad(50.0)
+	floor_snap_length = 0.5
+	floor_stop_on_slope = true
+	safe_margin = 0.02
+
+	var col := CollisionShape3D.new()
+	col.name = "BodyCapsule"
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.36
+	cap.height = 1.78
+	col.shape = cap
+	col.position = Vector3(0, 0.89, 0)
+	add_child(col)
+
+	model = HunterModel.new()
+	model.name = "HunterModel"
+	model.rotation.y = PI
+	model.footstep.connect(_on_model_footstep)
+	add_child(model)
+
+	cam_pivot = Node3D.new()
+	cam_pivot.name = "CameraPivot"
+	cam_pivot.position = Vector3(0, 1.52, 0)
+	add_child(cam_pivot)
+
+	spring_arm = SpringArm3D.new()
+	spring_arm.name = "SpringArm"
+	spring_arm.spring_length = spring_dist
+	spring_arm.collision_mask = 1
+	spring_arm.margin = 0.22
+	var sphere := SphereShape3D.new()
+	sphere.radius = 0.24
+	spring_arm.shape = sphere
+	cam_pivot.add_child(spring_arm)
+	spring_arm.add_excluded_object(get_rid())
+
+	camera = Camera3D.new()
+	camera.name = "PlayerCamera"
+	camera.current = true
+	camera.fov = 64.0
+	camera.near = 0.06
+	camera.far = 340.0
+	spring_arm.add_child(camera)
+
+	# A whisper of cool fill light travelling with the camera keeps the dark
+	# costume legible without flattening the moonlit scene.
+	hero_light = OmniLight3D.new()
+	hero_light.name = "HeroFill"
+	hero_light.position = Vector3(0.95, 0.55, -1.2)
+	hero_light.light_color = Color(0.66, 0.72, 1.0)
+	hero_light.light_energy = 3.4
+	hero_light.omni_range = 10.0
+	hero_light.omni_attenuation = 0.85
+	hero_light.light_specular = 0.35
+	hero_light.shadow_enabled = false
+	camera.add_child(hero_light)
+
+	hp = MAX_HP
+	global_position = spawn_point
+	safe_position = spawn_point
+	model.rotation.y = PI
+	_update_camera_transform(0.0)
+	if DisplayServer.get_name() != "headless":
+		set_mouse_captured(true)
+
+
+func _on_model_footstep(world_pos: Vector3, sprinting: bool) -> void:
+	footstep.emit(world_pos, sprinting)
+
+
+func set_mouse_captured(capture: bool) -> void:
+	mouse_captured = capture
+	if capture:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	else:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func set_control_enabled(enabled: bool) -> void:
+	input_locked = not enabled
+	if not enabled:
+		_cancel_actions()
+	elif DisplayServer.get_name() != "headless":
+		set_mouse_captured(true)
+
+
+# ---------------------------------------------------------------------------
+# Public combat requests (also used by the automated QA drivers)
+# ---------------------------------------------------------------------------
+
+func request_attack() -> void:
+	_attack_queued = true
+
+
+func request_lock_toggle() -> void:
+	if input_locked:
+		return
+	if _lock_active():
+		lock_target = null
+	else:
+		lock_target = _find_lock_target()
+
+
+## Starts a dodge roll in `dir` (or a backstep when `dir` is zero). Used by the
+## automated QA driver; in normal play Shift drives the same code path.
+func request_dodge(dir: Vector3 = Vector3.ZERO) -> void:
+	var d := Vector3(dir.x, 0.0, dir.z)
+	_start_dodge(d, d.length() > 0.08)
+
+
+## Starts an attack directly, bypassing input (capture director / QA hook).
+func force_attack(step: int, dir: Vector3 = Vector3.ZERO) -> void:
+	_start_attack(clampi(step, 1, ATTACKS.size()), dir)
+
+
+func stop_combat() -> void:
+	_cancel_actions()
+	_hurt_time = 0.0
+	_hurt_knock = Vector3.ZERO
+
+
+func restore_full_health() -> void:
+	hp = MAX_HP
+	health_changed.emit(hp, MAX_HP)
+
+
+func is_invulnerable() -> bool:
+	return model.dodge_time >= DODGE_IFRAME_START and model.dodge_time <= DODGE_IFRAME_END
+
+
+## Called by enemies. Returns true when the blow actually connected.
+func take_damage(amount: float, from_pos: Vector3) -> bool:
+	if input_locked or hp <= 0.0 or is_invulnerable():
+		return false
+	hp = maxf(0.0, hp - amount)
+	health_changed.emit(hp, MAX_HP)
+	hurt.emit(amount)
+	_shake = maxf(_shake, 0.55)
+	var away := global_position - from_pos
+	away.y = 0.0
+	if away.length() > 0.01:
+		away = away.normalized()
+	else:
+		away = -Vector3(sin(model.rotation.y), 0.0, cos(model.rotation.y))
+	_hurt_knock = away * HURT_KNOCKBACK
+	# Being struck interrupts a swing in progress.
+	if model.attack_step > 0:
+		model.cancel_combat()
+	combo_step = 0
+	combo_window = 0.0
+	_combo_buffer = false
+	_attack_hit_done = true
+	_hurt_time = HURT_STUN
+	if hp <= 0.0:
+		_on_death()
+	return true
+
+
+func _on_death() -> void:
+	died.emit()
+	respawn()
+
+
+# ---------------------------------------------------------------------------
+# Input
+# ---------------------------------------------------------------------------
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and mouse_captured and not input_locked:
+		if not _lock_active():
+			var mm := event as InputEventMouseMotion
+			yaw -= mm.relative.x * MOUSE_SENS
+			pitch -= mm.relative.y * MOUSE_SENS
+			pitch = clampf(pitch, PITCH_MIN, PITCH_MAX)
+	elif event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
+			_target_spring = clampf(_target_spring - 0.45, 3.0, 7.6)
+		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
+			_target_spring = clampf(_target_spring + 0.45, 3.0, 7.6)
+		elif mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
+			if not mouse_captured and not input_locked:
+				# First click after releasing the cursor only recaptures it.
+				set_mouse_captured(true)
+			elif mouse_captured and not input_locked:
+				request_attack()
+		elif mb.button_index == MOUSE_BUTTON_MIDDLE and mb.pressed and not input_locked:
+			if not mouse_captured:
+				set_mouse_captured(true)
+			request_lock_toggle()
+	elif event is InputEventKey:
+		var key := event as InputEventKey
+		if key.pressed and not key.echo and key.keycode == KEY_ESCAPE:
+			set_mouse_captured(not mouse_captured)
+		elif key.pressed and not key.echo and key.keycode == KEY_F1:
+			set_mouse_captured(not mouse_captured)
+
+
+# ---------------------------------------------------------------------------
+# Lock-on helpers
+# ---------------------------------------------------------------------------
+
+func _lock_active() -> bool:
+	return lock_target != null and is_instance_valid(lock_target) and lock_target.is_alive()
+
+
+func _validate_lock() -> void:
+	if lock_target == null:
+		return
+	if not is_instance_valid(lock_target) or not lock_target.is_alive():
+		lock_target = null
+		return
+	var d := global_position.distance_to(lock_target.global_position)
+	if d > LOCK_BREAK_RANGE or absf(lock_target.global_position.y - global_position.y) > 4.5:
+		lock_target = null
+
+
+func _find_lock_target() -> BridgeGhoul:
+	var best: BridgeGhoul = null
+	var best_score := INF
+	var cam_fwd := Vector3(-sin(yaw), 0.0, -cos(yaw))
+	for t in targets:
+		if not is_instance_valid(t) or not t.is_alive():
+			continue
+		var to: Vector3 = t.global_position - global_position
+		to.y = 0.0
+		var d := to.length()
+		if d > LOCK_RANGE or absf(t.global_position.y - global_position.y) > 4.5:
+			continue
+		# Prefer whatever the camera is already looking at, then distance.
+		var facing := cam_fwd.dot(to.normalized()) if d > 0.1 else 1.0
+		var score := d * (1.55 - 0.55 * facing)
+		if score < best_score:
+			best_score = score
+			best = t
+	return best
+
+
+# ---------------------------------------------------------------------------
+# Attack / dodge state machine
+# ---------------------------------------------------------------------------
+
+func _flat(v: Vector3) -> Vector3:
+	var f := Vector3(v.x, 0.0, v.z)
+	return f.normalized() if f.length() > 0.0001 else Vector3(0.0, 0.0, -1.0)
+
+
+func _flat_dir_to(pos: Vector3, fallback: Vector3) -> Vector3:
+	var f := Vector3(pos.x - global_position.x, 0.0, pos.z - global_position.z)
+	return f.normalized() if f.length() > 0.05 else fallback
+
+
+func _flat_dist_to(pos: Vector3) -> float:
+	return Vector2(pos.x - global_position.x, pos.z - global_position.z).length()
+
+
+func _handle_attack_input() -> void:
+	if model.dodge_time >= 0.0 or _hurt_time > 0.0:
+		return
+	if model.attack_step > 0:
+		# Buffer the next link of the chain while the current swing plays out.
+		if model.attack_step < ATTACKS.size():
+			_combo_buffer = true
+		return
+	var next_step := 1
+	if combo_step >= 1 and combo_step < ATTACKS.size() and combo_window > 0.0:
+		next_step = combo_step + 1
+	_start_attack(next_step)
+
+
+func _start_attack(step: int, dir_override: Vector3 = Vector3.ZERO) -> void:
+	step = clampi(step, 1, ATTACKS.size())
+	var cfg: Dictionary = ATTACKS[step - 1]
+	combo_step = step
+	combo_window = 0.0
+	_combo_buffer = false
+	_attack_hit_done = false
+	_attack_fx_done = false
+	_hurt_time = 0.0
+	_dodge_cd = 0.0
+	if dir_override.length() > 0.01:
+		_attack_dir = _flat(dir_override)
+	elif _lock_active():
+		_attack_dir = _flat_dir_to(lock_target.global_position, Vector3(sin(model.rotation.y), 0.0, cos(model.rotation.y)))
+	else:
+		_attack_dir = Vector3(sin(model.rotation.y), 0.0, cos(model.rotation.y))
+	model.rotation.y = atan2(_attack_dir.x, _attack_dir.z)
+	model.start_attack(step, float(cfg["duration"]), float(cfg["hit"]))
+	attack_log.append(step)
+
+
+func _start_dodge(move_dir: Vector3, has_input: bool) -> void:
+	if _dodge_cd > 0.0 or model.dodge_time >= 0.0 or input_locked or _hurt_time > 0.0:
+		return
+	# Rolling cancels a swing in progress and resets the chain.
+	if model.attack_step > 0:
+		model.cancel_combat()
+	combo_step = 0
+	combo_window = 0.0
+	_combo_buffer = false
+	_attack_hit_done = true
+	if has_input and move_dir.length() > 0.05:
+		_dodge_dir = _flat(move_dir)
+		_dodge_dist = DODGE_DIST
+		_dodge_backward = false
+		model.rotation.y = atan2(_dodge_dir.x, _dodge_dir.z)
+	else:
+		# No direction held: a quick backstep away from where the hunter faces.
+		_dodge_dir = -Vector3(sin(model.rotation.y), 0.0, cos(model.rotation.y))
+		_dodge_dist = DODGE_BACKSTEP_DIST
+		_dodge_backward = true
+	model.start_dodge(DODGE_DURATION, _dodge_backward)
+	dodged.emit(global_position)
+
+
+## Ends the roll (naturally or cancelled into a sprint) and resets the chain.
+func _finish_dodge(into_sprint: bool = false) -> void:
+	model.cancel_combat()
+	_dodge_cd = DODGE_COOLDOWN
+	combo_step = 0
+	combo_window = 0.0
+	_combo_buffer = false
+	_sprint_snap = into_sprint
+
+
+func _spawn_slash_fx(step: int, cfg: Dictionary) -> void:
+	attack_swung.emit(step, global_position)
+	if fx_parent == null or not is_instance_valid(fx_parent):
+		return
+	var glow: Color = cfg["glow"]
+	var origin := global_position + Vector3(0.0, 1.08 + 0.025 * float(step), 0.0) + _attack_dir * (0.38 + 0.04 * float(step))
+	CombatFX.slash(fx_parent, origin, atan2(_attack_dir.x, _attack_dir.z), String(cfg["fx"]), float(cfg["fx_radius"]), glow, 0.24 + 0.025 * float(step))
+	if step >= 3:
+		# Heavier links release a pulse of force when the wind-up snaps.
+		CombatFX.impact_ring(fx_parent, global_position + _attack_dir * 1.1, glow, 1.4 + 0.42 * float(step), 0.34)
+
+
+func _resolve_attack_hit(step: int, cfg: Dictionary) -> void:
+	var dmg: float = float(cfg["damage"])
+	var reach: float = float(cfg["range"])
+	var half_arc := deg_to_rad(float(cfg["arc"]) * 0.5)
+	var glow: Color = cfg["glow"]
+	var hits := 0
+	for t in targets:
+		if not is_instance_valid(t) or not t.is_alive():
+			continue
+		var to: Vector3 = t.global_position - global_position
+		if absf(to.y) > 2.3:
+			continue
+		to.y = 0.0
+		var d := to.length()
+		if d > reach + 0.35:
+			continue
+		var ang := _attack_dir.angle_to(to.normalized()) if d > 0.05 else 0.0
+		# A foe practically on top of the hunter always counts as in the arc.
+		if d > 0.75 and ang > half_arc:
+			continue
+		var dealt: float = t.take_damage(dmg, _attack_dir, step)
+		if dealt > 0.0:
+			hits += 1
+			hit_log.append({"step": step, "damage": dealt})
+			if fx_parent != null and is_instance_valid(fx_parent):
+				var hp_pos: Vector3 = t.global_position + Vector3(0.0, 1.2, 0.0) - _attack_dir * 0.35
+				CombatFX.hit_burst(fx_parent, hp_pos, Color(glow.r, glow.g, glow.b, 0.95), 0.9 + 0.28 * float(step))
+				if step >= 4:
+					CombatFX.impact_ring(fx_parent, t.global_position, glow, 1.6 + 0.45 * float(step), 0.38)
+	if hits > 0:
+		_shake = maxf(_shake, float(cfg["shake"]) * (1.0 + 0.45 * float(step - 1)))
+		_fov_punch = 1.0 + 0.25 * float(step)
+
+
+func _cancel_actions() -> void:
+	if model != null and model.is_busy():
+		model.cancel_combat()
+	combo_step = 0
+	combo_window = 0.0
+	_combo_buffer = false
+	_sprint_snap = false
+	_attack_hit_done = true
+	lock_target = null
+
+
+# ---------------------------------------------------------------------------
+# Main loop
+# ---------------------------------------------------------------------------
+
+func _physics_process(delta: float) -> void:
+	_fall_cooldown = maxf(0.0, _fall_cooldown - delta)
+	_dodge_cd = maxf(0.0, _dodge_cd - delta)
+	_hurt_time = maxf(0.0, _hurt_time - delta)
+	combo_window = maxf(0.0, combo_window - delta)
+	if combo_window <= 0.0 and combo_step > 0 and model.attack_step == 0:
+		combo_step = 0
+	_validate_lock()
+
+	# ---- Input direction relative to the camera -----------------------------
+	var input_vec := Vector2.ZERO
+	if not input_locked and _hurt_time <= 0.0:
+		input_vec = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+		if input_vec.length() > 1.0:
+			input_vec = input_vec.normalized()
+	var fwd := Vector3(-sin(yaw), 0.0, -cos(yaw))
+	var right := Vector3(cos(yaw), 0.0, -sin(yaw))
+	var move_dir := fwd * (-input_vec.y) + right * input_vec.x
+	var has_input := move_dir.length() > 0.08
+	if has_input:
+		move_dir = move_dir.normalized()
+
+	# ---- Combat input edges -------------------------------------------------
+	var locked := _lock_active()
+	if not input_locked and _hurt_time <= 0.0:
+		if Input.is_action_just_pressed("dodge"):
+			_start_dodge(move_dir, has_input)
+		if _attack_queued:
+			_handle_attack_input()
+	_attack_queued = false
+
+	# Holding Shift through a roll cancels the stand-up tail the moment the spin
+	# completes, so a roll flows straight into a sprint with no pause. (Sprint
+	# is unavailable while locked on, where movement is a strafe instead.)
+	if model.dodge_time >= 0.0 and not locked and not input_locked and _hurt_time <= 0.0 \
+			and Input.is_action_pressed("sprint") and has_input \
+			and model.dodge_time >= model.dodge_duration * DODGE_SPRINT_CANCEL:
+		_finish_dodge(true)
+
+	# ---- Horizontal velocity by state ---------------------------------------
+	var sprinting := false
+	if model.attack_step > 0:
+		# Attack lunge: drive along the committed swing direction while the
+		# strike is playing, easing off once the target is within blade reach.
+		var cfg: Dictionary = ATTACKS[clampi(model.attack_step - 1, 0, ATTACKS.size() - 1)]
+		var win: Dictionary = model.get_attack_window(model.attack_step)
+		var dur: float = model.attack_duration
+		var t0: float = float(win["hold_end"]) * dur
+		var t1: float = float(win["strike_end"]) * dur
+		var at: float = model.attack_time
+		var lunge_speed := 0.0
+		if at >= t0 and at < t1:
+			var u := clampf((at - t0) / maxf(t1 - t0, 0.001), 0.0, 1.0)
+			lunge_speed = float(cfg["lunge"]) / maxf(t1 - t0, 0.001) * (0.45 + 0.95 * u)
+			if locked:
+				var gap := _flat_dist_to(lock_target.global_position) - 1.35
+				lunge_speed *= clampf(gap / 0.55, 0.0, 1.0)
+		velocity.x = _attack_dir.x * lunge_speed
+		velocity.z = _attack_dir.z * lunge_speed
+		_sprint_snap = false
+	elif model.dodge_time >= 0.0:
+		var q := clampf(model.dodge_time / maxf(model.dodge_duration, 0.001), 0.0, 1.0)
+		var spd: float = _dodge_dist * 2.2 * pow(1.0 - q, 1.2) / maxf(model.dodge_duration, 0.001)
+		velocity.x = _dodge_dir.x * spd
+		velocity.z = _dodge_dir.z * spd
+		_sprint_snap = false
+	elif _hurt_time > 0.0:
+		velocity.x = move_toward(velocity.x, _hurt_knock.x, 16.0 * delta)
+		velocity.z = move_toward(velocity.z, _hurt_knock.z, 16.0 * delta)
+		sprinting = false
+		_sprint_snap = false
+	else:
+		sprinting = Input.is_action_pressed("sprint") and has_input and not input_locked
+		var max_speed := LOCKED_MOVE_SPEED if locked else (RUN_SPEED if sprinting else WALK_SPEED)
+		var target_vel := move_dir * max_speed if (has_input and not input_locked) else Vector3.ZERO
+		if _sprint_snap and sprinting and not locked:
+			# Roll -> sprint is seamless: full run speed on the very first frame
+			# out of the roll, with the stride pose snapped in.
+			velocity.x = target_vel.x
+			velocity.z = target_vel.z
+			model.snap_to_sprint()
+		else:
+			var accel := ACCEL_GROUND if is_on_floor() else ACCEL_AIR
+			velocity.x = move_toward(velocity.x, target_vel.x, accel * delta)
+			velocity.z = move_toward(velocity.z, target_vel.z, accel * delta)
+		_sprint_snap = false
+
+	# ---- Coyote time & jump buffering ---------------------------------------
+	var busy := model.attack_step > 0 or model.dodge_time >= 0.0 or _hurt_time > 0.0
+	var on_floor_now := is_on_floor()
+	if on_floor_now:
+		_coyote = 0.13
+	else:
+		_coyote = maxf(0.0, _coyote - delta)
+	if Input.is_action_just_pressed("jump") and not input_locked and not busy:
+		_jump_buffer = 0.14
+	else:
+		_jump_buffer = maxf(0.0, _jump_buffer - delta)
+	if _jump_buffer > 0.0 and _coyote > 0.0 and not busy:
+		velocity.y = JUMP_VELOCITY
+		_jump_buffer = 0.0
+		_coyote = 0.0
+
+	# ---- Gravity -------------------------------------------------------------
+	if not is_on_floor():
+		velocity.y -= GRAVITY * delta
+		velocity.y = maxf(velocity.y, -32.0)
+	elif velocity.y < 0.0:
+		velocity.y = -1.5 if not on_floor_now else 0.0
+
+	move_and_slide()
+
+	# ---- Facing --------------------------------------------------------------
+	if not input_locked and _hurt_time <= 0.0:
+		if model.attack_step > 0:
+			# Early wind-up can still correct toward the locked foe; the strike
+			# direction itself is committed once the swing begins.
+			var hit_t: float = float(ATTACKS[model.attack_step - 1]["hit"])
+			if locked and model.attack_time < hit_t * 0.55:
+				_attack_dir = _flat_dir_to(lock_target.global_position, _attack_dir)
+				model.rotation.y = lerp_angle(model.rotation.y, atan2(_attack_dir.x, _attack_dir.z), 1.0 - exp(-22.0 * delta))
+		elif model.dodge_time < 0.0:
+			if locked:
+				# Strafing around the locked target: body keeps facing it.
+				var to_t := lock_target.global_position - global_position
+				model.rotation.y = lerp_angle(model.rotation.y, atan2(to_t.x, to_t.z), 1.0 - exp(-16.0 * delta))
+			elif has_input:
+				var target_angle := atan2(move_dir.x, move_dir.z)
+				model.rotation.y = lerp_angle(model.rotation.y, target_angle, 1.0 - exp(-13.0 * delta))
+
+	# ---- Animation (advances attack / dodge timelines) -----------------------
+	var horiz_speed := Vector2(velocity.x, velocity.z).length()
+	model.animate(delta, horiz_speed, is_on_floor(), velocity.y, sprinting and horiz_speed > 4.2)
+	_update_combat_timeline(delta)
+
+	# ---- Safe checkpoint & falling into the ravine ---------------------------
+	_safe_timer -= delta
+	if _safe_timer <= 0.0:
+		_safe_timer = 0.3
+		if is_on_floor() and global_position.y > -0.4 and velocity.length() < 12.0:
+			safe_position = global_position
+	# The cursed water sits at y = -2.75 and the ravine bed (-4.6) is walkable,
+	# so the hunter is reclaimed by the water as soon as they sink to its surface.
+	if global_position.y < FALL_RECLAIM_Y and _fall_cooldown <= 0.0:
+		respawn()
+
+	_update_camera_transform(delta)
+
+
+func _update_combat_timeline(delta: float) -> void:
+	_fov_punch = maxf(0.0, _fov_punch - delta * 4.5)
+	_shake = maxf(0.0, _shake - delta * 2.6)
+
+	if model.attack_step > 0:
+		var step: int = model.attack_step
+		var cfg: Dictionary = ATTACKS[step - 1]
+		var at: float = model.attack_time
+		# Slash crescent at the instant the wind-up releases into the strike.
+		if not _attack_fx_done:
+			var win: Dictionary = model.get_attack_window(step)
+			if at >= float(win["hold_end"]) * model.attack_duration:
+				_attack_fx_done = true
+				_spawn_slash_fx(step, cfg)
+		# Single hit check per swing at the blade's contact frame.
+		if not _attack_hit_done and at >= float(cfg["hit"]):
+			_attack_hit_done = true
+			_resolve_attack_hit(step, cfg)
+		# Buffered chain link: cancel the recovery once the strike has landed.
+		if _combo_buffer and step < ATTACKS.size() and at >= float(cfg["cancel"]):
+			_start_attack(step + 1)
+			return
+		if at >= model.attack_duration:
+			model.cancel_combat()
+			_combo_buffer = false
+			if step < ATTACKS.size():
+				combo_step = step
+				combo_window = COMBO_GRACE
+			else:
+				combo_step = 0
+				combo_window = 0.0
+		return
+
+	if model.dodge_time >= 0.0:
+		if model.dodge_time >= model.dodge_duration:
+			_finish_dodge(false)
+
+
+func _update_camera_transform(delta: float) -> void:
+	spring_dist = lerpf(spring_dist, _target_spring, 1.0 - exp(-delta * 8.0)) if delta > 0.0 else _target_spring
+	spring_arm.spring_length = spring_dist
+	var base_height := CAM_HEIGHT
+	var shoulder_target := 0.0
+	if delta > 0.0 and _lock_active() and not input_locked:
+		# Soft lock-on: an over-the-shoulder framing that keeps the target near
+		# the centre of view while the hunter slides to the left of the reticle.
+		# The eye is lifted a touch higher than free-look so the lock-on shot
+		# still looks down on the hunter from above.
+		base_height = LOCK_CAM_HEIGHT
+		var focus: Vector3 = lock_target.get_lock_point()
+		# Sideways camera offset: full shoulder clearance at range, easing off
+		# when toe-to-toe so the view never orbits far around a close target.
+		var dist_flat := _flat_dist_to(lock_target.global_position)
+		var shoulder := clampf(dist_flat * tan(LOCK_YAW_MAX), 0.0, LOCK_SHOULDER)
+		var right := Vector3(cos(yaw), 0.0, -sin(yaw))
+		var dx := focus.x - (global_position.x + right.x * shoulder)
+		var dz := focus.z - (global_position.z + right.z * shoulder)
+		var flat := Vector2(dx, dz).length()
+		if flat > 0.05:
+			yaw = lerp_angle(yaw, atan2(-dx, -dz), 1.0 - exp(-LOCK_CAM_RATE * delta))
+		var dy := (focus.y - 0.22) - (global_position.y + base_height)
+		var want_pitch := clampf(atan2(dy, maxf(flat, 0.8)) - LOCK_PITCH_BIAS, -0.52, 0.14)
+		pitch = lerpf(pitch, want_pitch, 1.0 - exp(-7.5 * delta))
+		shoulder_target = shoulder
+	# Smooth only the vertical follow so stairs feel silky; X/Z stay tight.
+	_cam_height = lerpf(_cam_height, base_height, 1.0 - exp(-delta * 12.0)) if delta > 0.0 else base_height
+	_shoulder_x = lerpf(_shoulder_x, shoulder_target, 1.0 - exp(-delta * 9.0)) if delta > 0.0 else shoulder_target
+	var sh := _shake * _shake if delta > 0.0 else 0.0
+	var sh_off := Vector3.ZERO
+	var sh_rot := Vector3.ZERO
+	if sh > 0.0:
+		sh_off = Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), 0.0) * sh * 0.22
+		sh_rot = Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * sh * 0.030
+	cam_pivot.position = Vector3(_shoulder_x + sh_off.x, _cam_height + sh_off.y, 0.0)
+	cam_pivot.rotation = Vector3(pitch + sh_rot.x, yaw + sh_rot.y, sh_rot.z)
+	# FOV kick: tightens into heavy swings and punches out on impact.
+	var target_fov := 64.0
+	if model.attack_step > 0:
+		target_fov = 64.0 - 0.55 * float(model.attack_step) - _fov_punch * 1.5
+	elif Vector2(velocity.x, velocity.z).length() > 4.5 and Input.is_action_pressed("sprint") and not _lock_active():
+		target_fov = 67.0
+	camera.fov = lerpf(camera.fov, target_fov, 1.0 - exp(-delta * 6.0)) if delta > 0.0 else 64.0
+
+
+func respawn() -> void:
+	_fall_cooldown = 1.0
+	velocity = Vector3.ZERO
+	_cancel_actions()
+	_hurt_time = 0.0
+	_hurt_knock = Vector3.ZERO
+	_shake = 0.0
+	hp = MAX_HP
+	health_changed.emit(hp, MAX_HP)
+	global_position = safe_position + Vector3(0.0, 0.35, 0.0)
+	respawned.emit()
+
+
+## Used by the automated capture tool to frame specific shots.
+func teleport(pos: Vector3, look_yaw: float, look_pitch: float = -0.20) -> void:
+	_cancel_actions()
+	_hurt_time = 0.0
+	_hurt_knock = Vector3.ZERO
+	velocity = Vector3.ZERO
+	global_position = pos
+	safe_position = pos
+	yaw = look_yaw
+	pitch = look_pitch
+	_target_spring = spring_dist
+	_cam_height = CAM_HEIGHT
+	_shoulder_x = 0.0
+	_shake = 0.0
+	_fov_punch = 0.0
+	_update_camera_transform(0.0)

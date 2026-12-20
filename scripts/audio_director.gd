@@ -1,0 +1,305 @@
+class_name GameAudio
+extends Node
+## Central audio for Crimson Vesper: a two-deck score that crossfades between
+## the title, exploration and combat themes, a pool of positional one-shots
+## for sword swings, footsteps, claws and impacts, and non-positional UI
+## blips. Volumes are split across the Master / Music / Sound buses and the
+## player's choices are saved to user://audio_settings.cfg.
+
+const MUSIC_TITLE: AudioStream = preload("res://assets/music/castle3_song.ogg")
+const MUSIC_EXPLORE: AudioStream = preload("res://assets/music/castle1_song.ogg")
+const MUSIC_COMBAT: AudioStream = preload("res://assets/music/castle2_song.ogg")
+
+const SFX_ATTACKS: Array = [
+	preload("res://assets/sfx/attack1.ogg"),
+	preload("res://assets/sfx/attack2.ogg"),
+	preload("res://assets/sfx/attack3.ogg"),
+	preload("res://assets/sfx/attack4.ogg"),
+]
+const SFX_ENEMY_HIT: AudioStream = preload("res://assets/sfx/enemyHit.ogg")
+const SFX_FOOTSTEP: AudioStream = preload("res://assets/sfx/footstep.ogg")
+const SFX_UI_HOVER: AudioStream = preload("res://assets/sfx/ui_menu_hover.ogg")
+const SFX_UI_CONFIRM: AudioStream = preload("res://assets/sfx/ui_menu_confirm.ogg")
+
+const BUS_MASTER := "Master"
+const BUS_MUSIC := "Music"
+const BUS_SOUND := "Sound"
+const SETTINGS_PATH := "user://audio_settings.cfg"
+
+const TITLE_DB := -23.0
+const EXPLORE_DB := -20.0
+const COMBAT_DB := -20.0
+const MUSIC_FADE := 1.4
+const SILENT_DB := -60.0
+const SFX_VOICES := 12
+
+# Per-sound levels in dB, applied on top of the Sound bus volume. To make a
+# sound quieter by N dB, lower its constant by N here (e.g. FOOTSTEP_WALK_DB
+# from -7.0 to -12.0 makes walking footfalls 5 dB softer).
+const ATTACK_DB := -5.0
+const ENEMY_HIT_DB := -2.0
+const HURT_DB := -1.0
+const ENEMY_SWING_DB := -6.0
+const GHOST_DEATH_DB := 1.0
+const DODGE_DB := -14.0
+const FOOTSTEP_WALK_DB := -7.0
+const FOOTSTEP_SPRINT_DB := -4.0
+const UI_HOVER_DB := -20.0
+const UI_CONFIRM_DB := -15.0
+
+var _deck: Array[AudioStreamPlayer] = []
+var _active_deck := 0
+var _music_mode := ""
+var _music_tween: Tween
+
+var _voices: Array[AudioStreamPlayer3D] = []
+var _next_voice := 0
+var _ui_voice: AudioStreamPlayer
+var _step_flip := 0
+
+## Linear 0..1 volumes per bus, persisted in user://audio_settings.cfg.
+var volumes := {BUS_MASTER: 1.0, BUS_MUSIC: 1.0, BUS_SOUND: 1.0}
+
+## Resource paths of every one-shot fired this run (read by the self-tests).
+var play_log: Array = []
+## Resource paths of every menu blip fired this run (read by `--menutest`).
+var ui_play_log: Array = []
+
+
+func _ready() -> void:
+	# Music and menu sounds must keep playing while the scene tree is paused.
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_ensure_buses()
+
+	for stream in [MUSIC_TITLE, MUSIC_EXPLORE, MUSIC_COMBAT]:
+		if stream is AudioStreamOggVorbis:
+			(stream as AudioStreamOggVorbis).loop = true
+
+	for i in range(2):
+		var deck := AudioStreamPlayer.new()
+		deck.name = "MusicDeck%d" % i
+		deck.bus = &"Music"
+		deck.volume_db = SILENT_DB
+		add_child(deck)
+		_deck.append(deck)
+
+	for i in range(SFX_VOICES):
+		var voice := AudioStreamPlayer3D.new()
+		voice.name = "SfxVoice%d" % i
+		voice.bus = &"Sound"
+		voice.unit_size = 7.0
+		voice.max_distance = 55.0
+		voice.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+		voice.panning_strength = 0.85
+		add_child(voice)
+		_voices.append(voice)
+
+	_ui_voice = AudioStreamPlayer.new()
+	_ui_voice.name = "UiVoice"
+	_ui_voice.bus = &"Sound"
+	add_child(_ui_voice)
+
+	_load_volumes()
+
+
+# ---------------------------------------------------------------------------
+# Buses and volume settings
+# ---------------------------------------------------------------------------
+
+## The buses normally come from default_bus_layout.tres (Master > Music, Sound);
+## create them at runtime if the project was launched without that layout.
+func _ensure_buses() -> void:
+	for bus_name in [BUS_MUSIC, BUS_SOUND]:
+		if AudioServer.get_bus_index(bus_name) == -1:
+			AudioServer.add_bus()
+			var idx := AudioServer.bus_count - 1
+			AudioServer.set_bus_name(idx, bus_name)
+			AudioServer.set_bus_send(idx, BUS_MASTER)
+
+
+func _load_volumes() -> void:
+	var cfg := ConfigFile.new()
+	var err := cfg.load(SETTINGS_PATH)
+	for bus_name in volumes.keys():
+		var v := 1.0
+		if err == OK:
+			v = float(cfg.get_value("volumes", bus_name, 1.0))
+		volumes[bus_name] = clampf(v, 0.0, 1.0)
+		_apply_volume(bus_name)
+
+
+func _save_volumes() -> void:
+	var cfg := ConfigFile.new()
+	for bus_name in volumes.keys():
+		cfg.set_value("volumes", bus_name, float(volumes[bus_name]))
+	cfg.save(SETTINGS_PATH)
+
+
+func _apply_volume(bus_name: String) -> void:
+	var idx := AudioServer.get_bus_index(bus_name)
+	if idx < 0:
+		return
+	var v: float = float(volumes[bus_name])
+	AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(v, 0.0001)))
+	AudioServer.set_bus_mute(idx, v <= 0.001)
+
+
+## Sets a bus volume from a linear 0..1 value, applies it immediately and saves.
+func set_volume(bus_name: String, linear: float) -> void:
+	if not volumes.has(bus_name):
+		return
+	volumes[bus_name] = clampf(linear, 0.0, 1.0)
+	_apply_volume(bus_name)
+	_save_volumes()
+
+
+func get_volume(bus_name: String) -> float:
+	return float(volumes.get(bus_name, 1.0))
+
+
+# ---------------------------------------------------------------------------
+# Score
+# ---------------------------------------------------------------------------
+
+## Crossfades into the combat theme while `active`, otherwise the exploration
+## theme. Safe to call every frame: only an actual change starts a new fade.
+func set_combat(active: bool) -> void:
+	_set_music("combat" if active else "explore")
+
+
+func play_title_music() -> void:
+	_set_music("title")
+
+
+func play_explore_music() -> void:
+	_set_music("explore")
+
+
+func _set_music(mode: String) -> void:
+	if mode == _music_mode:
+		return
+	_music_mode = mode
+	match mode:
+		"title":
+			_crossfade(MUSIC_TITLE, TITLE_DB)
+		"combat":
+			_crossfade(MUSIC_COMBAT, COMBAT_DB)
+		_:
+			_crossfade(MUSIC_EXPLORE, EXPLORE_DB)
+
+
+func _crossfade(stream: AudioStream, target_db: float) -> void:
+	var incoming: AudioStreamPlayer = _deck[1 - _active_deck]
+	var outgoing: AudioStreamPlayer = _deck[_active_deck]
+	if _music_tween and _music_tween.is_valid():
+		_music_tween.kill()
+	incoming.stream = stream
+	incoming.volume_db = SILENT_DB
+	incoming.play()
+	_music_tween = create_tween()
+	_music_tween.set_parallel(true)
+	_music_tween.tween_property(outgoing, "volume_db", SILENT_DB, MUSIC_FADE)
+	_music_tween.tween_property(incoming, "volume_db", target_db, MUSIC_FADE)
+	_music_tween.chain().tween_callback(outgoing.stop)
+	_active_deck = 1 - _active_deck
+
+
+# ---------------------------------------------------------------------------
+# One-shots
+# ---------------------------------------------------------------------------
+
+## Sword whoosh for a link of the five-hit chain. Each of the first four links
+## has its own sample; the finisher reuses the heaviest one, pitched down.
+func play_attack(step: int, world_pos: Vector3) -> void:
+	var idx := clampi(step - 1, 0, SFX_ATTACKS.size() - 1)
+	var pitch := 1.0 + randf_range(-0.04, 0.04)
+	var db := ATTACK_DB
+	if step >= SFX_ATTACKS.size():
+		pitch *= 0.90
+		db += 2.0
+	_one_shot(SFX_ATTACKS[idx], world_pos, db, pitch)
+
+
+func play_enemy_hit(world_pos: Vector3) -> void:
+	_one_shot(SFX_ENEMY_HIT, world_pos, ENEMY_HIT_DB, randf_range(0.96, 1.05))
+
+
+## The hunter taking a blow: the impact sample pitched down into a body thud.
+func play_hurt(world_pos: Vector3) -> void:
+	_one_shot(SFX_ENEMY_HIT, world_pos, HURT_DB, 0.72)
+
+
+## Claw wind-up releasing into the strike. Rake is a light swipe, slam a heavy
+## downward blow, so each gets its own pitch.
+func play_enemy_swing(world_pos: Vector3, variant: int) -> void:
+	var pitch := 0.80 if variant == 0 else 0.66
+	_one_shot(SFX_ATTACKS[1] if variant == 0 else SFX_ATTACKS[2], world_pos, ENEMY_SWING_DB, pitch)
+
+
+func play_ghoul_death(world_pos: Vector3) -> void:
+	_one_shot(SFX_ENEMY_HIT, world_pos, GHOST_DEATH_DB, 0.55)
+	_one_shot(SFX_ATTACKS[3], world_pos, -4.0, 0.62)
+
+
+## Quiet cloth-and-blade whoosh as the hunter rolls.
+func play_dodge(world_pos: Vector3) -> void:
+	_one_shot(SFX_ATTACKS[0], world_pos, DODGE_DB, 1.45)
+
+
+## A footfall: left and right alternate pitch for a natural stride, and a
+## sprint lands harder and louder than a walk.
+func play_footstep(world_pos: Vector3, sprinting: bool) -> void:
+	var pitch := (0.94 if _step_flip == 0 else 1.06) * randf_range(0.97, 1.03)
+	_step_flip = 1 - _step_flip
+	_one_shot(SFX_FOOTSTEP, world_pos, FOOTSTEP_SPRINT_DB if sprinting else FOOTSTEP_WALK_DB, pitch)
+
+
+func play_ui_hover() -> void:
+	_ui_one_shot(SFX_UI_HOVER, UI_HOVER_DB)
+
+
+func play_ui_confirm() -> void:
+	_ui_one_shot(SFX_UI_CONFIRM, UI_CONFIRM_DB)
+
+
+func _ui_one_shot(stream: AudioStream, db: float) -> void:
+	if _ui_voice == null:
+		return
+	_ui_voice.stop()
+	_ui_voice.stream = stream
+	_ui_voice.volume_db = db
+	_ui_voice.pitch_scale = 1.0
+	_ui_voice.play()
+	ui_play_log.append(stream.resource_path)
+
+
+func _one_shot(stream: AudioStream, world_pos: Vector3, db: float, pitch: float) -> void:
+	var voice := _voices[_next_voice]
+	_next_voice = (_next_voice + 1) % _voices.size()
+	voice.stop()
+	voice.stream = stream
+	voice.global_position = world_pos
+	voice.volume_db = db
+	voice.pitch_scale = pitch
+	voice.play()
+	play_log.append(stream.resource_path)
+
+
+func _exit_tree() -> void:
+	shutdown()
+
+
+## Stops the score and every voice and releases the streams so the audio server
+## holds nothing when the game quits. Call a frame or two before quitting.
+func shutdown() -> void:
+	if _music_tween and _music_tween.is_valid():
+		_music_tween.kill()
+	for deck in _deck:
+		deck.stop()
+		deck.stream = null
+	for voice in _voices:
+		voice.stop()
+		voice.stream = null
+	if _ui_voice != null:
+		_ui_voice.stop()
+		_ui_voice.stream = null

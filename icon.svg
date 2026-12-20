@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <radialGradient id="sky" cx="50%" cy="42%" r="70%">
+      <stop offset="0%" stop-color="#3a0f2c"/>
+      <stop offset="55%" stop-color="#160a24"/>
+      <stop offset="100%" stop-color="#070511"/>
+    </radialGradient>
+    <radialGradient id="moon" cx="42%" cy="38%" r="65%">
+      <stop offset="0%" stop-color="#ffb27a"/>
+      <stop offset="45%" stop-color="#e8452f"/>
+      <stop offset="100%" stop-color="#8c1220"/>
+    </radialGradient>
+    <radialGradient id="halo" cx="50%" cy="50%" r="50%">
+      <stop offset="55%" stop-color="#ff3b2f" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#ff3b2f" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="blade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f4e9df"/>
+      <stop offset="100%" stop-color="#8f8496"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="124" height="124" rx="18" fill="url(#sky)" stroke="#5b1a2c" stroke-width="3"/>
+  <circle cx="86" cy="38" r="36" fill="url(#halo)"/>
+  <circle cx="86" cy="38" r="21" fill="url(#moon)"/>
+  <circle cx="79" cy="33" r="3.2" fill="#a01c22" opacity="0.5"/>
+  <circle cx="93" cy="45" r="4.4" fill="#a01c22" opacity="0.42"/>
+  <circle cx="94" cy="29" r="1.8" fill="#ffd9ae" opacity="0.7"/>
+  <g fill="#ffe9d6">
+    <circle cx="18" cy="20" r="1.1"/>
+    <circle cx="40" cy="14" r="0.9"/>
+    <circle cx="56" cy="28" r="1.0"/>
+    <circle cx="30" cy="38" r="0.8"/>
+    <circle cx="114" cy="72" r="0.9"/>
+    <circle cx="16" cy="58" r="0.8"/>
+  </g>
+  <!-- Cathedral silhouette -->
+  <path d="M4 112 L4 104 L16 98 L22 86 L22 98 L30 100 L34 90 L38 100 L52 104 L52 112 Z" fill="#0b0716" opacity="0.85"/>
+  <path d="M96 112 L96 102 L106 98 L110 84 L114 98 L124 102 L124 112 Z" fill="#0b0716" opacity="0.85"/>
+  <!-- Greatsword planted behind the hunter -->
+  <rect x="61.5" y="34" width="5" height="62" fill="url(#blade)"/>
+  <polygon points="64,24 69.5,36 58.5,36" fill="#f4e9df"/>
+  <rect x="49" y="42" width="30" height="4.6" rx="2" fill="#b98d4e"/>
+  <rect x="61.5" y="46" width="5" height="9" fill="#5a2228"/>
+  <circle cx="64" cy="57" r="3.4" fill="#c9a15c"/>
+  <!-- Hunter silhouette -->
+  <ellipse cx="64" cy="66" rx="35" ry="8.5" fill="#090612"/>
+  <path d="M49 65 C50 53 56 47 64 47 C72 47 78 53 79 65 Z" fill="#090612"/>
+  <rect x="50.5" y="60" width="27" height="3.6" fill="#b3202f"/>
+  <ellipse cx="64" cy="70.5" rx="13" ry="7.5" fill="#0d0818"/>
+  <!-- High collar -->
+  <path d="M51 74 L58 73 L60 91 L49 94 Z" fill="#2a0f22"/>
+  <path d="M77 74 L70 73 L68 91 L79 94 Z" fill="#2a0f22"/>
+  <!-- Scarf -->
+  <path d="M60 78 C48 80 40 76 30 82 C40 84 50 85 60 84 Z" fill="#c81f30"/>
+  <path d="M60 82 C50 88 42 90 34 98 C46 95 54 92 62 86 Z" fill="#8f1424"/>
+  <!-- Torso / cloak -->
+  <path d="M52 80 C46 92 44 104 42 112 L86 112 C84 104 82 92 76 80 C70 86 58 86 52 80 Z" fill="#0c0816"/>
+  <path d="M57 82 L55 110 L66 110 L66 82 Z" fill="#8f1424"/>
+  <path d="M64 86 L70 112 L64 112 Z" fill="#e0a24a" opacity="0.35"/>
+  <!-- Pauldron -->
+  <path d="M76 80 C84 80 88 86 88 93 L79 95 C78 88 77 84 74 82 Z" fill="#1c1630"/>
+  <circle cx="82" cy="87" r="2.4" fill="#d8b06a"/>
+  <!-- Crimson gem -->
+  <circle cx="64" cy="94" r="4" fill="#ff4b3a"/>
+  <circle cx="63" cy="93" r="1.4" fill="#ffd2b0"/>
+  <rect x="2" y="112" width="124" height="14" rx="0" fill="#07040f"/>
+  <rect x="2" y="112" width="124" height="14" fill="none"/>
+  <path d="M2 126 L2 118 Q2 112 12 112 L116 112 Q126 112 126 118 L126 126 Z" fill="#07040f"/>
+  <rect x="2" y="2" width="124" height="124" rx="18" fill="none" stroke="#6b1d2f" stroke-width="3"/>
+</svg>
