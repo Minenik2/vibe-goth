@@ -31,29 +31,76 @@ time. The only bundled media are the hand-made score and sword/impact/footstep/m
 | **Space** | Jump |
 | **Mouse** | Orbit the camera (ignored while locked on) |
 | **Mouse wheel** | Zoom in / out |
-| **Tab** (in game) | Open the pause menu (Resume / Options / Exit to Menu) |
-| **Tab** / **Esc** (in menu) | Back out one step (close Options, then resume) |
+| **Tab** (in game) | Open the pause menu (Resume / Save Game / Load Game / Options / Exit to Menu) |
+| **Tab** / **Esc** (in menu) | Back out one step (close Save / Load or Options, then resume) |
 | **Esc** or **F1** | Release / recapture the mouse cursor |
 | **Left mouse** (cursor released) | Recapture the mouse |
-| **H** | Show / hide the controls panel |
 | **F2** | Toggle the PS2-style pixelation / posterization filter |
 | **R** | Begin again (after the ending) |
 
-## Title screen, pause menu and volume
+These are the default bindings. Every action except **Mouse** look, **Mouse wheel** zoom and
+**Esc** back/cancel can be rebound in **Options → Controls** — movement, sprint, dodge, jump,
+attack, lock-on, pause menu, the PSX filter toggle, release cursor and begin again.
+Attack and lock-on can be moved off the mouse buttons onto keys (and vice versa).
 
-The game opens on the **title screen** over the live outskirts: *Enter the Outskirts*,
-*Options* and *Quit to Desktop*. *Enter the Outskirts* fades in the opening title card, the HUD
-and the exploration score. Pressing **Tab** during play opens the pause menu with *Resume*,
-*Options* and *Exit to Menu*; the world, enemies and combat HUD freeze while it is open. **Tab**
-or **Esc** backs out one step (closing Options first, then resuming), and every button works
-with the mouse or keyboard focus; hovering/focusing a button or slider plays the hover blip and
-confirming plays the confirm blip.
+## Title screen, pause menu and settings
 
-Options holds three sliders — **Master**, **Sound** (every sound effect, including footsteps
-and menu blips) and **Music** (the score). They drive the `Master`, `Sound` and `Music` audio
-buses defined in `default_bus_layout.tres` (`Sound` and `Music` both feed `Master`), are applied
-immediately and are saved to `user://audio_settings.cfg`, so they survive restarts. The slider
-is linear: 50% ≈ −6 dB, 25% ≈ −12 dB.
+The game opens on the **title screen** over the live outskirts: **Continue**, **New Game**,
+**Load Game**, **Options** and **Quit to Desktop**. **Continue** loads the newest save slot and
+is greyed out until a save exists; **Load Game** opens the scrollable save-slot list and is
+also greyed out without saves. **New Game** fades in the opening title card, the HUD and the
+exploration score. Pressing **Tab** during play opens the pause menu with **Resume**,
+**Save Game**, **Load Game**, **Options** and **Exit to Menu**; the world, enemies and combat
+HUD freeze while it is open. **Tab** or **Esc** backs out one step (closing the Save / Load
+panel or Options first, then resuming), and every button works with the mouse or keyboard
+focus; hovering/focusing a button or slider plays the hover blip and confirming plays the
+confirm blip.
+
+Options has three tabs:
+
+- **Audio** — the three volume sliders: **Master**, **Sound** (every sound effect, including
+  footsteps and menu blips) and **Music** (the score). They drive the `Master`, `Sound` and
+  `Music` audio buses defined in `default_bus_layout.tres` (`Sound` and `Music` both feed
+  `Master`), are applied immediately and are saved to `user://audio_settings.cfg`, so they
+  survive restarts. The slider is linear: 50% ≈ −6 dB, 25% ≈ −12 dB.
+- **Display** — a **PSX Filter** toggle (**ON** / **OFF**) for the low-resolution pixel grid,
+  posterized colour and ordered dithering of the 2001-console presentation pass. Turning it
+  off gives a crisp image; the choice is saved to `user://game_settings.cfg` and restored on
+  launch. In play, **F2** (or whatever `toggle_filter` is bound to) toggles it too.
+- **Controls** — the full control list. Every rebindable action is shown with its current
+  binding; click a binding button, then press the key or mouse button you want. **Esc** cancels
+  the prompt, assigning an input that another action already uses removes it from that action
+  (which then reads **UNBOUND** until rebound), and **Reset Defaults** restores every built-in
+  binding. Camera look, mouse-wheel zoom and the **Esc** back/cancel key are shown for
+  reference but stay fixed. Bindings are applied immediately, update the in-game lock-on
+  prompt, and persist in `user://game_settings.cfg`. The Controls list scrolls when needed.
+
+### Save and Load
+
+Save slots live in the main and pause menus (not in Options) and are stored together in
+`user://savegame.cfg`:
+
+- **Title screen** — **Continue** loads the newest slot in one click (newest = latest save
+  time). **Load Game** opens the **Load Slots** panel: a scrollable list of every save slot,
+  newest first, each row showing the slot number, save date/time and a one-line summary.
+  Clicking a slot or pressing Enter on it loads that journey and starts play immediately.
+- **Pause menu** — **Save Game** opens the same panel in save mode. At the top, **New Save
+  Slot** creates a fresh slot (Slot 01, Slot 02, …); the scrollable list below shows existing
+  slots as **Overwrite Slot NN** rows so a journey can be saved into an existing slot in place.
+  Saving confirms the slot written under the list. **Load Game** opens the Load Slots panel
+  right from the pause menu. Saving is blocked during the ending and up to 20 slots are
+  supported; the list scrolls as soon as more slots exist than fit on screen.
+- A save stores the hunter's position, facing, camera angles, safe ground and vitality, every
+  living ghoul's health, post and facing, whether the ghoul was felled, the state of Chaythe's
+  doors (open, sealed, or the pending unlock after the kill), parked relic flags, collected
+  count and play time. Its summary looks like *The doors of Chaythe stand open · 04:12*.
+- Loading closes the menu, restores the saved world exactly (reopening or re-sealing the
+  doors, respawning or clearing the ghouls), puts the hunter back at the saved spot with the
+  saved health and camera, skips the opening title card, and resumes play with the exploration
+  / combat score.
+- Loading never touches your volume, display or control settings. Old single-slot saves from the earlier format
+  are read as **Slot 01** and upgraded to the multi-slot layout on the next save. The test
+  modes and screenshot director back up and restore the existing save file before they run.
 
 Where to change volumes in dB:
 - **Per sound** — the constants at the top of `scripts/audio_director.gd`: `ATTACK_DB`,
@@ -110,13 +157,18 @@ the gate still opens only when the ghoul is defeated.
 ## Combat on the moon bridge
 
 A **Bridge Ghoul** — a hunched, ember-eyed corpse in rags — paces the middle of the bridge.
-It notices you within about 12 m, lopes at you, and swipes or slams when it gets close.
-It is a complete, self-contained duel: dodge its blows, chain five escalating sword strikes,
-and cut it down before it wears you out. Its death is what parts the cathedral doors.
+It notices you within about 12 m, lopes at you, and swipes or slams when it gets close. It is
+not tied to the bridge: lure it and it will follow you back along the processional way or up
+the cathedral stair (though it gives up and shambles home if you draw it too far away). It is
+a complete, self-contained duel: dodge its blows, chain five escalating sword strikes, and cut
+it down before it wears you out. Its death is what parts the cathedral doors.
 
 ### Lock-on
 
 Press **middle mouse** to lock on to the nearest enemy in front of the hunter (up to 28 m).
+As you approach a living ghoul, a prompt appears at the bottom centre of the screen — by
+default *"middle mouse button to lock onto target"* — naming whatever input is currently bound
+to lock-on. It fades away once you lock on (or when the ghoul is dead or out of range).
 The camera swings over the right shoulder so the ghoul sits near the centre of the screen
 with a slowly turning crimson reticle drawn on it; mouse look is suspended, the hunter
 strafes while still facing the target, and every attack lunges straight at it.
@@ -152,7 +204,7 @@ five-hit string fells it from full. Hits 1–3 flinch the ghoul (brief stagger a
 but they never cancel a blow it has already started); hit 4 staggers it longer; hit 5
 flings it back and staggers it for almost a second. Every strike pops an escalating,
 colour-coded damage number over the ghoul and drains the top-centre enemy bar; the hunter's
-own vitality sits at the bottom left.
+own vitality sits in the top-left corner.
 
 ### Dodge
 
@@ -174,7 +226,7 @@ as each wind-up builds: a quick two-claw **Rake** (20 damage) and a heavier over
 
 ### Getting hit, falling and dying
 
-The hunter has 100 vitality (shown bottom left). A ghoul's blow costs 20 or 26, interrupts
+The hunter has 100 vitality (shown top left). A ghoul's blow costs 20 or 26, interrupts
 the current attack, knocks the hunter back and flashes a crimson vignette. If vitality
 reaches zero, the hunter collapses and is returned to the last safe ground with full health;
 the ghoul resets to its post on the bridge. A slain ghoul stays dead — its body topples
@@ -200,19 +252,23 @@ The score and all combat audio are hand-made and live in `assets/music/` and `as
   death.
 - **Ghoul claws**: the Rake reuses a light swing sample pitched down; the Slam uses the heavier
   sample pitched lower still, triggered exactly as each telegraphed wind-up releases.
-- **Roll**: a quiet cloth-and-blade whoosh under each dodge.
+- **Dash**: `dash.ogg` plays under each dodge roll, on its own non-positional voice at the flat
+  `DODGE_DB` level (no 3D distance falloff or panning), exactly as authored.
 - **Footsteps**: `footstep.ogg` fires on every foot plant of the hunter's stride (left/right
   alternate pitch slightly, and sprinting lands louder). `HunterModel.footstep` →
   `HunterPlayer.footstep` → `GameAudio.play_footstep`; rolls and attacks do not play steps.
 - **Menu**: `ui_menu_hover.ogg` plays when hovering or focusing a menu button or slider (and
   when Tab opens the pause menu); `ui_menu_confirm.ogg` plays when a button is confirmed, Back
-  returns from Options or Tab/Esc backs out of a menu.
+  returns from Options or the slot list, or Tab/Esc backs out of a menu. Hover and confirm each
+  have their own non-positional voice, so hovering another button never cuts off a confirm
+  chime.
 
-All samples play through a pool of 12 positional voices with distance falloff, so fights pan
-and fade naturally around the camera; menu blips use a dedicated non-positional voice. Sound
-effects run on the `Sound` bus and music on the `Music` bus, both routed into `Master`, so the
-Options sliders control each group independently. Volume levels, fade time and the voice count
-are constants at the top of `scripts/audio_director.gd`.
+Sword, claw, impact and footstep samples play through a pool of 12 positional voices with
+distance falloff, so fights pan and fade naturally around the camera. The dash and the menu
+blips use dedicated flat non-positional voices on the `Sound` bus. Music runs on the `Music`
+bus; both buses route into `Master`, so the Options sliders control each group independently.
+Volume levels, fade time and the voice count are constants at the top of
+`scripts/audio_director.gd`.
 
 ### Tuning it
 
@@ -228,11 +284,24 @@ Combat constants live at the top of their scripts:
 - `scripts/audio_director.gd` — `TITLE_DB`, `EXPLORE_DB`, `COMBAT_DB`, `MUSIC_FADE`,
   `SFX_VOICES`, the per-sound dB offsets (`ATTACK_DB`, `FOOTSTEP_WALK_DB`,
   `FOOTSTEP_SPRINT_DB`, `UI_HOVER_DB`, `UI_CONFIRM_DB`, …) and the pitch ranges.
-- `scripts/game_menu.gd` — title, pause and options layout, fonts, colours and the slider range
-  (0–100%); saved volume levels live in `user://audio_settings.cfg`.
+- `scripts/game_menu.gd` — title screen (Continue / New Game / Load Game / Options / Quit),
+  pause menu (Resume / Save Game / Load Game / Options / Exit), the shared scrollable
+  Save / Load Slots panel, Options with **Audio** / **Display** / **Controls** tabs, the
+  scrollable rebinding list, fonts, colours and button layout; saved volume levels live in
+  `user://audio_settings.cfg`, the journey slots in `user://savegame.cfg`.
+- `scripts/game_settings.gd` — `GameSettings`: default bindings for every action, InputMap
+  setup, rebinding (`set_binding`, `reset_bindings`, `binding_text`, `get_binding_events`),
+  cross-action conflict removal, the `psx_filter` preference and persistence in
+  `user://game_settings.cfg`.
+- `scripts/save_system.gd` — `SaveSystem`: `SAVE_PATH`, `SAVE_VERSION`, `MAX_SLOTS` and the
+  multi-slot helpers (`list_slots`, `latest_slot_id`, `get_slot_info`, `load_slot`,
+  `create_slot`, `save_slot`, `delete_slot`, `delete_all`, `has_save`); `main.gd` builds and
+  applies the snapshot (`_build_save_snapshot`, `_apply_save_snapshot`). Version-1 single-slot
+  saves are read as Slot 01.
 - `scripts/ghoul.gd` — `MAX_HP`, `ATTACKS` (wind-up, strike, recovery, hit frame, damage,
   lunge per attack), chase speed, aggro / leash / attack-trigger radii, hit reach and arc,
-  stagger durations and the death / dissolve timings.
+  `FALL_RECLAIM_Y` (ravine fall recovery back to the bridge post), stagger durations and the
+  death / dissolve timings. The ghoul is not clamped to the bridge deck.
 - `scripts/hunter_model.gd` — `_attack_cfgs` and `_apply_dodge_pose` procedural pose
   keyframes for every link of the chain, the roll and the backstep, plus `snap_to_sprint()`
   (instant sprint stride when a roll flows straight into a sprint).
@@ -247,13 +316,23 @@ main.tscn              Main scene: a single Node3D running scripts/main.gd
 default_bus_layout.tres  Audio buses: Master ← Sound (SFX) and Music (score)
 icon.svg               Hand-drawn project icon
 scripts/
-  main.gd              Entry point: input map, title-screen / pause-menu wiring and
-                       audio event handlers, ghoul spawning and combat HUD wiring,
+  main.gd              Entry point: settings/input setup, title-screen / pause-menu
+                       wiring and audio event handlers, ghoul spawning and combat HUD wiring,
                        gate unlock on the ghoul's death, ending logic, restart, the
                        parked relic hunt (behind RELICS_ENABLED) and the automated
                        QA modes described below
-  game_menu.gd         GameMenu: title screen, Tab pause menu, shared Options panel
-                       with Master / Sound / Music sliders and UI blip sounds
+  game_menu.gd         GameMenu: title screen (Continue / New Game / Load Game /
+                       Options / Quit), Tab pause menu (Resume / Save Game / Load
+                       Game / Options / Exit), shared scrollable Save / Load Slots
+                       panel, tabbed Options (Audio sliders, Display PSX filter
+                       toggle, scrollable Controls rebinding list), and UI blip
+                       sounds
+  game_settings.gd     GameSettings: rebindable action table, InputMap setup and
+                       conflict handling, PSX filter preference, persistence in
+                       user://game_settings.cfg
+  save_system.gd       SaveSystem: multi-slot journey save/load in
+                       user://savegame.cfg (up to 20 slots, newest-first listing,
+                       legacy single-slot migration, validation and file helpers)
   world_builder.gd     Procedural world: sky, terrain, ravine, bridge, cathedral,
                        graveyard, forest, carriage, mausoleum, arch, props, lights,
                        particles, lights flicker, gate unlock
@@ -275,18 +354,20 @@ scripts/
   combat_overlay.gd    CombatOverlay: floating damage numbers, EVADED callout and the
                        rotating lock-on reticle
   audio_director.gd    GameAudio: title/exploration/combat score crossfade, a pool of
-                       positional sword, claw, impact and footstep one-shots, UI
-                       blips, Master/Sound/Music bus volumes saved to user://
+                       positional sword, claw, impact and footstep one-shots, a flat
+                       non-positional dash voice (dash.ogg), separate hover/confirm UI voices,
+                       Master/Sound/Music bus volumes saved to user://audio_settings.cfg
   collectible.gd       CrimsonRelic (parked relic hunt, kept for future use): crystals,
                        rune ring, beacon, motes, pickup FX
-  hud.gd               Title block, controls panel, gate banner, intro fade (deferred
-                       while the title screen is up), ending overlay, respawn flash,
-                       hunter vitality bar, enemy bar, felled note, hurt flash; relic
-                       tracker and relic-claim toast are still built but the tracker
-                       stays hidden while the hunt is parked
+  hud.gd               Top-left hunter vitality bar, bottom-centre lock-on prompt (reflects
+                       the lock_on binding), gate banner, intro fade (deferred while the
+                       title screen is up), ending overlay, respawn flash, enemy bar, felled
+                       note, hurt flash; relic tracker and relic-claim toast are still built
+                       but the tracker stays hidden while the hunt is parked
   relic_pips.gd        Custom-drawn diamond progress widget (parked with the relic hunt)
   ps2_post.gd          PS2 presentation pass: virtual pixel grid + posterization
-                       with ordered dithering (layer below the HUD)
+                       with ordered dithering (layer below the HUD); enabled state
+                       driven by GameSettings.psx_filter
 shaders/
   ps2.gdshader         Screen-space pixelization, colour posterization, 4x4 Bayer dither
   sky.gdshader         Blood moon, halo, clouds, stars, crimson horizon
@@ -301,7 +382,7 @@ shaders/
   vignette.gdshader    Screen vignette + respawn / damage flash
 assets/music/          Hand-made score: castle3_song (title), castle1_song (exploration),
                        castle2_song (combat)
-assets/sfx/            Hand-made swings (attack1-4), enemyHit impact, footstep and the
+assets/sfx/            Hand-made swings (attack1-4), dash, enemyHit impact, footstep and the
                        ui_menu_hover / ui_menu_confirm menu blips
 assets/fonts/          Cinzel, Cinzel Decorative, Cormorant Garamond (SIL OFL 1.1)
 ```
@@ -314,12 +395,13 @@ each colour channel against a fine 4x4 Bayer dither:
 
 - **Default look**: 480×270 virtual framebuffer, 18 colour levels per channel, 0.55 dither,
   a touch of contrast and saturation.
-- **Toggle**: press **F2** to turn the filter off/on at any time for comparison.
+- **Toggle**: press **F2** in play, or use **Options → Display → PSX Filter**; the choice is
+  saved to `user://game_settings.cfg` and restored on the next launch.
 - **Tune it**: edit the constants at the top of `scripts/ps2_post.gd`
   (`VIRTUAL_HEIGHT` 224 = very chunky, 360 = subtler; `COLOR_LEVELS` 12 = heavy banding,
   28 = mild; `DITHER_STRENGTH` 0–1.5), or the uniforms in `shaders/ps2.gdshader`.
 - **Capture mode**: the filter is on by default in screenshots; press F2 in normal play
-  to see the crisp post-processed look.
+  to see the crisp un-filtered look.
 
 ### Visual approach (GL Compatibility friendly)
 
@@ -345,18 +427,38 @@ godot.exe --headless --path . -- --selftest
 # checking that footstep samples fire along the way.
 godot.exe --headless --path . -- --walktest
 
-# Combat test: locks onto the bridge ghoul and checks the raised camera
-# convergence, a ghoul hit on the hunter, dodge i-frames negating a blow, Shift
-# held through a roll snapping straight into a full sprint, the 5-hit chain
-# damage table and damage numbers, that every swing and impact played its
-# sample with the combat score engaged, and the ghoul's death pose.
+# Combat test: checks the HUD layout (no title block or hint panel, vitality
+# top-left, lock-on prompt shown near the ghoul and hidden while locked on),
+# locks onto the bridge ghoul and checks the raised camera convergence, a ghoul
+# hit on the hunter, that the ghoul can follow the hunter off the bridge, dodge
+# i-frames negating a blow, Shift held through a roll snapping straight into a
+# full sprint, the 5-hit chain damage table and damage numbers, that every
+# swing and impact played its sample with the combat score engaged, and the
+# ghoul's death pose.
 godot.exe --headless --path . -- --combattest
 
-# Menu + audio-routing test: walks title -> options -> begin with button presses
-# and real Tab/Esc key events through the pause menu, checks the Master / Sound /
-# Music sliders set the buses in dB and persist, that hover/confirm blips and
-# footsteps play, and that pause freezes the hunter and Exit/Quit emit cleanly.
+# Menu + audio-routing test: walks title -> options -> NEW GAME with button
+# presses and real Tab/Esc key events through the pause menu, checks the
+# title has Continue / NEW GAME / Load Game, that Options has no Save / Load
+# controls, that its Audio / Display / Controls tabs work (PSX filter toggle
+# updates and persists the post-process, Controls lists every action in a
+# scrollable list without the removed Hide Hints action, rebinding Jump to J
+# updates the InputMap, Esc cancels a rebind, Reset Defaults restores), that
+# the Master / Sound / Music sliders set the buses in dB and persist, that a
+# hover blip never cuts off the confirm chime, that dash.ogg plays on a flat
+# non-positional voice at DODGE_DB, that hover/confirm blips and footsteps
+# play, and that pause freezes the hunter and Exit/Quit emit cleanly.
 godot.exe --headless --path . -- --menutest
+
+# Save / load test: drives the title and pause menus with real button presses;
+# checks Continue / Load are disabled with no save, saves a wounded-ghoul
+# snapshot with pause > Save Game > NEW SAVE SLOT (Slot 01) and loads it back
+# over a mutated world, then fells the ghoul, saves with the doors open as
+# Slot 02, loads Slot 02 from title > Load Game, verifies Continue loads the
+# newest slot, creates Slots 03..08 and checks the slot list scrolls and
+# overwrites in place, then checks corrupt save handling and legacy Slot 01
+# migration. Backs up and restores any existing user://savegame.cfg.
+godot.exe --headless --path . -- --savetest
 
 # Screenshot director: renders a set of curated camera angles into <dir>.
 godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots
@@ -365,32 +467,46 @@ godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=spaw
 # Combat showcase shots (lock-on framing, the 5th-hit finisher, the fallen ghoul).
 godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=combat_ghoul,combat_finisher,combat_slain
 
+# Lock-on prompt shot (bottom-centre tooltip near the ghoul, not yet locked on).
+godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=lock_hint
+
 # Animation contact sheet: every link of the 5-hit chain, both ghoul attack
 # wind-ups and strikes, and the roll -> sprint transition (shots 40_anim_light_1..5,
 # 41_anim_ghoul_*_windup, 42_anim_ghoul_*_strike, 43_anim_roll_sprint_a/b/c).
 godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=anim
 
-# Menu screenshots: title screen, title options, Tab pause menu and pause options
-# (50_menu_title, 51_menu_title_options, 52_menu_pause, 53_menu_pause_options).
+# Menu screenshots: title screen (empty and with saves), Options Audio / Display
+# (on and toggled) / Controls tabs, Tab pause menu, pause options, Save Slots
+# (empty, populated, scrolled) and Load Slots (50_menu_title ..
+# 51d_menu_title_controls, 52_menu_pause .. 58_menu_load_slots). Backs up and
+# restores the save file and game settings file.
 godot.exe --path . --resolution 1280x720 -- --menushots=C:\temp\cv_menu
 ```
 
 Available shot names: `intro`, `spawn`, `graveyard_carriage`, `mausoleum`, `ruined_arch`,
 `bridge`, `cathedral_wide`, `cathedral_front`, `hero_closeup`, `hero_front`, `graveyard_wide`,
 `gate_open`, `sanctuary`, `ending`, `gate_note`, `combat_ghoul`, `combat_finisher`,
-`combat_slain`, plus the opt-in `anim` contact sheet (only runs when named in `--only=`).
+`combat_slain`, plus the opt-in `lock_hint` shot and `anim` contact sheet (only run when
+named in `--only=`).
 Menu shots come from the separate `--menushots=<dir>` director.
 
 QA notes: all automated modes and the screenshot directors skip the title screen and start
-straight in the world (the menu is disabled in them except for `--menutest` / `--menushots`,
-which enable and drive it). The ghoul's AI is left untouched during normal play. The combat
-test and the combat/animation capture blocks drive it through a few small hooks instead —
-`ghoul.passive` keeps the ghoul aware of the hunter without starting a chase, and
+straight in the world (the menu is disabled in them except for `--menutest`, `--savetest` and
+`--menushots`, which enable and drive it). The ghoul's AI is left untouched during normal play.
+The combat test and the combat/animation capture blocks drive it through a few small hooks
+instead — `ghoul.passive` keeps the ghoul aware of the hunter without starting a chase, and
 `player.force_attack(step)`, `player.request_dodge(dir)` and `ghoul.reset_enemy()` let the
 tests fire individual attacks and reset the encounter deterministically. `--walktest` removes
 the ghoul so the traversal path stays clear. `--menutest` detaches the exit-to-menu and quit
 handlers while it exercises those buttons, restores the player's saved volume levels and
 settings file at the end, and checks focus remains on Resume after Tab opens the pause menu.
+It also checks the Display toggle and Controls rebinding, temporarily rebinding Jump to J and
+then restoring defaults before putting the player's own `user://game_settings.cfg` back. It
+also confirms the new HUD layout (no title block or hint panel, vitality bar top-left, lock-on
+prompt phrase naming the bound lock_on input) and that `dash.ogg` plays for the dodge roll.
+`--savetest` and `--menushots` back up any existing `user://savegame.cfg`, run against their
+own save slots and restore (or remove) the original file at the end; `--menushots` does the
+same for `user://game_settings.cfg`.
 
 ## Credits & license notes
 

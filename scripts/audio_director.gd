@@ -2,9 +2,11 @@ class_name GameAudio
 extends Node
 ## Central audio for Crimson Vesper: a two-deck score that crossfades between
 ## the title, exploration and combat themes, a pool of positional one-shots
-## for sword swings, footsteps, claws and impacts, and non-positional UI
-## blips. Volumes are split across the Master / Music / Sound buses and the
-## player's choices are saved to user://audio_settings.cfg.
+## for sword swings, footsteps, claws and impacts, a flat non-positional roll
+## voice, and non-positional UI blips (hover and confirm each on their own
+## voice so a hover never cuts a confirm chime short). Volumes are split across
+## the Master / Music / Sound buses and the player's choices are saved to
+## user://audio_settings.cfg.
 
 const MUSIC_TITLE: AudioStream = preload("res://assets/music/castle3_song.ogg")
 const MUSIC_EXPLORE: AudioStream = preload("res://assets/music/castle1_song.ogg")
@@ -16,6 +18,7 @@ const SFX_ATTACKS: Array = [
 	preload("res://assets/sfx/attack3.ogg"),
 	preload("res://assets/sfx/attack4.ogg"),
 ]
+const SFX_DASH: AudioStream = preload("res://assets/sfx/dash.ogg")
 const SFX_ENEMY_HIT: AudioStream = preload("res://assets/sfx/enemyHit.ogg")
 const SFX_FOOTSTEP: AudioStream = preload("res://assets/sfx/footstep.ogg")
 const SFX_UI_HOVER: AudioStream = preload("res://assets/sfx/ui_menu_hover.ogg")
@@ -36,14 +39,14 @@ const SFX_VOICES := 12
 # Per-sound levels in dB, applied on top of the Sound bus volume. To make a
 # sound quieter by N dB, lower its constant by N here (e.g. FOOTSTEP_WALK_DB
 # from -7.0 to -12.0 makes walking footfalls 5 dB softer).
-const ATTACK_DB := -5.0
-const ENEMY_HIT_DB := -2.0
-const HURT_DB := -1.0
+const ATTACK_DB := -10.0
+const ENEMY_HIT_DB := -10.0
+const HURT_DB := -6.0
 const ENEMY_SWING_DB := -6.0
-const GHOST_DEATH_DB := 1.0
-const DODGE_DB := -14.0
-const FOOTSTEP_WALK_DB := -7.0
-const FOOTSTEP_SPRINT_DB := -4.0
+const GHOST_DEATH_DB := -5.0
+const DODGE_DB := -10.0
+const FOOTSTEP_WALK_DB := -10.0
+const FOOTSTEP_SPRINT_DB := -9.0
 const UI_HOVER_DB := -20.0
 const UI_CONFIRM_DB := -15.0
 
@@ -54,7 +57,9 @@ var _music_tween: Tween
 
 var _voices: Array[AudioStreamPlayer3D] = []
 var _next_voice := 0
-var _ui_voice: AudioStreamPlayer
+var _ui_hover_voice: AudioStreamPlayer
+var _ui_confirm_voice: AudioStreamPlayer
+var _dodge_voice: AudioStreamPlayer
 var _step_flip := 0
 
 ## Linear 0..1 volumes per bus, persisted in user://audio_settings.cfg.
@@ -94,12 +99,20 @@ func _ready() -> void:
 		add_child(voice)
 		_voices.append(voice)
 
-	_ui_voice = AudioStreamPlayer.new()
-	_ui_voice.name = "UiVoice"
-	_ui_voice.bus = &"Sound"
-	add_child(_ui_voice)
+	_ui_hover_voice = _make_flat_voice("UiHoverVoice")
+	_ui_confirm_voice = _make_flat_voice("UiConfirmVoice")
+	_dodge_voice = _make_flat_voice("DodgeVoice")
 
 	_load_volumes()
+
+
+## Non-positional Sound-bus voice for sounds that must play at a flat dB.
+func _make_flat_voice(voice_name: String) -> AudioStreamPlayer:
+	var voice := AudioStreamPlayer.new()
+	voice.name = voice_name
+	voice.bus = &"Sound"
+	add_child(voice)
+	return voice
 
 
 # ---------------------------------------------------------------------------
@@ -241,9 +254,11 @@ func play_ghoul_death(world_pos: Vector3) -> void:
 	_one_shot(SFX_ATTACKS[3], world_pos, -4.0, 0.62)
 
 
-## Quiet cloth-and-blade whoosh as the hunter rolls.
-func play_dodge(world_pos: Vector3) -> void:
-	_one_shot(SFX_ATTACKS[0], world_pos, DODGE_DB, 1.45)
+## Dash whoosh as the hunter rolls. Uses the bundled dash sample, played
+## non-positionally at the flat DODGE_DB level, so the roll is never attenuated
+## or panned by 3D listener distance.
+func play_dodge(_world_pos: Vector3 = Vector3.ZERO) -> void:
+	_flat_one_shot(_dodge_voice, SFX_DASH, DODGE_DB, 1.0)
 
 
 ## A footfall: left and right alternate pitch for a natural stride, and a
@@ -255,22 +270,37 @@ func play_footstep(world_pos: Vector3, sprinting: bool) -> void:
 
 
 func play_ui_hover() -> void:
-	_ui_one_shot(SFX_UI_HOVER, UI_HOVER_DB)
+	_ui_one_shot(_ui_hover_voice, SFX_UI_HOVER, UI_HOVER_DB)
 
 
 func play_ui_confirm() -> void:
-	_ui_one_shot(SFX_UI_CONFIRM, UI_CONFIRM_DB)
+	_ui_one_shot(_ui_confirm_voice, SFX_UI_CONFIRM, UI_CONFIRM_DB)
 
 
-func _ui_one_shot(stream: AudioStream, db: float) -> void:
-	if _ui_voice == null:
+## Non-positional UI blip on its own voice. Hover and confirm never share a
+## player, so hovering another button cannot interrupt a confirm chime.
+func _ui_one_shot(voice: AudioStreamPlayer, stream: AudioStream, db: float) -> void:
+	if voice == null:
 		return
-	_ui_voice.stop()
-	_ui_voice.stream = stream
-	_ui_voice.volume_db = db
-	_ui_voice.pitch_scale = 1.0
-	_ui_voice.play()
+	voice.stop()
+	voice.stream = stream
+	voice.volume_db = db
+	voice.pitch_scale = 1.0
+	voice.play()
 	ui_play_log.append(stream.resource_path)
+
+
+## Non-positional one-shot at a flat dB on a dedicated voice (the roll). Also
+## recorded in play_log so the automated tests can see it fire.
+func _flat_one_shot(voice: AudioStreamPlayer, stream: AudioStream, db: float, pitch: float) -> void:
+	if voice == null:
+		return
+	voice.stop()
+	voice.stream = stream
+	voice.volume_db = db
+	voice.pitch_scale = pitch
+	voice.play()
+	play_log.append(stream.resource_path)
 
 
 func _one_shot(stream: AudioStream, world_pos: Vector3, db: float, pitch: float) -> void:
@@ -300,6 +330,7 @@ func shutdown() -> void:
 	for voice in _voices:
 		voice.stop()
 		voice.stream = null
-	if _ui_voice != null:
-		_ui_voice.stop()
-		_ui_voice.stream = null
+	for flat_voice in [_ui_hover_voice, _ui_confirm_voice, _dodge_voice]:
+		if flat_voice != null:
+			flat_voice.stop()
+			flat_voice.stream = null

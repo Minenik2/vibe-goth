@@ -28,7 +28,11 @@ var gate_left: Node3D
 var gate_right: Node3D
 var gate_body_left: StaticBody3D
 var gate_body_right: StaticBody3D
+var gate_left_closed_x := -1.025
+var gate_right_closed_x := 1.025
 var gate_unlocked := false
+var _gate_tween: Tween
+var _gate_open_token := 0
 var lantern_lights: Array = []
 var flicker_lights: Array = []
 var wake_mats: Array = []
@@ -84,25 +88,70 @@ func _process(delta: float) -> void:
 		light.light_energy = base * f
 
 
-func unlock_gate() -> void:
+## Parts the doors of Chaythe. With `instant` the doors snap open and the
+## blocking colliders turn off immediately (used when restoring a save).
+func unlock_gate(instant: bool = false) -> void:
 	if gate_unlocked:
 		return
 	gate_unlocked = true
+	_gate_open_token += 1
+	var token := _gate_open_token
+	if _gate_tween and _gate_tween.is_valid():
+		_gate_tween.kill()
+	_gate_tween = null
 	rose_mat.set_shader_parameter("awaken", 1.0)
 	for m in wake_mats:
 		m.set_shader_parameter("wake", 1.0)
+	if instant:
+		gate_left.position.x = gate_left_closed_x - 2.15
+		gate_right.position.x = gate_right_closed_x + 2.15
+		if portal_light:
+			portal_light.light_energy = 7.0
+		_set_gate_collision(false)
+		return
 	# Slide the heavy doors apart with a slow, weighty rumble.
 	var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	tw.tween_property(gate_left, "position:x", gate_left.position.x - 2.15, 2.6)
-	tw.tween_property(gate_right, "position:x", gate_right.position.x + 2.15, 2.6)
+	tw.tween_property(gate_left, "position:x", gate_left_closed_x - 2.15, 2.6)
+	tw.tween_property(gate_right, "position:x", gate_right_closed_x + 2.15, 2.6)
 	if portal_light:
 		tw.tween_property(portal_light, "light_energy", 7.0, 3.0)
+	_gate_tween = tw
 	# Let the player pass once the doors have parted enough.
 	await get_tree().create_timer(1.1).timeout
-	if is_instance_valid(gate_body_left):
-		gate_body_left.queue_free()
-	if is_instance_valid(gate_body_right):
-		gate_body_right.queue_free()
+	if token == _gate_open_token and gate_unlocked:
+		_set_gate_collision(false)
+
+
+## Seals the doors again (used when loading an earlier save). Restores the
+## closed leaves, window glow and blocking colliders.
+func lock_gate(instant: bool = true) -> void:
+	gate_unlocked = false
+	_gate_open_token += 1
+	if _gate_tween and _gate_tween.is_valid():
+		_gate_tween.kill()
+	_gate_tween = null
+	rose_mat.set_shader_parameter("awaken", 0.0)
+	for m in wake_mats:
+		m.set_shader_parameter("wake", 0.0)
+	if instant:
+		gate_left.position.x = gate_left_closed_x
+		gate_right.position.x = gate_right_closed_x
+		if portal_light:
+			portal_light.light_energy = 0.5
+	else:
+		var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		tw.tween_property(gate_left, "position:x", gate_left_closed_x, 2.6)
+		tw.tween_property(gate_right, "position:x", gate_right_closed_x, 2.6)
+		if portal_light:
+			tw.tween_property(portal_light, "light_energy", 0.5, 2.6)
+		_gate_tween = tw
+	_set_gate_collision(true)
+
+
+func _set_gate_collision(blocking: bool) -> void:
+	for body in [gate_body_left, gate_body_right]:
+		if is_instance_valid(body):
+			body.collision_layer = 1 if blocking else 0
 
 
 # ---------------------------------------------------------------------------
@@ -1212,6 +1261,8 @@ func _build_facade_details(face: Node3D, _c: Node3D) -> void:
 		MeshKit.sphere(gate, 0.075, Vector3(sgn * 0.58, -0.04, 0.17), mats["bronze"], Vector3.ONE, Vector3.ZERO, 8, 4, "DoorRingMount")
 	gate_body_left = MeshKit.static_box(face, Vector3(2.04, 4.4, 0.36), Vector3(-1.025, base_y + 2.2, fz - 0.62), Vector3.ZERO, "GateColliderLeft")
 	gate_body_right = MeshKit.static_box(face, Vector3(2.04, 4.4, 0.36), Vector3(1.025, base_y + 2.2, fz - 0.62), Vector3.ZERO, "GateColliderRight")
+	gate_left_closed_x = gate_left.position.x
+	gate_right_closed_x = gate_right.position.x
 
 	# --- Crimson banners with gilded sigils -----------------------------------
 	for side in [-1.0, 1.0]:

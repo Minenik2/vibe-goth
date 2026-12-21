@@ -1,7 +1,8 @@
 class_name BridgeGhoul
 extends CharacterBody3D
 ## Procedural bridge ghoul. A hunched, ember-eyed undead that shambles along
-## the Moon Bridge, rakes with its claws when the hunter comes close, flinches
+## the Moon Bridge — and off it, chasing the hunter along the path or up the
+## cathedral stair — rakes with its claws when the hunter comes close, flinches
 ## under lighter blows, staggers under heavy ones and collapses into ash when
 ## slain. All motion is procedural (no imported clips).
 
@@ -23,9 +24,8 @@ const TURN_RATE := 5.0
 const ATTACK_TRIGGER := 2.45
 const ATTACK_REACH := 3.05
 const ATTACK_HALF_ARC := deg_to_rad(62.0)
-const BRIDGE_X_LIMIT := 2.12
-const BRIDGE_Z_MIN := -33.45
-const BRIDGE_Z_MAX := -22.45
+## If the ghoul is lured over an edge into the ravine, return it to its post.
+const FALL_RECLAIM_Y := -2.3
 const DISSOLVE_START := 3.4
 const DISSOLVE_END := 5.0
 
@@ -348,7 +348,7 @@ func _physics_process(delta: float) -> void:
 			_state_stagger(delta, has_target, dist)
 
 	move_and_slide()
-	_clamp_to_bridge()
+	_recover_if_fallen()
 	_update_animation(delta, dist)
 
 
@@ -486,9 +486,20 @@ func _do_attack_hit(fwd: Vector3, cfg: Dictionary) -> void:
 		attack_evaded.emit(player.global_position + Vector3(0.0, 1.25, 0.0))
 
 
-func _clamp_to_bridge() -> void:
-	global_position.x = clampf(global_position.x, -BRIDGE_X_LIMIT, BRIDGE_X_LIMIT)
-	global_position.z = clampf(global_position.z, BRIDGE_Z_MIN, BRIDGE_Z_MAX)
+## The ghoul is free to follow the hunter off the bridge (back along the
+## processional way or up the cathedral stair). If it is lured over an edge
+## and drops into the ravine, put it back on its bridge post.
+func _recover_if_fallen() -> void:
+	if global_position.y >= FALL_RECLAIM_Y:
+		return
+	state = State.IDLE
+	state_time = 0.0
+	_walking_home = false
+	knock = Vector3.ZERO
+	velocity = Vector3.ZERO
+	global_position = spawn_point
+	model.rotation.y = home_yaw
+	attack_cooldown = maxf(attack_cooldown, 0.8)
 
 
 ## Hunter strikes a ghoul with `amount` damage coming from `hit_dir`.
@@ -796,7 +807,6 @@ func _physics_dead(delta: float) -> void:
 	velocity.x = knock.x
 	velocity.z = knock.z
 	move_and_slide()
-	_clamp_to_bridge()
 
 	var sign_s := _death_sign
 	var recoil := _pose_merge(_rest_pose(_t, 0.2), {

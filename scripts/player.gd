@@ -294,28 +294,28 @@ func _input(event: InputEvent) -> void:
 			yaw -= mm.relative.x * MOUSE_SENS
 			pitch -= mm.relative.y * MOUSE_SENS
 			pitch = clampf(pitch, PITCH_MIN, PITCH_MAX)
-	elif event is InputEventMouseButton:
+		return
+	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed:
 		var mb := event as InputEventMouseButton
-		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
+		if mb.button_index == MOUSE_BUTTON_WHEEL_UP:
 			_target_spring = clampf(_target_spring - 0.45, 3.0, 7.6)
-		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
+			return
+		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			_target_spring = clampf(_target_spring + 0.45, 3.0, 7.6)
-		elif mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
-			if not mouse_captured and not input_locked:
-				# First click after releasing the cursor only recaptures it.
-				set_mouse_captured(true)
-			elif mouse_captured and not input_locked:
-				request_attack()
-		elif mb.button_index == MOUSE_BUTTON_MIDDLE and mb.pressed and not input_locked:
-			if not mouse_captured:
-				set_mouse_captured(true)
-			request_lock_toggle()
-	elif event is InputEventKey:
-		var key := event as InputEventKey
-		if key.pressed and not key.echo and key.keycode == KEY_ESCAPE:
-			set_mouse_captured(not mouse_captured)
-		elif key.pressed and not key.echo and key.keycode == KEY_F1:
-			set_mouse_captured(not mouse_captured)
+			return
+	# Attack, lock-on and cursor release go through rebindable actions.
+	if event.is_action_pressed("attack") and not input_locked:
+		if not mouse_captured:
+			# First attack while the cursor is released only recaptures it.
+			set_mouse_captured(true)
+		else:
+			request_attack()
+	elif event.is_action_pressed("lock_on") and not input_locked:
+		if not mouse_captured:
+			set_mouse_captured(true)
+		request_lock_toggle()
+	elif event.is_action_pressed("release_cursor"):
+		set_mouse_captured(not mouse_captured)
 
 
 # ---------------------------------------------------------------------------

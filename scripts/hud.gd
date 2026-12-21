@@ -1,10 +1,10 @@
 class_name GameHUD
 extends CanvasLayer
-## Gothic, diegetic-feeling HUD: title block, control hints, gate banner,
-## intro card, ending overlay, hunter vitality, enemy bar, felled note and
-## combat callouts. The Crimson Relic tracker (pips + counter) and relic-claim
-## toast remain built here for future use; the tracker is hidden unless
-## `set_relic_tracker_visible(true)` is called. Built entirely in code.
+## Gothic, diegetic-feeling HUD: hunter vitality (top-left), gate banner,
+## intro card, ending overlay, enemy bar, felled note, bottom-centre lock-on
+## prompt and combat callouts. The Crimson Relic tracker (pips + counter) and
+## relic-claim toast remain built here for future use; the tracker is hidden
+## unless `set_relic_tracker_visible(true)` is called. Built entirely in code.
 
 const C_IVORY := Color(0.94, 0.88, 0.80)
 const C_GOLD := Color(0.86, 0.70, 0.48)
@@ -36,8 +36,12 @@ var defer_intro := false
 var ending_root: Control
 var ending_title: Label
 var ending_sub: Label
-var controls_panel: PanelContainer
-var _hints_alpha_target := 1.0
+
+# Lock-on prompt (bottom centre)
+var lock_hint_panel: PanelContainer
+var lock_hint_label: Label
+var _lock_hint_show := false
+var _lock_hint_text := ""
 
 # Combat HUD
 var combat_overlay: CombatOverlay
@@ -65,14 +69,13 @@ func _ready() -> void:
 	f_body = load("res://assets/fonts/CormorantGaramond-Regular.ttf")
 	f_body_i = load("res://assets/fonts/CormorantGaramond-Italic.ttf")
 	_build_vignette()
-	_build_title_block()
 	_build_objective()
-	_build_controls()
 	_build_combat_overlay()
 	_build_health()
 	_build_enemy_bar()
 	_build_felled()
 	_build_toast()
+	_build_lock_hint()
 	_build_intro()
 	if not defer_intro:
 		play_intro()
@@ -125,37 +128,6 @@ func _build_vignette() -> void:
 	add_child(rect)
 
 
-func _build_title_block() -> void:
-	var root := Control.new()
-	root.name = "TitleBlock"
-	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.anchor_left = 0.0
-	root.anchor_top = 0.0
-	root.offset_left = 46
-	root.offset_top = 34
-	root.offset_right = 480
-	root.offset_bottom = 150
-	add_child(root)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 2)
-	v.set_anchors_preset(Control.PRESET_FULL_RECT)
-	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(v)
-	var title := _label("CRIMSON VESPER", f_title, 35, C_IVORY, 6)
-	title.add_theme_color_override("font_shadow_color", Color(0.45, 0.05, 0.06, 0.55))
-	title.add_theme_constant_override("shadow_offset_x", 2)
-	title.add_theme_constant_override("shadow_offset_y", 3)
-	v.add_child(title)
-	var rule := ColorRect.new()
-	rule.color = Color(0.86, 0.62, 0.40, 0.55)
-	rule.custom_minimum_size = Vector2(214, 1)
-	rule.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	v.add_child(rule)
-	var sub := _label("THE OUTSKIRTS OF CHAYTHE  ·  BLOOD MOON", _spaced(f_caps, 2), 11, C_GOLD, 4)
-	v.add_child(sub)
-
-
 func _build_objective() -> void:
 	var root := Control.new()
 	root.name = "Objective"
@@ -191,30 +163,6 @@ func _build_objective() -> void:
 	v.add_child(hint)
 
 
-func _build_controls() -> void:
-	controls_panel = PanelContainer.new()
-	controls_panel.name = "Controls"
-	controls_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	controls_panel.anchor_left = 0.0
-	controls_panel.anchor_top = 1.0
-	controls_panel.offset_left = 42
-	controls_panel.offset_top = -112
-	controls_panel.offset_right = 748
-	controls_panel.offset_bottom = -34
-	controls_panel.add_theme_stylebox_override("panel", _panel_style(Color(0.035, 0.025, 0.055, 0.58), Color(0.60, 0.46, 0.36, 0.30), 1, 2))
-	add_child(controls_panel)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 3)
-	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	controls_panel.add_child(v)
-	var l1 := _label("W A S D   MOVE     ·     SHIFT   DODGE / HOLD SPRINT     ·     SPACE   JUMP", _spaced(f_caps, 1), 12, Color(0.87, 0.80, 0.74, 0.92), 3)
-	v.add_child(l1)
-	var l2 := _label("LMB   ATTACK (5-HIT CHAIN)     ·     MMB   LOCK-ON     ·     MOUSE   LOOK     ·     WHEEL   ZOOM", _spaced(f_caps, 1), 11, Color(0.80, 0.70, 0.66, 0.9), 3)
-	v.add_child(l2)
-	var l3 := _label("ESC   RELEASE CURSOR     ·     F2   PS2 FILTER     ·     H   HIDE HINTS", _spaced(f_caps, 1), 11, Color(0.66, 0.57, 0.56, 0.82), 3)
-	v.add_child(l3)
-
-
 func _bar_style(bg: Color, border: Color) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
@@ -233,15 +181,16 @@ func _build_combat_overlay() -> void:
 
 
 func _build_health() -> void:
+	# Top-left, where the old title block sat.
 	vitality_root = Control.new()
 	vitality_root.name = "Vitality"
 	vitality_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vitality_root.anchor_left = 0.0
-	vitality_root.anchor_top = 1.0
+	vitality_root.anchor_top = 0.0
 	vitality_root.offset_left = 46
-	vitality_root.offset_top = -152
+	vitality_root.offset_top = 36
 	vitality_root.offset_right = 400
-	vitality_root.offset_bottom = -122
+	vitality_root.offset_bottom = 66
 	add_child(vitality_root)
 	var tag := _label("VITALITY", _spaced(f_caps, 2), 11, C_GOLD, 3)
 	tag.position = Vector2(0, 2)
@@ -357,6 +306,34 @@ func _build_toast() -> void:
 	v.add_child(toast_flavor)
 
 
+func _build_lock_hint() -> void:
+	lock_hint_panel = PanelContainer.new()
+	lock_hint_panel.name = "LockHint"
+	lock_hint_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lock_hint_panel.anchor_left = 0.5
+	lock_hint_panel.anchor_right = 0.5
+	lock_hint_panel.anchor_top = 1.0
+	lock_hint_panel.anchor_bottom = 1.0
+	lock_hint_panel.offset_left = -280
+	lock_hint_panel.offset_right = 280
+	lock_hint_panel.offset_top = -98
+	lock_hint_panel.offset_bottom = -50
+	lock_hint_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	lock_hint_panel.grow_vertical = Control.GROW_DIRECTION_END
+	var sb := _panel_style(Color(0.035, 0.025, 0.055, 0.72), Color(0.72, 0.56, 0.40, 0.40), 1, 2)
+	sb.content_margin_left = 20
+	sb.content_margin_right = 20
+	sb.content_margin_top = 8
+	sb.content_margin_bottom = 8
+	lock_hint_panel.add_theme_stylebox_override("panel", sb)
+	lock_hint_panel.modulate.a = 0.0
+	add_child(lock_hint_panel)
+	lock_hint_label = _label("", _spaced(f_caps, 1), 14, C_IVORY, 3, HORIZONTAL_ALIGNMENT_CENTER)
+	lock_hint_label.name = "LockHintLabel"
+	lock_hint_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lock_hint_panel.add_child(lock_hint_label)
+
+
 func _build_intro() -> void:
 	intro_root = Control.new()
 	intro_root.name = "Intro"
@@ -468,16 +445,9 @@ func skip_intro() -> void:
 	intro_root = null
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey:
-		var k := event as InputEventKey
-		if k.pressed and not k.echo and k.keycode == KEY_H:
-			_hints_alpha_target = 0.0 if _hints_alpha_target > 0.5 else 1.0
-
-
 func _process(delta: float) -> void:
-	if is_instance_valid(controls_panel):
-		controls_panel.modulate.a = move_toward(controls_panel.modulate.a, _hints_alpha_target, delta * 1.6)
+	if is_instance_valid(lock_hint_panel):
+		lock_hint_panel.modulate.a = move_toward(lock_hint_panel.modulate.a, 1.0 if _lock_hint_show else 0.0, delta * 4.5)
 	if is_instance_valid(enemy_root):
 		_enemy_bar_alpha = move_toward(_enemy_bar_alpha, 1.0 if _enemy_bar_show else 0.0, delta * 3.2)
 		enemy_root.modulate.a = _enemy_bar_alpha
@@ -514,6 +484,16 @@ func set_enemy_bar(title: String, ratio: float, show_bar: bool) -> void:
 			enemy_name.text = title
 		enemy_bar.value = clampf(ratio, 0.0, 1.0) * 100.0
 	_enemy_bar_show = show_bar
+
+
+## Bottom-centre lock-on prompt shown while a living ghoul is nearby and the
+## hunter has not locked on yet.
+func set_lock_hint(shown: bool, text: String = "") -> void:
+	if text != "":
+		_lock_hint_text = text
+		if lock_hint_label != null and lock_hint_label.text != text:
+			lock_hint_label.text = text
+	_lock_hint_show = shown
 
 
 func set_lock_target(target: Node3D) -> void:

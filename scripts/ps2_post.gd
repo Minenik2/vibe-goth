@@ -4,8 +4,9 @@ extends CanvasLayer
 ## posterization and 4x4 ordered dithering. The layer sits below the HUD (layer
 ## 10) so the world gets the 2001-console look while the UI stays readable.
 ##
-## F2 toggles the effect for comparison; the tuning constants below are the
-## knobs for the look (resolution, colour levels, dither, contrast).
+## F2 (or whatever the toggle_filter action is bound to) toggles the effect
+## through main.gd and the Display tab in Options; the tuning constants below
+## are the knobs for the look (resolution, colour levels, dither, contrast).
 
 const VIRTUAL_HEIGHT := 270.0   # 480x270 at 16:9 — chunky but readable
 const COLOR_LEVELS := 18.0      # posterization steps per channel
@@ -33,6 +34,7 @@ func _ready() -> void:
 	material.set_shader_parameter("contrast", CONTRAST)
 	material.set_shader_parameter("saturation", SATURATION)
 	rect.material = material
+	rect.visible = effect_enabled
 	add_child(rect)
 
 
@@ -40,10 +42,3 @@ func set_effect_enabled(on: bool) -> void:
 	effect_enabled = on
 	if is_instance_valid(rect):
 		rect.visible = on
-
-
-func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey:
-		var k := event as InputEventKey
-		if k.pressed and not k.echo and k.keycode == KEY_F2:
-			set_effect_enabled(not effect_enabled)
