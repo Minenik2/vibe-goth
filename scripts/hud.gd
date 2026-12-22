@@ -19,7 +19,7 @@ const C_SHADOW := Color(0.02, 0.01, 0.035, 0.85)
 
 ## Timing of the opening scripture card (fade in, hold, fade out).
 const QUOTE_FADE_IN := 1.25
-const QUOTE_HOLD := 3.4
+const QUOTE_HOLD := 9.85
 const QUOTE_FADE_OUT := 0.9
 
 var f_title: Font
@@ -107,6 +107,11 @@ var felled_label: Label
 var felled_tween: Tween
 var _hurt_tween: Tween
 
+# Bottom-right ultimate gauge
+const UltimateGaugeScript := preload("res://scripts/ultimate_gauge.gd")
+var ultimate_root: Control
+var ultimate_gauge
+
 
 func _ready() -> void:
 	layer = 10
@@ -122,6 +127,7 @@ func _ready() -> void:
 	_build_felled()
 	_build_toast()
 	_build_lock_hint()
+	_build_ultimate()
 	_build_intro()
 	if not defer_intro:
 		play_intro()
@@ -389,6 +395,31 @@ func _build_lock_hint() -> void:
 	lock_hint_label.name = "LockHintLabel"
 	lock_hint_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	lock_hint_panel.add_child(lock_hint_label)
+
+
+## Bottom-right circular ultimate gauge: fills as the hunter lands hits, glows
+## when ready for the `ultimate` binding, counts down its cooldown in seconds.
+func _build_ultimate() -> void:
+	ultimate_root = Control.new()
+	ultimate_root.name = "Ultimate"
+	ultimate_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ultimate_root.anchor_left = 1.0
+	ultimate_root.anchor_right = 1.0
+	ultimate_root.anchor_top = 1.0
+	ultimate_root.anchor_bottom = 1.0
+	ultimate_root.offset_left = -246
+	ultimate_root.offset_right = -30
+	ultimate_root.offset_top = -224
+	ultimate_root.offset_bottom = -22
+	add_child(ultimate_root)
+	ultimate_gauge = UltimateGaugeScript.new()
+	ultimate_gauge.name = "UltimateGauge"
+	ultimate_gauge.f_title = f_title
+	ultimate_gauge.f_caps = _spaced(f_caps, 2)
+	ultimate_gauge.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ultimate_gauge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ultimate_root.add_child(ultimate_gauge)
+	ultimate_gauge.set_state(0.0, false, 0.0, "Q", false)
 
 
 func _build_intro() -> void:
@@ -850,6 +881,12 @@ func set_enemy_bar(title: String, ratio: float, show_bar: bool) -> void:
 			enemy_name.text = title
 		enemy_bar.value = clampf(ratio, 0.0, 1.0) * 100.0
 	_enemy_bar_show = show_bar
+
+
+## Mirrors the hunter's ultimate state onto the bottom-right dial.
+func set_ultimate(energy_ratio: float, ready: bool, cooldown_seconds: float, key_text: String, active: bool = false) -> void:
+	if ultimate_gauge != null:
+		ultimate_gauge.set_state(energy_ratio, ready, cooldown_seconds, key_text, active)
 
 
 ## Bottom-centre lock-on prompt shown while a living ghoul is nearby and the

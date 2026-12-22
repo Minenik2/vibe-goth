@@ -12,6 +12,10 @@ signal died
 signal attack_swung(step: int, world_pos: Vector3)
 signal dodged(world_pos: Vector3)
 signal footstep(world_pos: Vector3, sprinting: bool)
+signal ultimate_started
+signal ultimate_impact(world_pos: Vector3, radius: float)
+signal ultimate_ended
+signal ultimate_energy_changed(energy: float, max_energy: float)
 
 const WALK_SPEED := 3.15
 const RUN_SPEED := 6.35
@@ -65,6 +69,21 @@ const ATTACKS := [
 	{"name": "Vesper's Verdict", "damage": 34.0, "duration": 0.76, "hit": 0.375, "cancel": 0.55, "lunge": 1.65, "range": 3.30, "arc": 98.0, "fx": "verdict", "fx_radius": 3.30, "shake": 0.34, "glow": Color(1.0, 0.62, 0.42, 1.0)},
 ]
 
+# --- Ultimate: Vesper's Wrath ----------------------------------------------
+## Landing sword hits charges the bottom-right gauge; at full charge the
+## `ultimate` binding (Q) freezes the world, swings the camera in front of the
+## hunter for a dramatic wind-up, then detonates a massive crimson-gold AoE
+## slash before the camera returns and the ability counts down its cooldown.
+const ULT_MAX := 100.0
+const ULT_ENERGY_PER_HIT := 14.0
+const ULT_ENERGY_ON_KILL := 16.0
+const ULT_COOLDOWN := 18.0
+const ULT_DURATION := 2.75
+const ULT_IMPACT_TIME := 1.55
+const ULT_CAM_IN := 0.85
+const ULT_DAMAGE := 90.0
+const ULT_RADIUS := 8.0
+
 var model: HunterModel
 var cam_pivot: Node3D
 var spring_arm: SpringArm3D
@@ -117,6 +136,20 @@ var _hurt_time := 0.0
 var _hurt_knock := Vector3.ZERO
 var _shake := 0.0
 var _fov_punch := 0.0
+
+# --- Ultimate state ---------------------------------------------------------
+var ultimate_energy := 0.0
+var _ult_active := false
+var _ult_time := 0.0
+var _ult_cd := 0.0
+var _ult_impact_done := false
+var _ult_fx_stage := 0
+var _ult_dir := Vector3(0.0, 0.0, -1.0)
+var _ult_camera: Camera3D = null
+var _ult_light: OmniLight3D = null
+var _ult_cam_from_pos := Vector3.ZERO
+var _ult_cam_from_basis := Basis.IDENTITY
+var _ult_cam_from_fov := 64.0
 
 # Instrumentation read by the automated combat self-test.
 var attack_log: Array = []
@@ -211,6 +244,8 @@ func set_cinematic_walk(world_velocity: Vector3) -> void:
 
 
 func set_control_enabled(enabled: bool) -> void:
+	if not enabled:
+		cancel_ultimate()
 	input_locked = not enabled
 	if not enabled:
 		_cancel_actions()
@@ -223,11 +258,13 @@ func set_control_enabled(enabled: bool) -> void:
 # ---------------------------------------------------------------------------
 
 func request_attack() -> void:
+	if _ult_active:
+		return
 	_attack_queued = true
 
 
 func request_lock_toggle() -> void:
-	if input_locked:
+	if input_locked or _ult_active:
 		return
 	if _lock_active():
 		lock_target = null
@@ -247,7 +284,297 @@ func force_attack(step: int, dir: Vector3 = Vector3.ZERO) -> void:
 	_start_attack(clampi(step, 1, ATTACKS.size()), dir)
 
 
+# ---------------------------------------------------------------------------
+# Ultimate: Vesper's Wrath
+# ---------------------------------------------------------------------------
+
+func ultimate_cooldown_left() -> float:
+	return _ult_cd
+
+
+func is_ultimate_active() -> bool:
+	return _ult_active
+
+
+func is_ultimate_ready() -> bool:
+	return not _ult_active and _ult_cd <= 0.0 and ultimate_energy >= ULT_MAX and hp > 0.0
+
+
+## Seconds the camera choreography has been running (0 when inactive).
+func ultimate_phase_time() -> float:
+	return _ult_time if _ult_active else 0.0
+
+
+## Adds charge to the ultimate gauge (hits call this; also a QA/capture hook).
+func add_ult_energy(amount: float) -> void:
+	if amount <= 0.0:
+		return
+	var before := ultimate_energy
+	ultimate_energy = clampf(ultimate_energy + amount, 0.0, ULT_MAX)
+	if ultimate_energy != before:
+		ultimate_energy_changed.emit(ultimate_energy, ULT_MAX)
+
+
+## Clears the gauge and any cooldown (save loads, chapter changes, respawns).
+func reset_ultimate() -> void:
+	cancel_ultimate()
+	_ult_cd = 0.0
+	if ultimate_energy != 0.0:
+		ultimate_energy = 0.0
+		ultimate_energy_changed.emit(0.0, ULT_MAX)
+
+
+## Triggers the ultimate when the gauge is full and off cooldown.
+func request_ultimate() -> bool:
+	if input_locked or _ult_active or _ult_cd > 0.0 or ultimate_energy < ULT_MAX or hp <= 0.0:
+		return false
+	if not is_instance_valid(model):
+		return false
+	_begin_ultimate()
+	return true
+
+
+## Aborts the ultimate immediately (restoring the camera and ending the
+## freeze). The cooldown and charge are left untouched.
+func cancel_ultimate() -> void:
+	if not _ult_active:
+		return
+	_ult_active = false
+	_ult_time = 0.0
+	_ult_impact_done = false
+	if is_instance_valid(model):
+		model.cancel_ultimate()
+	_destroy_ult_camera()
+	ultimate_ended.emit()
+
+
+func _begin_ultimate() -> void:
+	_ult_active = true
+	_ult_time = 0.0
+	_ult_impact_done = false
+	_ult_fx_stage = 0
+	_ult_cd = ULT_COOLDOWN
+	ultimate_energy = 0.0
+	ultimate_energy_changed.emit(0.0, ULT_MAX)
+	_ult_dir = Vector3(sin(model.rotation.y), 0.0, cos(model.rotation.y))
+	if _ult_dir.length() < 0.1:
+		_ult_dir = Vector3(0.0, 0.0, 1.0)
+	else:
+		_ult_dir = _ult_dir.normalized()
+	velocity = Vector3.ZERO
+	_hurt_time = 0.0
+	_hurt_knock = Vector3.ZERO
+	_dodge_cd = 0.0
+	_attack_queued = false
+	_combo_buffer = false
+	combo_step = 0
+	combo_window = 0.0
+	_attack_hit_done = true
+	_attack_fx_done = true
+	if model.attack_step > 0 or model.dodge_time >= 0.0:
+		model.cancel_combat()
+	model.start_ultimate(ULT_DURATION, ULT_IMPACT_TIME)
+	_create_ult_camera()
+	if fx_parent != null and is_instance_valid(fx_parent):
+		var center := global_position + Vector3(0.0, 1.12, 0.0)
+		CombatFX.slash(fx_parent, center, atan2(_ult_dir.x, _ult_dir.z), "spin", 2.5, Color(1.0, 0.42, 0.32, 0.95), 0.65)
+		CombatFX.impact_ring(fx_parent, global_position, Color(1.0, 0.62, 0.35, 0.9), 3.2, 0.85)
+	ultimate_started.emit()
+
+
+func _step_ultimate(delta: float) -> void:
+	_ult_time += delta
+	_shake = maxf(0.0, _shake - delta * 2.6)
+	_fov_punch = maxf(0.0, _fov_punch - delta * 4.5)
+	_hurt_time = 0.0
+	combo_window = 0.0
+	_attack_queued = false
+	velocity.x = 0.0
+	velocity.z = 0.0
+	if not is_on_floor():
+		velocity.y -= GRAVITY * delta
+		velocity.y = maxf(velocity.y, -32.0)
+	elif velocity.y < 0.0:
+		velocity.y = 0.0
+	move_and_slide()
+	model.animate(delta, 0.0, is_on_floor(), velocity.y, false)
+	_update_ultimate_fx()
+	if not _ult_impact_done and _ult_time >= ULT_IMPACT_TIME:
+		_ult_impact_done = true
+		_resolve_ultimate_strike()
+	_update_ultimate_camera()
+	if _ult_time >= ULT_DURATION:
+		cancel_ultimate()
+
+
+func _update_ultimate_fx() -> void:
+	if fx_parent == null or not is_instance_valid(fx_parent):
+		return
+	var center := global_position + Vector3(0.0, 1.15, 0.0)
+	var yaw := atan2(_ult_dir.x, _ult_dir.z)
+	if _ult_fx_stage == 0 and _ult_time >= 0.38:
+		_ult_fx_stage = 1
+		CombatFX.impact_ring(fx_parent, global_position, Color(1.0, 0.52, 0.34, 0.85), 2.6, 0.65)
+		CombatFX.slash(fx_parent, center, yaw + 0.8, "diag_l", 2.1, Color(1.0, 0.66, 0.42, 0.9), 0.5)
+	elif _ult_fx_stage == 1 and _ult_time >= 0.86:
+		_ult_fx_stage = 2
+		CombatFX.impact_ring(fx_parent, global_position, Color(1.0, 0.70, 0.42, 0.9), 3.9, 0.7)
+		CombatFX.slash(fx_parent, center, yaw - 0.7, "vertical", 2.7, Color(1.0, 0.74, 0.50, 0.95), 0.55)
+		CombatFX.hit_burst(fx_parent, center + Vector3(0.0, 0.5, 0.0), Color(1.0, 0.72, 0.5, 0.9), 1.2)
+	elif _ult_fx_stage == 2 and _ult_time >= ULT_IMPACT_TIME - 0.30:
+		_ult_fx_stage = 3
+		CombatFX.impact_ring(fx_parent, global_position, Color(1.0, 0.86, 0.62, 0.95), 1.6, 0.45)
+
+
+func _resolve_ultimate_strike() -> void:
+	_shake = maxf(_shake, 1.25)
+	_fov_punch = maxf(_fov_punch, 2.4)
+	var yaw := atan2(_ult_dir.x, _ult_dir.z)
+	var glow := Color(1.0, 0.55, 0.36, 1.0)
+	if fx_parent != null and is_instance_valid(fx_parent):
+		var center := global_position + Vector3(0.0, 1.0, 0.0)
+		CombatFX.impact_ring(fx_parent, global_position, Color(1.0, 0.72, 0.42, 0.95), ULT_RADIUS, 0.75)
+		CombatFX.impact_ring(fx_parent, global_position, Color(1.0, 0.30, 0.24, 0.9), ULT_RADIUS * 0.62, 0.52)
+		CombatFX.slash(fx_parent, center, yaw, "verdict", 4.4, Color(1.0, 0.55, 0.36, 1.0), 0.55)
+		CombatFX.slash(fx_parent, center, yaw + PI * 0.5, "spin", ULT_RADIUS * 0.55, Color(0.82, 0.24, 0.30, 0.95), 0.5)
+		CombatFX.hit_burst(fx_parent, center + _ult_dir * 1.2, Color(1.0, 0.66, 0.42, 0.95), 2.4)
+	for t in targets:
+		if not is_instance_valid(t) or not t.is_alive():
+			continue
+		var to: Vector3 = t.global_position - global_position
+		if absf(to.y) > 4.5:
+			continue
+		to.y = 0.0
+		var d := to.length()
+		if d > ULT_RADIUS + 0.4:
+			continue
+		var dir := to.normalized() if d > 0.05 else _ult_dir
+		var dealt: float = t.take_damage(ULT_DAMAGE, dir, 5)
+		if dealt > 0.0:
+			hit_log.append({"step": 5, "damage": dealt, "ultimate": true})
+			if fx_parent != null and is_instance_valid(fx_parent):
+				CombatFX.hit_burst(fx_parent, t.global_position + Vector3(0.0, 1.25, 0.0), Color(1.0, 0.6, 0.36, 0.95), 1.8)
+				CombatFX.impact_ring(fx_parent, t.global_position, glow, 3.2, 0.5)
+	ultimate_impact.emit(global_position, ULT_RADIUS)
+
+
+func _create_ult_camera() -> void:
+	_ult_cam_from_pos = camera.global_position
+	_ult_cam_from_basis = camera.global_transform.basis.orthonormalized()
+	_ult_cam_from_fov = camera.fov
+	var cam := Camera3D.new()
+	cam.name = "UltimateCamera"
+	cam.top_level = true
+	cam.near = 0.06
+	cam.far = 340.0
+	cam.fov = _ult_cam_from_fov
+	add_child(cam)
+	_ult_camera = cam
+	var fill := OmniLight3D.new()
+	fill.name = "UltFill"
+	fill.light_color = Color(1.0, 0.58, 0.45)
+	fill.light_energy = 4.4
+	fill.omni_range = 10.0
+	fill.omni_attenuation = 0.8
+	fill.light_specular = 0.4
+	fill.shadow_enabled = false
+	cam.add_child(fill)
+	_ult_light = fill
+	_update_ultimate_camera()
+	cam.current = true
+
+
+func _destroy_ult_camera() -> void:
+	if is_instance_valid(_ult_camera):
+		_ult_camera.current = false
+		_ult_camera.queue_free()
+	_ult_camera = null
+	_ult_light = null
+	if is_instance_valid(camera):
+		camera.current = true
+		_update_camera_transform(0.0)
+
+
+func _cam_basis_at(pos: Vector3, look: Vector3) -> Basis:
+	var t := Transform3D(Basis.IDENTITY, pos)
+	if (look - pos).length_squared() < 0.0001:
+		return Basis.IDENTITY
+	return t.looking_at(look, Vector3.UP).basis
+
+
+func _update_ultimate_camera() -> void:
+	if not is_instance_valid(_ult_camera):
+		return
+	var t := _ult_time
+	var impact := ULT_IMPACT_TIME
+	var hunter := global_position
+	var f := _ult_dir
+	var lat := Vector3(f.z, 0.0, -f.x)
+	# Key frames: a three-quarter front view, a low push-in on the coiled
+	# wind-up, then a shaken wide angle as the blade detonates.
+	var front_a := hunter + Vector3(0.0, 1.20, 0.0) + f * 3.05 + lat * 1.15
+	var look_a := hunter + Vector3(0.0, 1.42, 0.0)
+	var front_b := hunter + Vector3(0.0, 0.98, 0.0) + f * 2.45 + lat * 0.52
+	var look_b := hunter + Vector3(0.0, 1.50, 0.0)
+	var strike_pos := hunter + Vector3(0.0, 1.15, 0.0) + f * 3.05 + lat * 0.95
+	var look_strike := hunter + Vector3(0.0, 1.05, 0.0) + f * 0.40
+	var strike_start := front_b.lerp(strike_pos, 0.5)
+	var strike_look := look_b.lerp(look_strike, 0.5)
+	var wide_pos := hunter + Vector3(0.0, 2.00, 0.0) + f * 4.35 + lat * 2.30
+	var look_wide := hunter + Vector3(0.0, 0.98, 0.0) + f * 0.65
+	var swing_start := maxf(ULT_CAM_IN + 0.05, impact - 0.16)
+	var strike_end := impact + 0.42
+	var pos: Vector3
+	var look: Vector3
+	var fov: float
+	var basis: Basis
+	if t < ULT_CAM_IN:
+		var u := smoothstep(0.0, 1.0, t / ULT_CAM_IN)
+		pos = _ult_cam_from_pos.lerp(front_a, u)
+		pos.y += sin(u * PI) * 0.42
+		look = look_a
+		basis = _ult_cam_from_basis.slerp(_cam_basis_at(pos, look), u)
+		fov = lerpf(_ult_cam_from_fov, 49.0, u)
+	elif t < swing_start:
+		var u := smoothstep(0.0, 1.0, (t - ULT_CAM_IN) / maxf(swing_start - ULT_CAM_IN, 0.001))
+		pos = front_a.lerp(front_b, u)
+		pos += lat * sin(t * 2.2) * 0.035 + Vector3.UP * sin(t * 3.1) * 0.020
+		look = look_a.lerp(look_b, u)
+		basis = _cam_basis_at(pos, look)
+		fov = lerpf(49.0, 43.0, u)
+	elif t < impact:
+		var u := smoothstep(0.0, 1.0, (t - swing_start) / maxf(impact - swing_start, 0.001))
+		pos = front_b.lerp(strike_start, u)
+		var jitter := 0.010 + 0.016 * u
+		pos += Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * jitter
+		look = look_b.lerp(strike_look, u)
+		basis = _cam_basis_at(pos, look)
+		fov = lerpf(43.0, 38.0, u)
+	elif t < strike_end:
+		var u := clampf((t - impact) / maxf(strike_end - impact, 0.001), 0.0, 1.0)
+		var e := 1.0 - pow(1.0 - u, 2.4)
+		pos = strike_start.lerp(wide_pos, e)
+		look = strike_look.lerp(look_wide, e)
+		var decay := 1.0 - u
+		pos += Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * (0.17 * decay)
+		basis = _cam_basis_at(pos, look) * Basis(Vector3(0.0, 0.0, 1.0), randf_range(-1.0, 1.0) * 0.035 * decay)
+		fov = lerpf(82.0, 66.0, e)
+	else:
+		var u := clampf((t - strike_end) / maxf(ULT_DURATION - strike_end, 0.001), 0.0, 1.0)
+		pos = wide_pos + lat * 0.22 * u + Vector3.UP * 0.08 * u
+		look = look_wide
+		basis = _cam_basis_at(pos, look)
+		fov = lerpf(66.0, 60.0, u)
+	_ult_camera.global_transform = Transform3D(basis.orthonormalized(), pos)
+	_ult_camera.fov = fov
+	if is_instance_valid(_ult_light):
+		var charge := clampf(t / maxf(impact, 0.001), 0.0, 1.0)
+		var burst := 2.4 if t >= impact and t < impact + 0.3 else 0.0
+		_ult_light.light_energy = 4.2 + 3.2 * charge + burst
+
+
 func stop_combat() -> void:
+	cancel_ultimate()
 	_cancel_actions()
 	_hurt_time = 0.0
 	_hurt_knock = Vector3.ZERO
@@ -257,6 +584,7 @@ func stop_combat() -> void:
 func set_cutscene_pose(pose_name: String) -> void:
 	if not is_instance_valid(model):
 		return
+	cancel_ultimate()
 	_hurt_time = 0.0
 	_hurt_knock = Vector3.ZERO
 	combo_step = 0
@@ -289,6 +617,8 @@ func restore_full_health() -> void:
 
 
 func is_invulnerable() -> bool:
+	if _ult_active:
+		return true
 	return model.dodge_time >= DODGE_IFRAME_START and model.dodge_time <= DODGE_IFRAME_END
 
 
@@ -356,6 +686,12 @@ func _input(event: InputEvent) -> void:
 		if not mouse_captured:
 			set_mouse_captured(true)
 		request_lock_toggle()
+	elif event.is_action_pressed("ultimate") and not input_locked and not event.is_echo():
+		if not mouse_captured:
+			# First press while the cursor is released only recaptures it.
+			set_mouse_captured(true)
+		else:
+			request_ultimate()
 	elif event.is_action_pressed("release_cursor"):
 		set_mouse_captured(not mouse_captured)
 
@@ -454,7 +790,7 @@ func _start_attack(step: int, dir_override: Vector3 = Vector3.ZERO) -> void:
 
 
 func _start_dodge(move_dir: Vector3, has_input: bool) -> void:
-	if _dodge_cd > 0.0 or model.dodge_time >= 0.0 or input_locked or _hurt_time > 0.0:
+	if _ult_active or _dodge_cd > 0.0 or model.dodge_time >= 0.0 or input_locked or _hurt_time > 0.0:
 		return
 	# Rolling cancels a swing in progress and resets the chain.
 	if model.attack_step > 0:
@@ -523,6 +859,8 @@ func _resolve_attack_hit(step: int, cfg: Dictionary) -> void:
 		if dealt > 0.0:
 			hits += 1
 			hit_log.append({"step": step, "damage": dealt})
+			# Landing hits charges Vesper's Wrath; a killing blow gives extra.
+			add_ult_energy(ULT_ENERGY_PER_HIT + (ULT_ENERGY_ON_KILL if not t.is_alive() else 0.0))
 			if fx_parent != null and is_instance_valid(fx_parent):
 				var hp_pos: Vector3 = t.global_position + Vector3(0.0, 1.2, 0.0) - _attack_dir * 0.35
 				CombatFX.hit_burst(fx_parent, hp_pos, Color(glow.r, glow.g, glow.b, 0.95), 0.9 + 0.28 * float(step))
@@ -549,6 +887,12 @@ func _cancel_actions() -> void:
 # ---------------------------------------------------------------------------
 
 func _physics_process(delta: float) -> void:
+	# The ultimate owns the hunter and camera until its choreography finishes.
+	# Its cooldown only starts ticking once control returns.
+	if _ult_active:
+		_step_ultimate(delta)
+		return
+	_ult_cd = maxf(0.0, _ult_cd - delta)
 	_fall_cooldown = maxf(0.0, _fall_cooldown - delta)
 	_dodge_cd = maxf(0.0, _dodge_cd - delta)
 	_hurt_time = maxf(0.0, _hurt_time - delta)
@@ -799,6 +1143,7 @@ func respawn() -> void:
 	_fall_cooldown = 1.0
 	velocity = Vector3.ZERO
 	_cancel_actions()
+	reset_ultimate()
 	_hurt_time = 0.0
 	_hurt_knock = Vector3.ZERO
 	_shake = 0.0
@@ -810,6 +1155,7 @@ func respawn() -> void:
 
 ## Used by the automated capture tool to frame specific shots.
 func teleport(pos: Vector3, look_yaw: float, look_pitch: float = -0.20) -> void:
+	cancel_ultimate()
 	_cancel_actions()
 	cinematic_walk = Vector3.ZERO
 	_hurt_time = 0.0

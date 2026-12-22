@@ -121,6 +121,7 @@ var _cathedral_env: Environment
 var _ruin_found := false
 var _npc_talked := false
 var rest_menu: CheckpointMenu
+var character_menu: CharacterMenu
 var _dialogue_resource: DialogueResource
 var _dialogue_line: DialogueLine
 var _dialogue_busy := false
@@ -133,6 +134,7 @@ var _level := 1
 var _stats: Dictionary = {"str": 10, "dex": 10, "con": 10, "int": 10, "wis": 10, "cha": 10}
 var _checkpoint_rested := false
 var _rest_menu_open := false
+var _character_menu_restore_capture := true
 var _final_ending := false
 var _cutscene_running := false
 var _cutscene_serial := 0
@@ -178,9 +180,12 @@ func _ready() -> void:
 		elif arg.begins_with("--only="):
 			only = arg.substr(7).split(",")
 	var startup_test := user_args.has("--startuptest")
+	var character_test := user_args.has("--charactertest")
+	var ultimate_test := user_args.has("--ulttest")
 	var is_qa := shots_dir != "" or menu_shots_dir != "" or user_args.has("--selftest") \
 		or user_args.has("--walktest") or user_args.has("--combattest") or user_args.has("--menutest") \
-		or user_args.has("--savetest") or user_args.has("--deserttest") or startup_test
+		or user_args.has("--savetest") or user_args.has("--deserttest") or startup_test or character_test \
+		or ultimate_test
 	var show_title := (not is_qa and not GameMenu.skip_title_once) or startup_test
 	if not is_qa:
 		GameMenu.skip_title_once = false
@@ -229,6 +234,10 @@ func _ready() -> void:
 	player.attack_swung.connect(_on_player_attack_swung)
 	player.dodged.connect(_on_player_dodged)
 	player.footstep.connect(_on_player_footstep)
+	player.ultimate_started.connect(_on_player_ultimate_started)
+	player.ultimate_impact.connect(_on_player_ultimate_impact)
+	player.ultimate_ended.connect(_on_player_ultimate_ended)
+	player.ultimate_energy_changed.connect(_on_player_ultimate_energy_changed)
 	add_child(player)
 
 	_spawn_ghouls()
@@ -271,6 +280,11 @@ func _ready() -> void:
 	add_child(rest_menu)
 	rest_menu.level_up_requested.connect(_on_checkpoint_level_up_requested)
 	rest_menu.closed.connect(_on_checkpoint_menu_closed)
+
+	character_menu = CharacterMenu.new()
+	character_menu.name = "CharacterMenu"
+	add_child(character_menu)
+	character_menu.closed.connect(_on_character_menu_closed)
 	_refresh_progress_hud()
 
 	if menu_shots_dir != "":
@@ -293,6 +307,10 @@ func _ready() -> void:
 		call_deferred("_run_deserttest")
 	elif startup_test:
 		call_deferred("_run_startuptest")
+	elif character_test:
+		call_deferred("_run_charactertest")
+	elif ultimate_test:
+		call_deferred("_run_ulttest")
 
 	if show_title:
 		menu.show_title()
@@ -316,6 +334,8 @@ func _setup_input() -> void:
 func _on_psx_filter_changed(on: bool) -> void:
 	if is_instance_valid(ps2):
 		ps2.set_effect_enabled(on)
+	if is_instance_valid(character_menu):
+		character_menu.set_filter_enabled(on)
 
 
 func _on_bindings_changed() -> void:
@@ -395,6 +415,9 @@ func _set_chapter(chapter: int) -> void:
 			player.set_hero_fill(DESERT_HERO_FILL, DESERT_HERO_FILL_ENERGY)
 		else:
 			player.set_hero_fill(CATHEDRAL_HERO_FILL, CATHEDRAL_HERO_FILL_ENERGY)
+		# A chapter change starts the ultimate gauge fresh.
+		player.reset_ultimate()
+	_unfreeze_all_enemies()
 	_set_enemy_targets()
 	_refresh_progress_hud()
 
@@ -553,7 +576,8 @@ func _update_desert(delta: float) -> void:
 	var lp := pp - desert.global_position
 
 	# Ambushing scorpions burst out of the sand as the hunter nears their patch.
-	if not _ruin_found:
+	# (Held while the ultimate's frozen camera sequence plays.)
+	if not _ruin_found and not player.is_ultimate_active():
 		for s in scorpions:
 			if not is_instance_valid(s) or not s.is_buried() or s.passive:
 				continue
@@ -687,6 +711,75 @@ func _on_checkpoint_level_up_requested(stat_id: String) -> void:
 		audio.play_ui_confirm()
 	if is_instance_valid(hud):
 		hud.show_felled_note("%s  +1   ·   LEVEL %d" % [str(STAT_LABELS.get(stat_id, stat_id)), _level])
+
+
+# ---------------------------------------------------------------------------
+# Character menu (opened with the `character_menu` binding, C by default):
+# pauses the hunt, shows the hunter's record on the left and a live 3D stage on
+# the right with a tab-specific pose and camera framing.
+# ---------------------------------------------------------------------------
+
+func _can_open_character_menu() -> bool:
+	if _startup_running or _cutscene_running or _dialogue_active or _ending_started or _final_ending or _rest_menu_open:
+		return false
+	if not is_instance_valid(player):
+		return false
+	if player.is_ultimate_active():
+		return false
+	if is_instance_valid(menu) and menu.view != GameMenu.View.HIDDEN:
+		return false
+	if is_instance_valid(character_menu) and character_menu.is_open():
+		return false
+	return true
+
+
+func _open_character_menu() -> void:
+	if not _can_open_character_menu() or not is_instance_valid(character_menu):
+		return
+	_cancel_harvest()
+	_character_menu_restore_capture = player.mouse_captured
+	player.velocity = Vector3.ZERO
+	player.stop_combat()
+	player.lock_target = null
+	player.set_control_enabled(false)
+	player.set_mouse_captured(false)
+	if is_instance_valid(menu):
+		menu.pause_locked = true
+	if is_instance_valid(hud):
+		hud.set_interact_prompt(false)
+		hud.set_harvest_prompt(false)
+		hud.set_lock_target(null)
+		hud.set_enemy_bar("", 0.0, false)
+		hud.set_lock_hint(false)
+	get_tree().paused = true
+	character_menu.open(_level, _blood, _stats, _level_up_cost(), player.hp, HunterPlayer.MAX_HP)
+
+
+func _close_character_menu_silent() -> void:
+	if is_instance_valid(character_menu) and character_menu.is_open():
+		character_menu.close(true)
+
+
+func _on_character_menu_closed() -> void:
+	if not is_instance_valid(character_menu) or character_menu.is_open():
+		return
+	get_tree().paused = false
+	if is_instance_valid(player):
+		player.set_control_enabled(true)
+		# Keep the cursor in whatever state it was in before the menu opened
+		# (normally captured; released if the hunter had used F1 / Esc).
+		player.set_mouse_captured(_character_menu_restore_capture)
+	_sync_combat_hud()
+	if _chapter == CHAPTER_DESERT:
+		_sync_interact_prompt()
+	# Runs deferred so the closing key press (C, Tab or a custom binding that
+	# overlaps the pause key) can never open the pause menu in the same event.
+	call_deferred("_release_character_menu_pause_lock")
+
+
+func _release_character_menu_pause_lock() -> void:
+	if is_instance_valid(menu) and not (is_instance_valid(character_menu) and character_menu.is_open()):
+		menu.pause_locked = _startup_running
 
 
 ## The world position the hunter wakes at after falling or dying on the shore:
@@ -1013,6 +1106,53 @@ func _on_player_dodged(_world_pos: Vector3) -> void:
 func _on_player_footstep(world_pos: Vector3, sprinting: bool) -> void:
 	if is_instance_valid(audio):
 		audio.play_footstep(world_pos, sprinting)
+
+
+# ---------------------------------------------------------------------------
+# Ultimate: Vesper's Wrath. The player drives the pose, damage and camera; the
+# main scene freezes the world's enemies for the whole camera sequence and
+# mirrors the charge / cooldown state onto the HUD.
+# ---------------------------------------------------------------------------
+
+func _set_all_enemies_frozen(on: bool) -> void:
+	for g in ghouls:
+		if is_instance_valid(g) and g.has_method("set_frozen"):
+			g.set_frozen(on)
+	for s in scorpions:
+		if is_instance_valid(s) and s.has_method("set_frozen"):
+			s.set_frozen(on)
+
+
+func _unfreeze_all_enemies() -> void:
+	_set_all_enemies_frozen(false)
+
+
+func _on_player_ultimate_started() -> void:
+	# Everything else in the world holds its breath while the camera sweeps
+	# in front of the hunter, so nothing can wander or land a blow.
+	_set_all_enemies_frozen(true)
+	if is_instance_valid(hud):
+		hud.set_lock_hint(false)
+		hud.set_interact_prompt(false)
+		hud.set_harvest_prompt(false)
+	if is_instance_valid(audio):
+		audio.play_ultimate(player.global_position)
+	_sync_combat_hud()
+
+
+func _on_player_ultimate_impact(world_pos: Vector3, _radius: float) -> void:
+	if is_instance_valid(audio):
+		audio.play_ultimate_impact(world_pos)
+	_sync_combat_hud()
+
+
+func _on_player_ultimate_ended() -> void:
+	_set_all_enemies_frozen(false)
+	_sync_combat_hud()
+
+
+func _on_player_ultimate_energy_changed(_energy: float, _max_energy: float) -> void:
+	_sync_combat_hud()
 
 
 # ---------------------------------------------------------------------------
@@ -1430,6 +1570,7 @@ func _apply_save_snapshot(snapshot: Dictionary) -> void:
 	_dialogue_line = null
 	_final_ending = false
 	_close_rest_menu_silent()
+	_close_character_menu_silent()
 	_cancel_harvest()
 	# Leave the title screen / pause menu and hand control back to the hunter.
 	get_tree().paused = false
@@ -1527,7 +1668,9 @@ func _apply_save_snapshot(snapshot: Dictionary) -> void:
 		player.hp = clampf(float(snapshot.get("player_hp", HunterPlayer.MAX_HP)), 1.0, HunterPlayer.MAX_HP)
 		player.health_changed.emit(player.hp, HunterPlayer.MAX_HP)
 		player.input_locked = false
+		player.reset_ultimate()
 		player.set_mouse_captured(true)
+	_unfreeze_all_enemies()
 	_set_enemy_targets()
 
 	if is_instance_valid(hud):
@@ -1577,6 +1720,9 @@ func _on_ghoul_swung(world_pos: Vector3, variant: int) -> void:
 
 
 func _on_player_respawned() -> void:
+	_unfreeze_all_enemies()
+	if is_instance_valid(player):
+		player.reset_ultimate()
 	if _chapter == CHAPTER_DESERT:
 		# Waking after death on the Pale Shore returns the hunter to the last
 		# rested Vigil Flame (or the shore spawn) and restores every enemy.
@@ -1589,6 +1735,7 @@ func _on_player_respawned() -> void:
 			player.velocity = Vector3.ZERO
 			player.safe_position = wake
 		_reset_scorpions_buried()
+		_unfreeze_all_enemies()
 	else:
 		for g in ghouls:
 			if is_instance_valid(g):
@@ -1699,6 +1846,9 @@ func _sync_combat_hud() -> void:
 	if not is_instance_valid(hud) or not is_instance_valid(player):
 		return
 	hud.set_hunter_vitality(player.hp, HunterPlayer.MAX_HP)
+	hud.set_ultimate(player.ultimate_energy / HunterPlayer.ULT_MAX, player.is_ultimate_ready(), \
+		player.ultimate_cooldown_left(), GameSettings.binding_text_short("ultimate"), \
+		player.is_ultimate_active())
 	var locked: Node3D = player.lock_target if player._lock_active() else null
 	hud.set_lock_target(locked)
 	var bar_enemy := _engaged_ghoul_for_bar()
@@ -1717,7 +1867,7 @@ func _sync_lock_hint() -> void:
 		return
 	var show_hint := false
 	if not _ending_started and not _cutscene_running and not _dialogue_active and not _final_ending \
-			and not player.input_locked and not player._lock_active():
+			and not player.input_locked and not player._lock_active() and not player.is_ultimate_active():
 		for g in _active_enemies():
 			if not is_instance_valid(g) or not g.is_alive():
 				continue
@@ -1941,12 +2091,16 @@ func _enter_desert_world() -> void:
 	_dialogue_busy = false
 	_dialogue_line = null
 	_close_rest_menu_silent()
+	_close_character_menu_silent()
 	_cancel_harvest()
 	_final_ending = false
 	_blood = 0
 	_level = 1
 	_stats = _base_stats()
 	_checkpoint_rested = false
+	if is_instance_valid(player):
+		player.reset_ultimate()
+	_unfreeze_all_enemies()
 	_refresh_progress_hud()
 
 
@@ -1967,6 +2121,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			_skip_startup_phase()
 		return
 	if _rest_menu_open:
+		return
+	if event.is_action_pressed("character_menu") and not event.is_echo() and _can_open_character_menu():
+		get_viewport().set_input_as_handled()
+		_open_character_menu()
 		return
 	if _chapter == CHAPTER_DESERT and not _ending_started and not _cutscene_running:
 		if event.is_action_pressed("interact") and not event.is_echo():
@@ -2319,6 +2477,10 @@ func _run_capture(dir: String, only: PackedStringArray) -> void:
 			player.velocity = Vector3.ZERO
 			player.stop_combat()
 
+	# ---- Ultimate showcase (70..73; --only=ultimate or the full run). --------
+	if only.is_empty() or only.has("ultimate"):
+		await _capture_ultimate_shots(dir)
+
 	# ---- Story cutscene and the Pale Shore. Runs last because it switches the
 	# active chapter for good. The cutscene coroutine saves 22..27 by itself;
 	# everything below drives the desert's encounters and UI through the same
@@ -2350,9 +2512,115 @@ func _run_capture(dir: String, only: PackedStringArray) -> void:
 		else:
 			await _capture_desert_shots(dir, want)
 
+	# ---- Character menu showcase (60..63; only with --only=character_menu or
+	# the full run). Runs last because it pauses the tree while it poses. -----
+	if only.is_empty() or only.has("character_menu"):
+		await _capture_character_menu_shots(dir)
+
 	await _wait_frames(3)
 	print("[capture] done")
 	await _quit_clean(0)
+
+
+## Screenshots of Vesper's Wrath (70_ult_ready, 71_ult_camera_front,
+## 72_ult_strike, 73_ult_cooldown) over the bridge ghoul.
+func _capture_ultimate_shots(dir: String) -> void:
+	if not is_instance_valid(player):
+		return
+	if ghouls.is_empty() or not is_instance_valid(ghouls[0]) or ghouls[0].state == BridgeGhoul.State.DEAD:
+		_restore_ghouls([{"hp": 70.0, "pos": GHOUL_SPAWN, "yaw": 0.0}])
+	if ghouls.is_empty() or not is_instance_valid(ghouls[0]):
+		return
+	var ghoul: BridgeGhoul = ghouls[0]
+	var bridge_y := world.BRIDGE_TOP + 0.10
+	hud.hide_toast()
+	player.set_mouse_captured(false)
+	player.stop_combat()
+	player.reset_ultimate()
+	player.restore_full_health()
+	player.input_locked = false
+	ghoul.player = player
+	ghoul.passive = true
+	ghoul.frozen = false
+	ghoul.reset_enemy()
+	player.teleport(Vector3(0.0, bridge_y, -24.4), 0.0, -0.10)
+	player.model.rotation.y = PI
+	player.safe_position = player.global_position
+	await _wait_frames(8)
+	player.add_ult_energy(HunterPlayer.ULT_MAX)
+	_sync_combat_hud()
+	await get_tree().create_timer(0.85).timeout
+	_sync_combat_hud()
+	await _save_shot(dir, "70_ult_ready")
+	player.request_ultimate()
+	var guard := 0.0
+	while player.is_ultimate_active() and player.ultimate_phase_time() < 1.02 and guard < 2.0:
+		await get_tree().physics_frame
+		guard += get_physics_process_delta_time()
+	_sync_combat_hud()
+	await _save_shot(dir, "71_ult_camera_front")
+	guard = 0.0
+	while player.is_ultimate_active() and player.ultimate_phase_time() < HunterPlayer.ULT_IMPACT_TIME + 0.12 and guard < 3.0:
+		await get_tree().physics_frame
+		guard += get_physics_process_delta_time()
+	_sync_combat_hud()
+	await _save_shot(dir, "72_ult_strike")
+	guard = 0.0
+	while player.is_ultimate_active() and guard < 4.0:
+		await get_tree().physics_frame
+		guard += get_physics_process_delta_time()
+	await get_tree().create_timer(0.55).timeout
+	_sync_combat_hud()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_sync_combat_hud()
+	await _save_shot(dir, "73_ult_cooldown")
+	player.reset_ultimate()
+	player.stop_combat()
+	player.set_mouse_captured(false)
+	if is_instance_valid(ghoul) and ghoul.state != BridgeGhoul.State.DEAD:
+		ghoul.reset_enemy()
+	ghoul.passive = true
+	_unfreeze_all_enemies()
+	await _wait_frames(3)
+
+
+## Screenshots of the character menu's four pages: 60_character, 61_weapon,
+## 62_gear and 63_talents, each after its stage camera and stance settle.
+func _capture_character_menu_shots(dir: String) -> void:
+	if not is_instance_valid(character_menu):
+		return
+	var saved_level := _level
+	var saved_blood := _blood
+	var saved_stats := _stats.duplicate()
+	var saved_hp := player.hp
+	_level = 4
+	_blood = 118
+	_stats = {"str": 13, "dex": 12, "con": 11, "int": 10, "wis": 10, "cha": 8}
+	player.hp = 82.0
+	player.set_mouse_captured(false)
+	_close_rest_menu_silent()
+	_close_character_menu_silent()
+	get_tree().paused = false
+	character_menu.open(_level, _blood, _stats, _level_up_cost(), player.hp, HunterPlayer.MAX_HP)
+	get_tree().paused = true
+	var plan := [["60_character", 0], ["61_weapon", 1], ["62_gear", 2], ["63_talents", 3]]
+	for i in range(plan.size()):
+		var tab_index := int(plan[i][1])
+		if i > 0:
+			character_menu.select_tab(tab_index)
+		# Timers keep running while the tree is paused, and the menu's own
+		# _process (PROCESS_MODE_ALWAYS) eases the camera and stance.
+		await get_tree().create_timer(1.25).timeout
+		await _save_shot(dir, str(plan[i][0]))
+	character_menu.close(true)
+	get_tree().paused = false
+	_level = saved_level
+	_blood = saved_blood
+	_stats = saved_stats
+	player.hp = saved_hp
+	_refresh_progress_hud()
+	await _wait_frames(2)
 
 
 ## Screenshots of the Pale Shore, driven directly because capture mode skips
@@ -3269,6 +3537,580 @@ func _run_startuptest() -> void:
 	else:
 		for f in failures:
 			printerr("[startuptest] FAIL - ", f)
+		await _quit_clean(1)
+
+
+# ---------------------------------------------------------------------------
+# Automated character menu test (`-- --charactertest`): opens the character
+# screen with the bound key, checks the live record, the per-tab pose / camera
+# / content changes via real key presses and tab buttons, input gating over
+# the title and pause screens, and a clean close.
+# ---------------------------------------------------------------------------
+
+func _check_character_tab_visibility(cm: CharacterMenu, active: int, failures: Array[String]) -> void:
+	if cm._tab_roots.size() != 4:
+		failures.append("character menu has %d pages instead of 4" % cm._tab_roots.size())
+		return
+	for i in range(cm._tab_roots.size()):
+		var should_show := i == active
+		if (cm._tab_roots[i] as Control).visible != should_show:
+			failures.append("tab page %d visibility is %s on tab %d" % [i, str(cm._tab_roots[i].visible), active])
+
+
+func _run_charactertest() -> void:
+	var failures: Array[String] = []
+	var audio_backup := _backup_file_bytes(GameAudio.SETTINGS_PATH)
+	var save_backup := _backup_file_bytes(SaveSystem.SAVE_PATH)
+	var settings_backup := _backup_file_bytes(GameSettings.SETTINGS_PATH)
+	var orig_psx := GameSettings.psx_filter
+	menu.enabled = true
+	player.set_mouse_captured(false)
+	hud.skip_intro()
+	await _wait_frames(4)
+
+	if not is_instance_valid(character_menu):
+		failures.append("character menu node was not created")
+	else:
+		if GameSettings.binding_text("character_menu") != "C":
+			failures.append("default character_menu binding is '%s' instead of C" % GameSettings.binding_text("character_menu"))
+		if character_menu.visible or character_menu.is_open():
+			failures.append("character menu starts visible / open")
+
+		# ---- 1. Title screen blocks C ----------------------------------------
+		menu.show_title()
+		await _wait_frames(3)
+		await _send_key(KEY_C)
+		if character_menu.is_open():
+			failures.append("character menu opened over the title screen")
+		if menu.view != GameMenu.View.TITLE:
+			failures.append("title screen was dismissed by C")
+
+		# ---- 2. C opens it in gameplay, pausing and freeing the cursor -------
+		menu.begin_game()
+		await _wait_frames(2)
+		_level = 3
+		_blood = 95
+		_stats = {"str": 12, "dex": 11, "con": 10, "int": 10, "wis": 9, "cha": 8}
+		player.hp = 63.0
+		await _send_key(KEY_C)
+		if not character_menu.is_open() or not character_menu.visible:
+			failures.append("C did not open the character menu in gameplay")
+		if not get_tree().paused:
+			failures.append("opening the character menu did not pause the scene tree")
+		if not player.input_locked or player.mouse_captured:
+			failures.append("opening the character menu did not lock the hunter / free the cursor")
+		if not menu.pause_locked:
+			failures.append("pause menu was not locked while the character menu is open")
+		if menu.view != GameMenu.View.HIDDEN:
+			failures.append("pause menu became visible behind the character menu")
+		if character_menu.get_active_tab_id() != "character":
+			failures.append("character menu did not open on the Character tab (got '%s')" % character_menu.get_active_tab_id())
+
+		# Live record from _level / _blood / _stats / player.hp.
+		if character_menu._level_big_label == null or character_menu._level_big_label.text != "3":
+			failures.append("soul level label does not show the live level 3")
+		if character_menu._blood_big_label == null or character_menu._blood_big_label.text != "95":
+			failures.append("banked blood label does not show 95")
+		if not character_menu._cost_line.text.contains("85"):
+			failures.append("next offering cost is not 85 at level 3 ('%s')" % character_menu._cost_line.text)
+		if character_menu._vitality_label.text != "63 / 100":
+			failures.append("vitality readout is '%s' instead of 63 / 100" % character_menu._vitality_label.text)
+		if character_menu._stat_rows.size() != 6:
+			failures.append("Character tab listed %d attribute rows instead of 6" % character_menu._stat_rows.size())
+		else:
+			var str_val := (character_menu._stat_rows[0]["value"] as Label).text
+			var str_mod := (character_menu._stat_rows[0]["mod"] as Label).text
+			var cha_val := (character_menu._stat_rows[5]["value"] as Label).text
+			var cha_mod := (character_menu._stat_rows[5]["mod"] as Label).text
+			if str_val != "12" or str_mod != "+1":
+				failures.append("Strength row shows %s / %s instead of 12 / +1" % [str_val, str_mod])
+			if cha_val != "8" or cha_mod != "-1":
+				failures.append("Charisma row shows %s / %s instead of 8 / -1" % [cha_val, cha_mod])
+		if character_menu._feat_state_labels.size() != 6:
+			failures.append("Talents tab did not build six soul-feat rows")
+		else:
+			if character_menu._feat_state_labels[0].text != "UNLOCKED":
+				failures.append("Cleaver's Might feat should be unlocked at Strength 12 ('%s')" % character_menu._feat_state_labels[0].text)
+			if not character_menu._feat_state_labels[1].text.contains("11 / 12") or character_menu._feat_state_labels[1].text.contains("UNLOCKED"):
+				failures.append("Quickened Step feat should show locked 11 / 12 ('%s')" % character_menu._feat_state_labels[1].text)
+
+		# ---- 2b. PSX filter mirrors onto the 3D stage only -------------------
+		# The stage has its own screen-texture pass using the same shader and
+		# constants as PS2Post; the menu's own labels sit above it unfiltered.
+		if character_menu._filter_rect == null or character_menu._filter_material == null:
+			failures.append("character menu stage has no PSX filter pass")
+		else:
+			if character_menu._filter_material.shader == null or character_menu._filter_material.shader.resource_path != "res://shaders/ps2.gdshader":
+				failures.append("character menu stage filter does not use shaders/ps2.gdshader")
+			if character_menu._filter_rect.visible != GameSettings.psx_filter:
+				failures.append("stage PSX filter visibility (%s) does not mirror GameSettings.psx_filter (%s)" % [str(character_menu._filter_rect.visible), str(GameSettings.psx_filter)])
+			if absf(float(character_menu._filter_material.get_shader_parameter("virtual_height")) - PS2Post.VIRTUAL_HEIGHT) > 0.01:
+				failures.append("stage PSX filter virtual_height does not match PS2Post")
+			if absf(float(character_menu._filter_material.get_shader_parameter("color_levels")) - PS2Post.COLOR_LEVELS) > 0.01:
+				failures.append("stage PSX filter color_levels does not match PS2Post")
+			if absf(float(character_menu._filter_material.get_shader_parameter("dither_strength")) - PS2Post.DITHER_STRENGTH) > 0.01:
+				failures.append("stage PSX filter dither_strength does not match PS2Post")
+			# F2 (toggle_filter) still flips it live while the menu is paused.
+			var before_psx := GameSettings.psx_filter
+			await _send_key(KEY_F2)
+			if GameSettings.psx_filter == before_psx:
+				failures.append("F2 did not toggle the PSX filter while the character menu was open")
+			if character_menu._filter_rect.visible != GameSettings.psx_filter:
+				failures.append("stage PSX filter did not follow the F2 toggle (rect=%s, setting=%s)" % [str(character_menu._filter_rect.visible), str(GameSettings.psx_filter)])
+			if ps2 == null or ps2.effect_enabled != GameSettings.psx_filter:
+				failures.append("world PSX filter did not follow the F2 toggle while the character menu was open")
+			if not character_menu.is_open() or not get_tree().paused:
+				failures.append("F2 while the character menu was open closed it or unpaused the world")
+			# Toggle back so the tab checks run with the original filter state.
+			await _send_key(KEY_F2)
+			if GameSettings.psx_filter != before_psx or character_menu._filter_rect.visible != before_psx:
+				failures.append("second F2 did not restore the PSX filter state")
+
+		# ---- 3. Tabs: D -> Weapon, button -> Gear, 4 -> Talents ---------------
+		var cam: Camera3D = character_menu._stage_cam
+		var hunter: HunterModel = character_menu._hunter
+		if cam == null or hunter == null:
+			failures.append("character menu 3D stage was not built")
+		else:
+			await get_tree().create_timer(0.7).timeout
+			var pos_character: Vector3 = cam.global_position
+			# -> Weapon
+			await _send_key(KEY_D)
+			if character_menu.get_active_tab_id() != "weapon":
+				failures.append("D did not switch to the Weapon tab (got '%s')" % character_menu.get_active_tab_id())
+			if hunter.showcase_name != "weapon":
+				failures.append("Weapon tab did not switch the hunter to the weapon stance (got '%s')" % hunter.showcase_name)
+			if hunter.wield_sword == null or not hunter.wield_sword.visible or hunter.sword_rig.visible:
+				failures.append("Weapon tab did not draw the greatsword in the hunter's hand")
+			_check_character_tab_visibility(character_menu, 1, failures)
+			await get_tree().create_timer(0.85).timeout
+			var pos_weapon: Vector3 = cam.global_position
+			if pos_weapon.distance_to(pos_character) < 0.25:
+				failures.append("Weapon tab did not move the stage camera")
+			# -> Gear (clicked tab button)
+			character_menu._tab_buttons[2].pressed.emit()
+			if character_menu.get_active_tab_id() != "gear":
+				failures.append("clicking the Gear tab did not switch page (got '%s')" % character_menu.get_active_tab_id())
+			if hunter.showcase_name != "gear" or hunter.wield_sword.visible or not hunter.sword_rig.visible:
+				failures.append("Gear tab did not sheathe the sword and pose the hunter")
+			_check_character_tab_visibility(character_menu, 2, failures)
+			await get_tree().create_timer(0.85).timeout
+			var pos_gear: Vector3 = cam.global_position
+			if pos_gear.distance_to(pos_weapon) < 0.25:
+				failures.append("Gear tab did not move the stage camera from the Weapon framing")
+			# -> Talents (number key)
+			await _send_key(KEY_4)
+			if character_menu.get_active_tab_id() != "talents":
+				failures.append("4 did not switch to the Talents tab (got '%s')" % character_menu.get_active_tab_id())
+			if hunter.showcase_name != "talents" or not hunter.wield_sword.visible or hunter.sword_rig.visible:
+				failures.append("Talents tab did not raise the drawn greatsword stance")
+			_check_character_tab_visibility(character_menu, 3, failures)
+			await get_tree().create_timer(0.85).timeout
+			var pos_talents: Vector3 = cam.global_position
+			if pos_talents.distance_to(pos_gear) < 0.25:
+				failures.append("Talents tab did not move the stage camera from the Gear framing")
+			# Back with A -> Gear, Left -> Weapon, 1 -> Character.
+			await _send_key(KEY_A)
+			if character_menu.get_active_tab_id() != "gear":
+				failures.append("A did not step back to the Gear tab (got '%s')" % character_menu.get_active_tab_id())
+			await _send_key(KEY_LEFT)
+			if character_menu.get_active_tab_id() != "weapon":
+				failures.append("Left did not step back to the Weapon tab (got '%s')" % character_menu.get_active_tab_id())
+			await _send_key(KEY_1)
+			if character_menu.get_active_tab_id() != "character":
+				failures.append("1 did not return to the Character tab (got '%s')" % character_menu.get_active_tab_id())
+			if hunter.showcase_name != "character" or not hunter.sword_rig.visible or hunter.wield_sword.visible:
+				failures.append("Character tab did not sheathe the sword and restore the relaxed stance")
+			# W/S move the attribute selection on the Character page.
+			var before_stat: int = character_menu._selected_stat
+			await _send_key(KEY_S)
+			if character_menu._selected_stat == before_stat:
+				failures.append("S did not move the attribute selection on the Character tab")
+			# The camera eases toward a new tab rig rather than snapping.
+			character_menu.select_tab(3)
+			if absf(float(character_menu._cam_cur["yaw"]) - float(character_menu._cam_target["yaw"])) < 0.01:
+				failures.append("stage camera snapped to the new tab instead of easing")
+
+		# ---- 4. Esc closes and hands control back ----------------------------
+		await _send_key(KEY_ESCAPE)
+		await _wait_frames(2)
+		if character_menu.is_open() or character_menu.visible:
+			failures.append("Esc did not close the character menu")
+		if get_tree().paused:
+			failures.append("closing the character menu left the scene tree paused")
+		if player.input_locked:
+			failures.append("closing the character menu did not hand control back to the hunter")
+		if menu.pause_locked:
+			failures.append("pause menu stayed locked after the character menu closed")
+		if menu.view != GameMenu.View.HIDDEN:
+			failures.append("pause menu opened when the character menu closed")
+
+		# ---- 5. Pause menu blocks C; changed values show on reopen -----------
+		menu.open_pause()
+		await _wait_frames(2)
+		await _send_key(KEY_C)
+		if character_menu.is_open():
+			failures.append("character menu opened while the pause menu was up")
+		menu.resume()
+		await _wait_frames(2)
+		_level = 5
+		_blood = 200
+		_stats["dex"] = 12
+		await _send_key(KEY_C)
+		if not character_menu.is_open():
+			failures.append("C did not reopen the character menu after the pause check")
+		else:
+			if character_menu._level_big_label.text != "5" or character_menu._blood_big_label.text != "200":
+				failures.append("reopened character menu did not refresh level / blood (%s / %s)" % [character_menu._level_big_label.text, character_menu._blood_big_label.text])
+			if not character_menu._cost_line.text.contains("125"):
+				failures.append("level 5 offering cost is not 125 ('%s')" % character_menu._cost_line.text)
+			if character_menu._feat_state_labels.size() > 1 and character_menu._feat_state_labels[1].text != "UNLOCKED":
+				failures.append("Dexterity 12 did not unlock Quickened Step on reopen")
+		# Close with C (the bound toggle key).
+		await _send_key(KEY_C)
+		await _wait_frames(2)
+		if character_menu.is_open() or get_tree().paused or player.input_locked or menu.pause_locked:
+			failures.append("C did not close the character menu cleanly")
+		if menu.view != GameMenu.View.HIDDEN:
+			failures.append("pause menu opened when C closed the character menu")
+
+	menu.close()
+	get_tree().paused = false
+	GameSettings.set_psx_filter(orig_psx)
+	_on_psx_filter_changed(orig_psx)
+	_restore_file_bytes(GameAudio.SETTINGS_PATH, audio_backup)
+	_restore_file_bytes(SaveSystem.SAVE_PATH, save_backup)
+	_restore_file_bytes(GameSettings.SETTINGS_PATH, settings_backup)
+	if failures.is_empty():
+		print("[charactertest] PASS - C opens the character menu over a paused world; Character shows live level, blood, offering cost, vitality and D&D attributes with modifiers and soul feats; the stage mirrors the PS2Post PSX filter (shader, tuning, F2 live toggle) on its own viewport while the menu stays crisp; D / buttons / 1-4 / A / arrows switch tabs and the 3D stage changes stance, sword visibility and eases to a new camera rig; Esc and C close cleanly; title and pause screens block it")
+		await _quit_clean(0)
+	else:
+		for f in failures:
+			printerr("[charactertest] FAIL - ", f)
+		await _quit_clean(1)
+
+
+# ---------------------------------------------------------------------------
+# Automated ultimate test (`-- --ulttest`). Verifies the charge gauge, hit
+# charging, the Q trigger, world freeze + hunter invulnerability during the
+# front-facing ultimate camera, the AoE strike, cooldown readout, ignored
+# presses during cooldown and the return to normal control/camera.
+# ---------------------------------------------------------------------------
+
+func _run_ulttest() -> void:
+	var failures: Array[String] = []
+	var audio_backup := _backup_file_bytes(GameAudio.SETTINGS_PATH)
+	var save_backup := _backup_file_bytes(SaveSystem.SAVE_PATH)
+	var settings_backup := _backup_file_bytes(GameSettings.SETTINGS_PATH)
+	player.set_mouse_captured(false)
+	if is_instance_valid(hud.intro_root):
+		hud.skip_intro()
+	await _wait_frames(4)
+	if ghouls.is_empty() or not is_instance_valid(ghouls[0]):
+		printerr("[ulttest] FAIL - no bridge ghoul was spawned")
+		await _quit_clean(1)
+		return
+	var ghoul: BridgeGhoul = ghouls[0]
+	var bridge_y := world.BRIDGE_TOP + 0.10
+
+	var ult_started := [0]
+	var ult_struck := [0]
+	var ult_ended := [0]
+	var on_start := func() -> void: ult_started[0] += 1
+	var on_impact := func(_p: Vector3, _r: float) -> void: ult_struck[0] += 1
+	var on_end := func() -> void: ult_ended[0] += 1
+	player.ultimate_started.connect(on_start)
+	player.ultimate_impact.connect(on_impact)
+	player.ultimate_ended.connect(on_end)
+
+	# ---- 0. Binding and bottom-right gauge layout ----------------------------
+	if GameSettings.binding_text("ultimate") != "Q":
+		failures.append("default ultimate binding is '%s' instead of Q" % GameSettings.binding_text("ultimate"))
+	if hud.ultimate_root == null or hud.ultimate_gauge == null:
+		failures.append("bottom-right ultimate gauge was not built")
+	else:
+		if hud.ultimate_root.anchor_left != 1.0 or hud.ultimate_root.anchor_bottom != 1.0:
+			failures.append("ultimate gauge is not anchored to the bottom-right corner")
+		if hud.ultimate_root.offset_left > -100.0 or hud.ultimate_root.offset_top > -100.0:
+			failures.append("ultimate gauge frame is not tucked into the bottom-right")
+		hud.set_gameplay_chrome_visible(false)
+		if hud.ultimate_root.visible:
+			failures.append("ultimate gauge stayed visible when gameplay chrome was hidden")
+		hud.set_gameplay_chrome_visible(true)
+		_sync_combat_hud()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		if hud.ultimate_gauge.sub_text != "CHARGE" or hud.ultimate_gauge.key_text != "Q":
+			failures.append("idle gauge reads '%s' / key '%s' instead of CHARGE / Q" % [hud.ultimate_gauge.sub_text, hud.ultimate_gauge.key_text])
+		if int(hud.ultimate_gauge.center_text) != 0:
+			failures.append("idle gauge centre reads '%s' instead of 0" % hud.ultimate_gauge.center_text)
+	if player.ultimate_energy != 0.0 or player.is_ultimate_ready():
+		failures.append("ultimate did not start empty / unready")
+
+	# ---- 1. Locked / uncharged / partial states ------------------------------
+	player.input_locked = true
+	player.add_ult_energy(HunterPlayer.ULT_MAX)
+	if player.request_ultimate() or player.is_ultimate_active():
+		failures.append("ultimate triggered while hunter control was locked")
+	player.input_locked = false
+	player.reset_ultimate()
+	_sync_combat_hud()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if absf(player.ultimate_energy) > 0.001 or player.ultimate_cooldown_left() != 0.0:
+		failures.append("reset_ultimate did not clear charge / cooldown")
+	player.add_ult_energy(35.0)
+	_sync_combat_hud()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if absf(player.ultimate_energy - 35.0) > 0.01:
+		failures.append("partial charge read %.1f instead of 35" % player.ultimate_energy)
+	if hud.ultimate_gauge.sub_text != "CHARGE" or int(hud.ultimate_gauge.center_text) != 35:
+		failures.append("partial gauge reads '%s' / '%s' instead of CHARGE / 35" % [hud.ultimate_gauge.sub_text, hud.ultimate_gauge.center_text])
+	if player.is_ultimate_ready():
+		failures.append("ultimate reported ready at 35%% charge")
+
+	# Q at zero charge is ignored through the real key path.
+	player.reset_ultimate()
+	_sync_combat_hud()
+	player.set_mouse_captured(true)
+	await _wait_frames(2)
+	await _send_key(KEY_Q)
+	await _wait_frames(2)
+	if player.is_ultimate_active() or ult_started[0] != 0:
+		failures.append("Q triggered the ultimate without full charge")
+
+	# ---- 2. Landing hits charge the gauge ------------------------------------
+	ghoul.player = player
+	ghoul.passive = true
+	ghoul.frozen = false
+	ghoul.reset_enemy()
+	player.restore_full_health()
+	player.stop_combat()
+	player.teleport(Vector3(0.0, bridge_y, -24.4), 0.0, -0.10)
+	player.model.rotation.y = PI
+	player.safe_position = player.global_position
+	await _wait_frames(6)
+	player.hit_log.clear()
+	var energy_before_hit := player.ultimate_energy
+	player.request_attack()
+	var hit_wait := 0.0
+	while hit_wait < 3.0 and player.hit_log.is_empty():
+		await get_tree().physics_frame
+		hit_wait += get_physics_process_delta_time()
+	player.stop_combat()
+	if player.hit_log.is_empty():
+		failures.append("test attack never landed on the passive ghoul")
+	elif player.ultimate_energy <= energy_before_hit + 0.01:
+		failures.append("landing a hit did not charge the ultimate (energy %.1f -> %.1f)" % [energy_before_hit, player.ultimate_energy])
+	elif player.ultimate_energy > HunterPlayer.ULT_MAX:
+		failures.append("hit charge overflowed the gauge (%.1f)" % player.ultimate_energy)
+
+	# ---- 3. Full gauge + Q triggers; world freezes; camera swings in front ---
+	ghoul.passive = false
+	ghoul.reset_enemy()
+	player.restore_full_health()
+	player.stop_combat()
+	player.reset_ultimate()
+	player.add_ult_energy(HunterPlayer.ULT_MAX)
+	player.input_locked = false
+	player.teleport(Vector3(0.0, bridge_y, -24.4), 0.0, -0.10)
+	player.model.rotation.y = PI
+	player.safe_position = player.global_position
+	await _wait_frames(3)
+	_sync_combat_hud()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if not player.is_ultimate_ready():
+		failures.append("ultimate did not report ready at full charge")
+	if hud.ultimate_gauge.sub_text != "READY":
+		failures.append("full gauge reads '%s' instead of READY" % hud.ultimate_gauge.sub_text)
+	var normal_cam_pos: Vector3 = player.camera.global_position
+	var hp_before_ult := player.hp
+	var ghoul_hp_before := ghoul.hp
+	var sfx_before: int = audio.play_log.size()
+	# Let the ghoul start chasing, so the freeze check sees motion stop.
+	var chase_pos_a: Vector3 = ghoul.global_position
+	await _wait_frames(4)
+	var chase_pos_b: Vector3 = ghoul.global_position
+	player.set_mouse_captured(true)
+	await _send_key(KEY_Q)
+
+	if not player.is_ultimate_active() or ult_started[0] != 1:
+		failures.append("Q at full charge did not trigger the ultimate (active=%s started=%d)" % [str(player.is_ultimate_active()), ult_started[0]])
+	else:
+		if not ghoul.frozen:
+			failures.append("bridge ghoul was not frozen when the ultimate began")
+		if hud.ultimate_gauge == null or not hud.ultimate_gauge.active:
+			failures.append("HUD gauge did not enter its active state")
+		if not player.model.ult_active:
+			failures.append("ultimate pose sequence did not start on the hunter model")
+		if not player.is_invulnerable():
+			failures.append("hunter was not invulnerable during the ultimate camera")
+		var took := player.take_damage(25.0, player.global_position + Vector3(0.0, 0.0, -2.0))
+		if took or not is_equal_approx(player.hp, hp_before_ult):
+			failures.append("hunter took damage during the ultimate camera (hp %.1f -> %.1f)" % [hp_before_ult, player.hp])
+
+		var g_pos0: Vector3 = ghoul.global_position
+		var max_drift := 0.0
+		var max_cam_front_dot := -1.0
+		var front_cam_pos := Vector3.ZERO
+		var saw_ult_cam := false
+		for i in range(56):
+			await get_tree().physics_frame
+			if not player.is_ultimate_active():
+				break
+			max_drift = maxf(max_drift, ghoul.global_position.distance_to(g_pos0))
+			if is_instance_valid(player._ult_camera) and player._ult_camera.current:
+				saw_ult_cam = true
+				var cam: Camera3D = player._ult_camera
+				var to_cam := cam.global_position - player.global_position
+				to_cam.y = 0.0
+				var fwd := Vector3(sin(player.model.rotation.y), 0.0, cos(player.model.rotation.y))
+				var dot := to_cam.normalized().dot(fwd) if to_cam.length() > 0.05 else 0.0
+				if dot > max_cam_front_dot:
+					max_cam_front_dot = dot
+					front_cam_pos = cam.global_position
+		if not saw_ult_cam:
+			failures.append("dedicated ultimate camera never became current")
+		elif max_cam_front_dot < 0.75:
+			failures.append("ultimate camera never moved in front of the hunter (dot %.2f)" % max_cam_front_dot)
+		elif front_cam_pos.distance_to(normal_cam_pos) < 1.5:
+			failures.append("ultimate camera barely moved from the normal follow camera (%.2f m)" % front_cam_pos.distance_to(normal_cam_pos))
+		if max_drift > 0.001:
+			failures.append("ghoul moved %.3f m while the ultimate camera played" % max_drift)
+		if not ghoul.frozen:
+			failures.append("ghoul thawed before the ultimate camera finished")
+		if player._ult_camera == null:
+			failures.append("ultimate camera was torn down too early")
+		# Chase sanity: the ghoul was moving before the freeze (only reported as
+		# informational drift, not a failure if it had not stirred yet).
+
+		# ---- 4. Massive AoE strike lands at the impact beat ------------------
+		var impact_wait := 0.0
+		while player.is_ultimate_active() and ult_struck[0] == 0 and impact_wait < 2.5:
+			await get_tree().physics_frame
+			impact_wait += get_physics_process_delta_time()
+		if ult_struck[0] != 1:
+			failures.append("ultimate impact never fired (struck=%d active=%s)" % [ult_struck[0], str(player.is_ultimate_active())])
+		if ghoul.frozen != true and player.is_ultimate_active():
+			failures.append("world thawed before the ultimate camera sequence ended")
+		var expect_hp: float = ghoul_hp_before - HunterPlayer.ULT_DAMAGE
+		if absf(ghoul.hp - expect_hp) > 0.01:
+			failures.append("ultimate AoE dealt %.1f damage instead of %.1f (ghoul hp %.1f)" % [ghoul_hp_before - ghoul.hp, HunterPlayer.ULT_DAMAGE, ghoul.hp])
+		var ult_hit_logged := false
+		for entry in player.hit_log:
+			if entry is Dictionary and bool(entry.get("ultimate", false)):
+				ult_hit_logged = true
+				break
+		if not ult_hit_logged:
+			failures.append("ultimate strike was not recorded in hit_log")
+		if not player.is_invulnerable():
+			failures.append("hunter lost invulnerability before the ultimate finished")
+		if hud.ultimate_gauge == null or not hud.ultimate_gauge.active:
+			failures.append("gauge left its active state before the ultimate finished")
+
+		# ---- 5. Return to normal control, camera and cooldown countdown -----
+		var end_wait := 0.0
+		while player.is_ultimate_active() and end_wait < 4.0:
+			await get_tree().physics_frame
+			end_wait += get_physics_process_delta_time()
+		ghoul.passive = true
+		if player.is_ultimate_active():
+			failures.append("ultimate sequence never finished")
+		if ult_ended[0] != 1:
+			failures.append("ultimate_ended fired %d times instead of 1" % ult_ended[0])
+		if ghoul.frozen:
+			failures.append("ghoul stayed frozen after the ultimate ended")
+		if player.model.ult_active:
+			failures.append("hunter model stayed in the ultimate pose")
+		if not player.camera.current or is_instance_valid(player._ult_camera):
+			failures.append("normal follow camera did not return after the ultimate")
+		if player.is_invulnerable():
+			failures.append("hunter stayed invulnerable after the ultimate ended")
+		var cd_after := player.ultimate_cooldown_left()
+		if cd_after <= 0.0 or cd_after > HunterPlayer.ULT_COOLDOWN + 0.01:
+			failures.append("ultimate did not enter cooldown after ending (%.2fs)" % cd_after)
+		elif cd_after < HunterPlayer.ULT_COOLDOWN - 0.3:
+			failures.append("cooldown drained during the camera sequence (%.2fs left of %.2fs)" % [cd_after, HunterPlayer.ULT_COOLDOWN])
+		_sync_combat_hud()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		await get_tree().process_frame
+		if hud.ultimate_gauge == null or hud.ultimate_gauge.sub_text != "COOLDOWN":
+			failures.append("gauge reads '%s' during cooldown" % (hud.ultimate_gauge.sub_text if hud.ultimate_gauge != null else "missing"))
+		else:
+			if hud.ultimate_gauge.cooldown_left <= 0.0:
+				failures.append("gauge cooldown timer reads %.2f" % hud.ultimate_gauge.cooldown_left)
+			var shown_sec := int(hud.ultimate_gauge.center_text)
+			if shown_sec <= 0 or shown_sec > int(ceil(HunterPlayer.ULT_COOLDOWN)):
+				failures.append("cooldown readout shows '%s' seconds" % hud.ultimate_gauge.center_text)
+		# Cooldown keeps ticking down and the seconds readout follows.
+		var tick_wait := 0.0
+		while tick_wait < 1.15:
+			await get_tree().physics_frame
+			tick_wait += get_physics_process_delta_time()
+		var cd_later := player.ultimate_cooldown_left()
+		if cd_later >= cd_after - 0.8:
+			failures.append("cooldown did not tick down (%.2f -> %.2f)" % [cd_after, cd_later])
+		_sync_combat_hud()
+		await get_tree().process_frame
+		if hud.ultimate_gauge.center_text == "" or int(hud.ultimate_gauge.center_text) <= 0:
+			failures.append("cooldown seconds readout disappeared while cooling down")
+		# Q during cooldown is ignored even with a full gauge.
+		player.add_ult_energy(HunterPlayer.ULT_MAX)
+		player.set_mouse_captured(true)
+		await _send_key(KEY_Q)
+		await _wait_frames(2)
+		if player.is_ultimate_active() or ult_started[0] != 1:
+			failures.append("Q triggered the ultimate while it was on cooldown")
+		if player.is_ultimate_ready():
+			failures.append("ultimate reported ready during cooldown")
+		# Control is back: the hunter can move again.
+		var move_pos := player.global_position
+		Input.action_press("move_back")
+		for i in range(18):
+			await get_tree().physics_frame
+		Input.action_release("move_back")
+		if player.global_position.distance_to(move_pos) < 0.2:
+			failures.append("hunter could not move after the ultimate ended")
+		# Audio: ultimate wind-up and impact samples were played.
+		var ult_attack_sfx := 0
+		var ult_impact_sfx := 0
+		for i in range(sfx_before, audio.play_log.size()):
+			var path: String = audio.play_log[i]
+			if path.begins_with("res://assets/sfx/attack"):
+				ult_attack_sfx += 1
+			elif path == "res://assets/sfx/enemyHit.ogg":
+				ult_impact_sfx += 1
+		if ult_attack_sfx < 3:
+			failures.append("expected ultimate swing samples (3+), heard %d" % ult_attack_sfx)
+		if ult_impact_sfx < 1:
+			failures.append("expected impact/enemy hit samples during the ultimate, heard %d" % ult_impact_sfx)
+		if chase_pos_a.distance_to(chase_pos_b) < 0.0005:
+			pass  # ghoul had not started chasing yet; freeze is still proven by frozen/drift checks.
+
+	# ---- 6. Locked/cooldown cleanup -----------------------------------------
+	ghoul.passive = true
+	ghoul.frozen = false
+	player.input_locked = false
+	player.reset_ultimate()
+	player.stop_combat()
+	player.set_mouse_captured(false)
+
+	player.ultimate_started.disconnect(on_start)
+	player.ultimate_impact.disconnect(on_impact)
+	player.ultimate_ended.disconnect(on_end)
+	_restore_file_bytes(GameAudio.SETTINGS_PATH, audio_backup)
+	_restore_file_bytes(SaveSystem.SAVE_PATH, save_backup)
+	_restore_file_bytes(GameSettings.SETTINGS_PATH, settings_backup)
+	await _wait_frames(2)
+	if failures.is_empty():
+		print("[ulttest] PASS - Q binding and bottom-right circular gauge; hits charge the gauge; Q is ignored at 0 charge, while locked and during cooldown; full-gauge Q starts Vesper's Wrath, freezes enemies and makes the hunter invulnerable; dedicated camera sweeps in front before the AoE slam for 90 damage; cooldown counts down on the gauge in seconds; control and normal camera return")
+		await _quit_clean(0)
+	else:
+		for f in failures:
+			printerr("[ulttest] FAIL - ", f)
 		await _quit_clean(1)
 
 

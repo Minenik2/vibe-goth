@@ -57,6 +57,9 @@ var bar_timer := 0.0
 var death_time := 0.0
 var attacks_landed := 0
 var attacks_evaded := 0
+## Frozen solid during the hunter's ultimate choreography: no AI, physics,
+## timers or contact damage until thawed.
+var frozen := false
 var emerged := false
 var emerge_time := 0.0
 ## Slain husks hold their shape until the hunter absorbs their blood (or the
@@ -289,6 +292,11 @@ func _build_pincer(arm: Node3D, side: float) -> Node3D:
 	return finger
 
 
+## Holds or releases the enemy for the ultimate's frozen camera sequence.
+func set_frozen(on: bool) -> void:
+	frozen = on
+
+
 func is_alive() -> bool:
 	return emerged and state != State.DEAD and hp > 0.0
 
@@ -360,6 +368,8 @@ func _target_valid() -> bool:
 
 
 func _process(delta: float) -> void:
+	if frozen:
+		return
 	if flash > 0.0:
 		flash = maxf(0.0, flash - delta * 5.5)
 		_apply_flash()
@@ -372,6 +382,8 @@ func _apply_flash() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if frozen:
+		return
 	_t += delta
 	if not emerged:
 		return

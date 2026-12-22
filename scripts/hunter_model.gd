@@ -38,11 +38,22 @@ var attack_hit_time := 0.17
 var dodge_time := -1.0          # < 0 = not dodging
 var dodge_duration := 0.62
 var dodge_backward := false
+# Ultimate ability animation (Vesper's Wrath): raise the blade overhead, coil,
+# then smash it down in a wide crimson-gold arc.
+var ult_active := false
+var ult_time := 0.0
+var ult_duration := 2.75
+var ult_impact_time := 1.55
 
 # Scripted story poses (the cathedral parasite scene). Empty = normal play.
 var cutscene_name := ""
 var cutscene_time := 0.0
 var _cut_cur := {}
+## Character-menu showcase stance ("" = normal play). Driven by CharacterMenu;
+## the hunter instance owned by the player never sets this.
+var showcase_name := ""
+var showcase_time := 0.0
+var _show_cur := {}
 
 var m_coat: StandardMaterial3D
 var m_coat_lining: StandardMaterial3D
@@ -613,6 +624,47 @@ func start_attack(step: int, duration: float, hit_time: float) -> void:
 		wield_sword.visible = true
 
 
+## Begins the ultimate pose sequence. `impact_time` is the moment the blade
+## comes down (matches HunterPlayer.ULT_IMPACT_TIME).
+func start_ultimate(duration: float, impact_time: float) -> void:
+	ult_active = true
+	ult_time = 0.0
+	ult_duration = maxf(duration, 0.2)
+	ult_impact_time = clampf(impact_time, 0.08, ult_duration - 0.08)
+	attack_step = 0
+	attack_time = 0.0
+	dodge_time = -1.0
+	dodge_backward = false
+	roll_root.rotation.x = 0.0
+	body.rotation.y = 0.0
+	if sword_rig:
+		sword_rig.visible = false
+	if wield_sword:
+		wield_sword.visible = true
+	# The blade burns crimson-gold for Vesper's Wrath instead of its usual
+	# moonlit blue; cancel_ultimate() restores the standard steel glow.
+	if m_blade_glow:
+		m_blade_glow.emission = Color(1.0, 0.46, 0.26)
+	if m_blade:
+		m_blade.emission = Color(0.72, 0.20, 0.14)
+
+
+func cancel_ultimate() -> void:
+	if not ult_active:
+		return
+	ult_active = false
+	ult_time = 0.0
+	if sword_rig:
+		sword_rig.visible = true
+	if wield_sword:
+		wield_sword.visible = false
+	if m_blade_glow:
+		m_blade_glow.emission = Color(0.55, 0.68, 1.0)
+		m_blade_glow.emission_energy_multiplier = 1.5
+	if m_blade:
+		m_blade.emission = Color(0.16, 0.20, 0.40)
+
+
 func start_dodge(duration: float, backward: bool = false) -> void:
 	dodge_time = 0.0
 	dodge_duration = duration
@@ -645,6 +697,9 @@ func cancel_combat() -> void:
 	# Scripted story poses own the body and sword while a cutscene is running.
 	if cutscene_name != "":
 		return
+	# The ultimate owns the body until the player calls cancel_ultimate().
+	if ult_active:
+		return
 	attack_step = 0
 	attack_time = 0.0
 	dodge_time = -1.0
@@ -660,7 +715,7 @@ func cancel_combat() -> void:
 
 
 func is_busy() -> bool:
-	return attack_step > 0 or dodge_time >= 0.0 or cutscene_name != ""
+	return attack_step > 0 or dodge_time >= 0.0 or ult_active or cutscene_name != ""
 
 
 ## Fades the hunter out (alpha 0) or back in (alpha 1) during the story
@@ -822,6 +877,144 @@ func _apply_cutscene(delta: float) -> void:
 		m_blade_glow.emission_energy_multiplier = glow
 
 
+# ---------------------------------------------------------------------------
+# Character-menu showcase poses (not used during gameplay)
+# ---------------------------------------------------------------------------
+
+## Switches the showcase stance used by the character menu ("" restores normal
+## locomotion). Weapon and talent stances draw the greatsword; character and
+## gear keep it sheathed on the back.
+func set_showcase(pose_name: String) -> void:
+	if pose_name == showcase_name:
+		return
+	showcase_name = pose_name
+	showcase_time = 0.0
+	attack_step = 0
+	attack_time = 0.0
+	dodge_time = -1.0
+	dodge_backward = false
+	roll_root.rotation.x = 0.0
+	body.rotation.y = 0.0
+	if pose_name == "":
+		_show_cur = {}
+		if sword_rig:
+			sword_rig.visible = true
+		if wield_sword:
+			wield_sword.visible = false
+		return
+	_show_cur = _capture_pose()
+	var drawn := pose_name == "weapon" or pose_name == "talents"
+	if sword_rig:
+		sword_rig.visible = not drawn
+	if wield_sword:
+		wield_sword.visible = drawn
+
+
+func _showcase_target(pose_name: String) -> Dictionary:
+	var relaxed := {
+		"body_y": 0.0, "body_roll": 0.0,
+		"hips": Vector3(0.0, 0.16, 0.02),
+		"torso": Vector3(-0.015, -0.20, 0.015),
+		"head": Vector3(0.02, 0.10, -0.02),
+		"sr": Vector3(0.10, 0.0, 0.22), "er": Vector3(-0.30, 0.0, 0.0),
+		"sw": Vector3(PI, 0.0, 0.0),
+		"sl": Vector3(0.16, 0.0, -0.26), "el": Vector3(-0.36, 0.0, 0.04),
+		"tl": -0.06, "tr": 0.10, "tlz": -0.06, "trz": 0.08, "kl": 0.08, "kr": 0.16,
+	}
+	match pose_name:
+		"character":
+			# Grounded, relaxed three-quarter stance: weight on the back leg,
+			# left hand resting at the belt, chin lifted toward the viewer.
+			return _pose(relaxed, {
+				"body_y": 0.0, "hips": Vector3(0.0, 0.20, 0.035),
+				"torso": Vector3(-0.025, -0.24, 0.02),
+				"head": Vector3(0.02, 0.15, -0.04),
+				"sr": Vector3(0.10, 0.0, 0.24), "er": Vector3(-0.32, 0.0, 0.0),
+				"sw": Vector3(PI, 0.0, 0.0),
+				"sl": Vector3(-0.22, 0.10, -0.62), "el": Vector3(-1.25, 0.0, 0.55),
+				"tl": -0.10, "tr": 0.12, "tlz": -0.08, "trz": 0.10, "kl": 0.10, "kr": 0.18,
+			})
+		"weapon":
+			# Drawn greatsword: staggered guard with the blade swept low and
+			# wide, off hand out for balance.
+			return _pose(_guard_pose(), {
+				"body_y": 0.0, "hips": Vector3(0.0, 0.30, 0.0),
+				"torso": Vector3(0.06, -0.14, 0.02),
+				"head": Vector3(-0.04, 0.02, 0.0),
+				"sr": Vector3(-1.10, 0.22, 0.46), "er": Vector3(-0.42, 0.0, 0.0),
+				"sw": Vector3(PI - 0.92, 0.0, 0.18),
+				"sl": Vector3(-0.50, -0.15, -0.52), "el": Vector3(-0.80, 0.0, 0.10),
+				"tl": -0.32, "tr": 0.28, "tlz": -0.13, "trz": 0.15, "kl": 0.42, "kr": 0.34,
+			})
+		"gear":
+			# Attire showcase: weight settled, left hand at the hat brim, the
+			# greatcoat's tails catching a slow wind.
+			return _pose(relaxed, {
+				"body_y": 0.0, "hips": Vector3(0.0, -0.16, 0.04),
+				"torso": Vector3(0.02, 0.18, -0.02),
+				"head": Vector3(0.10, -0.10, 0.03),
+				"sl": Vector3(-1.72, 0.30, 0.55), "el": Vector3(-1.55, 0.0, 0.18),
+				"sr": Vector3(0.12, -0.10, 0.34), "er": Vector3(-0.42, 0.0, 0.0),
+				"sw": Vector3(PI, 0.0, 0.0),
+				"tl": -0.05, "tr": 0.12, "tlz": -0.09, "trz": 0.10, "kl": 0.08, "kr": 0.20,
+			})
+		"talents":
+			# Drawn greatsword hoisted overhead, left arm flung wide: the
+			# coiled power of the hunter's feats.
+			return _pose(_guard_pose(), {
+				"body_y": -0.04, "hips": Vector3(0.0, 0.25, 0.0),
+				"torso": Vector3(-0.26, 0.20, 0.06),
+				"head": Vector3(0.12, -0.32, 0.06),
+				"sr": Vector3(-2.92, -0.05, 0.26), "er": Vector3(-0.62, 0.0, 0.0),
+				"sw": Vector3(PI - 0.12, 0.0, 0.0),
+				"sl": Vector3(-1.15, 0.28, -0.78), "el": Vector3(-0.42, 0.0, 0.12),
+				"tl": -0.30, "tr": 0.26, "kl": 0.40, "kr": 0.34, "tlz": -0.14, "trz": 0.16,
+			})
+	return relaxed
+
+
+func _apply_showcase(delta: float) -> void:
+	showcase_time += delta
+	var t := showcase_time
+	var target := _showcase_target(showcase_name)
+	# A little breath and drift keeps the tableau from looking like a statue.
+	match showcase_name:
+		"character":
+			target["torso"] = (target["torso"] as Vector3) + Vector3(sin(t * 1.35) * 0.012, sin(t * 0.7) * 0.02, 0.0)
+			target["head"] = (target["head"] as Vector3) + Vector3(sin(t * 0.9 + 0.5) * 0.016, sin(t * 0.55) * 0.03, 0.0)
+			target["sr"] = (target["sr"] as Vector3) + Vector3(sin(t * 1.2) * 0.018, 0.0, sin(t * 1.1) * 0.012)
+		"weapon":
+			target["torso"] = (target["torso"] as Vector3) + Vector3(sin(t * 1.25) * 0.014, 0.0, 0.0)
+			target["sr"] = (target["sr"] as Vector3) + Vector3(sin(t * 1.1) * 0.022, 0.0, sin(t * 0.85) * 0.014)
+			target["sw"] = (target["sw"] as Vector3) + Vector3(sin(t * 0.9 + 0.4) * 0.028, 0.0, 0.0)
+		"gear":
+			target["head"] = (target["head"] as Vector3) + Vector3(sin(t * 0.8) * 0.012, sin(t * 0.5) * 0.025, 0.0)
+			target["torso"] = (target["torso"] as Vector3) + Vector3(sin(t * 1.15) * 0.012, sin(t * 0.6) * 0.018, 0.0)
+			target["sl"] = (target["sl"] as Vector3) + Vector3(sin(t * 1.0) * 0.014, 0.0, 0.0)
+		"talents":
+			target["sr"] = (target["sr"] as Vector3) + Vector3(sin(t * 2.1) * 0.018, 0.0, 0.0)
+			target["sw"] = (target["sw"] as Vector3) + Vector3(sin(t * 1.8 + 0.6) * 0.026, 0.0, 0.0)
+			target["torso"] = (target["torso"] as Vector3) + Vector3(sin(t * 1.3) * 0.014, 0.0, 0.0)
+	if _show_cur.is_empty():
+		_show_cur = _capture_pose()
+	var f := 1.0 - exp(-6.2 * delta)
+	for k in _show_cur:
+		var cv = _show_cur[k]
+		var tv = target.get(k, cv)
+		if cv is Vector3:
+			_show_cur[k] = (cv as Vector3).lerp(tv, f)
+		else:
+			_show_cur[k] = lerpf(float(cv), float(tv), f)
+	_apply_pose(_show_cur)
+	if m_blade_glow:
+		var glow := 1.5
+		if showcase_name == "weapon":
+			glow = 2.1 + 0.4 * sin(t * 2.2)
+		elif showcase_name == "talents":
+			glow = 3.2 + 0.8 * sin(t * 2.6)
+		m_blade_glow.emission_energy_multiplier = glow
+
+
 ## Jumps straight into a full sprint stride. Called by the player controller on
 ## the first frame after a roll is cancelled into a sprint so the run pose
 ## arrives with the speed instead of blending in afterwards.
@@ -913,6 +1106,85 @@ func _apply_attack_pose(step: int, p: float) -> void:
 		m_blade_glow.emission_energy_multiplier = 1.5 + strike_glow * (1.2 * float(step))
 
 
+func _ult_impact_p() -> float:
+	return clampf(ult_impact_time / maxf(ult_duration, 0.001), 0.15, 0.86)
+
+
+## Vesper's Wrath pose timeline: draw the greatsword, lift it high overhead,
+## hold the coiled charge trembling with power, then smash it down on the
+## impact beat and recover to guard while the blade's glow cools.
+func _apply_ultimate_pose(p: float) -> void:
+	var g := _guard_pose()
+	var ready := _pose(g, {
+		"body_y": -0.12, "body_roll": 0.0,
+		"hips": Vector3(0.0, 0.22, 0.0), "torso": Vector3(-0.06, 0.38, 0.05),
+		"head": Vector3(0.04, -0.34, 0.0),
+		"sr": Vector3(-2.05, 0.12, 0.52), "er": Vector3(-0.72, 0.0, 0.0),
+		"sw": Vector3(PI - 0.42, 0.0, 0.16),
+		"sl": Vector3(-0.62, -0.18, -0.66), "el": Vector3(-1.05, 0.0, 0.12),
+		"tl": -0.42, "tr": 0.36, "kl": 0.66, "kr": 0.44, "tlz": -0.16, "trz": 0.18,
+	})
+	var lift := _pose(g, {
+		"body_y": -0.20, "body_roll": 0.0,
+		"hips": Vector3(0.0, 0.18, 0.0), "torso": Vector3(-0.34, 0.16, 0.0),
+		"head": Vector3(0.26, -0.10, 0.0),
+		"sr": Vector3(-3.02, 0.02, 0.30), "er": Vector3(-0.82, 0.0, 0.0),
+		"sw": Vector3(PI + 0.12, 0.0, 0.0),
+		"sl": Vector3(-2.88, 0.12, 0.36), "el": Vector3(-1.02, 0.0, 0.22),
+		"tl": -0.52, "tr": 0.48, "kl": 0.90, "kr": 0.78, "tlz": -0.18, "trz": 0.20,
+	})
+	var smash := _pose(g, {
+		"body_y": -0.40, "body_roll": 0.0,
+		"hips": Vector3(0.0, -0.10, 0.0), "torso": Vector3(0.70, -0.14, 0.0),
+		"head": Vector3(-0.42, 0.08, 0.0),
+		"sr": Vector3(-0.48, 0.0, 0.16), "er": Vector3(-0.12, 0.0, 0.0),
+		"sw": Vector3(PI + 0.82, 0.0, 0.0),
+		"sl": Vector3(-0.56, 0.22, 0.18), "el": Vector3(-0.38, 0.0, 0.10),
+		"tl": -0.88, "tr": 0.64, "kl": 1.24, "kr": 0.46, "tlz": -0.14, "trz": 0.16,
+	})
+	var impact_p := _ult_impact_p()
+	var p_ready := 0.10
+	var p_lift := 0.34
+	var swing0 := maxf(p_lift, impact_p - 0.055)
+	var swing1 := minf(0.95, impact_p + 0.075)
+	var hold_end := minf(0.94, swing1 + 0.20)
+	var pose: Dictionary
+	var glow := 1.5
+	if p < p_ready:
+		var t := smoothstep(0.0, 1.0, p / p_ready)
+		pose = _blend_pose(g, ready, t)
+		glow = 1.5 + 0.8 * t
+	elif p < p_lift:
+		var t := smoothstep(0.0, 1.0, (p - p_ready) / (p_lift - p_ready))
+		pose = _blend_pose(ready, lift, t)
+		glow = 2.3 + 1.5 * t
+	elif p < swing0:
+		# Held apex, trembling harder as the strike approaches.
+		pose = lift.duplicate()
+		var charge := clampf((p - p_lift) / maxf(swing0 - p_lift, 0.001), 0.0, 1.0)
+		var amp := 0.014 + 0.010 * charge
+		pose["torso"] = lift["torso"] + Vector3(sin(ult_time * 46.0) * amp, 0.0, sin(ult_time * 39.0) * amp * 0.6)
+		pose["sr"] = lift["sr"] + Vector3(sin(ult_time * 52.0) * amp * 1.5, 0.0, 0.0)
+		pose["head"] = lift["head"] + Vector3(sin(ult_time * 44.0 + 1.0) * amp * 0.7, 0.0, 0.0)
+		glow = 3.8 + 1.1 * charge + 0.25 * sin(ult_time * 30.0)
+	elif p < swing1:
+		var u := clampf((p - swing0) / maxf(swing1 - swing0, 0.001), 0.0, 1.0)
+		pose = _blend_pose(lift, smash, u * u)
+		glow = 5.0 + 2.0 * sin(u * PI)
+	elif p < hold_end:
+		pose = smash.duplicate()
+		var hu := clampf((p - swing1) / maxf(hold_end - swing1, 0.001), 0.0, 1.0)
+		pose["body_y"] = lerpf(float(smash["body_y"]), float(smash["body_y"]) + 0.03, hu)
+		glow = lerpf(5.6, 3.2, hu)
+	else:
+		var u := smoothstep(0.0, 1.0, (p - hold_end) / maxf(1.0 - hold_end, 0.001))
+		pose = _blend_pose(smash, g, u)
+		glow = lerpf(3.2, 1.5, u)
+	_apply_pose(pose)
+	if m_blade_glow:
+		m_blade_glow.emission_energy_multiplier = glow
+
+
 func _apply_dodge_pose(q: float) -> void:
 	# The tuck ramps in, then unwinds back into the captured stance as the spin
 	# completes, so the roll ends upright instead of half-curled.
@@ -977,6 +1249,36 @@ func animate(delta: float, speed: float, on_floor: bool, vertical_velocity: floa
 		_speed_ratio = lerpf(_speed_ratio, 0.0, 1.0 - exp(-delta * 8.0))
 		_apply_cutscene(delta)
 		_animate_cloth(delta, 0.14 + 0.04 * sin(_t * 2.2))
+		return
+	if showcase_name != "":
+		_move = move_toward(_move, 0.0, delta * 8.0)
+		_air = move_toward(_air, 0.0, delta * 7.0)
+		_speed_ratio = lerpf(_speed_ratio, 0.0, 1.0 - exp(-delta * 8.0))
+		_apply_showcase(delta)
+		var billow := 0.12 + 0.035 * sin(_t * 1.6)
+		if showcase_name == "gear":
+			billow = 0.36 + 0.08 * sin(_t * 1.1)
+			body.rotation.y = 0.02 * sin(_t * 0.55)
+		elif showcase_name == "weapon":
+			billow = 0.18 + 0.05 * sin(_t * 1.4)
+		elif showcase_name == "talents":
+			billow = 0.28 + 0.07 * sin(_t * 1.9)
+		_animate_cloth(delta, billow)
+		return
+	if ult_active:
+		ult_time += delta
+		_move = move_toward(_move, 0.0, delta * 8.0)
+		_air = move_toward(_air, 0.0, delta * 7.0)
+		_speed_ratio = lerpf(_speed_ratio, 0.0, 1.0 - exp(-delta * 8.0))
+		var up := clampf(ult_time / maxf(ult_duration, 0.001), 0.0, 1.0)
+		_apply_ultimate_pose(up)
+		var impact_p := _ult_impact_p()
+		var billow := 0.42 + 0.10 * sin(_t * 5.0)
+		if up >= impact_p and up < impact_p + 0.22:
+			billow = 1.30
+		elif up >= impact_p + 0.22:
+			billow = lerpf(1.30, 0.20, clampf((up - impact_p - 0.22) / 0.30, 0.0, 1.0))
+		_animate_cloth(delta, billow)
 		return
 	if dodge_time >= 0.0:
 		dodge_time += delta

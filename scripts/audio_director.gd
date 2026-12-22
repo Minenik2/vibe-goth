@@ -237,6 +237,20 @@ func play_enemy_hit(world_pos: Vector3) -> void:
 	_one_shot(SFX_ENEMY_HIT, world_pos, ENEMY_HIT_DB, randf_range(0.96, 1.05))
 
 
+## Vesper's Wrath wind-up: two bundled blade samples pitched low for a heavy
+## gothic whoosh while the camera sweeps in front of the hunter.
+func play_ultimate(world_pos: Vector3) -> void:
+	_one_shot(SFX_ATTACKS[3], world_pos, ATTACK_DB + 3.0, 0.60)
+	_one_shot(SFX_ATTACKS[1], world_pos, ATTACK_DB + 1.0, 0.72)
+
+
+## The ultimate's ground-slam detonation: the heaviest blade sample pitched
+## right down, layered with the impact thud.
+func play_ultimate_impact(world_pos: Vector3) -> void:
+	_one_shot(SFX_ATTACKS[3], world_pos, -3.0, 0.46)
+	_one_shot(SFX_ENEMY_HIT, world_pos, -3.5, 0.58)
+
+
 ## The hunter taking a blow: the impact sample pitched down into a body thud.
 func play_hurt(world_pos: Vector3) -> void:
 	_one_shot(SFX_ENEMY_HIT, world_pos, HURT_DB, 0.72)

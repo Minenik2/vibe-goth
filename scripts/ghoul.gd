@@ -59,6 +59,9 @@ var bar_timer := 0.0
 var death_time := 0.0
 var attacks_landed := 0
 var attacks_evaded := 0
+## Frozen solid during the hunter's ultimate choreography: no AI, physics,
+## timers or contact damage until thawed.
+var frozen := false
 
 var model: Node3D
 var rig: Node3D
@@ -289,6 +292,11 @@ func _build_leg(side: float) -> Dictionary:
 		MeshKit.cone(kn, 0.018, 0.10, Vector3((float(ti) - 1.0) * 0.042, -0.455, 0.21), m_claw, Vector3(PI * 0.5, 0, 0), 4, "ToeClaw")
 	return {"th": th, "kn": kn}
 
+## Holds or releases the enemy for the ultimate's frozen camera sequence.
+func set_frozen(on: bool) -> void:
+	frozen = on
+
+
 func is_alive() -> bool:
 	return state != State.DEAD and hp > 0.0
 
@@ -310,6 +318,8 @@ func _target_valid() -> bool:
 
 
 func _process(delta: float) -> void:
+	if frozen:
+		return
 	if flash > 0.0:
 		flash = maxf(0.0, flash - delta * 5.5)
 		_apply_flash()
@@ -322,6 +332,8 @@ func _apply_flash() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if frozen:
+		return
 	_t += delta
 	if state == State.DEAD:
 		_physics_dead(delta)

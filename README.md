@@ -30,6 +30,7 @@ addon). The only bundled media are the hand-made score and sword/impact/footstep
 | **W A S D** / Arrow keys | Move the hunter (relative to the camera) |
 | **Left mouse** | Light attack — tap again to chain up to 5 hits |
 | **Middle mouse** | Lock on to / release the targeted enemy |
+| **Q** (when the ultimate gauge is full) | Ultimate — **Vesper's Wrath** (rebindable `ultimate` action) |
 | **Shift** (tap) | Dodge roll (i-frames); with no direction held, a backstep |
 | **Shift** (hold) | Sprint (holding Shift after a dodge roll continues straight into a sprint) |
 | **Space** | Jump |
@@ -38,22 +39,25 @@ addon). The only bundled media are the hand-made score and sword/impact/footstep
 | **Enter** / **Space** / **Esc** (opening) | Continue the opening: the first press skips the Genesis 9:5 quote card into the arrival cinematic, the next hands control to the hunter |
 | **Tab** (in game) | Open the pause menu (Resume / Save Game / Load Game / Options / Exit to Menu) |
 | **Tab** / **Esc** (in menu) | Back out one step (close Save / Load or Options, then resume) |
+| **C** (in game) | Open the character menu (Character / Weapon / Gear / Talents pages) |
+| **A** / **D**, arrows, **1**–**4** (character menu) | Switch pages; **W** / **S** selects an attribute on the Character page |
+| **C** / **Esc** / **Tab** (character menu) | Close the character menu and resume the hunt |
 | **Esc** or **F1** | Release / recapture the mouse cursor |
 | **Left mouse** (cursor released) | Recapture the mouse |
 | **E** | Interact: speak with the stranger in the ruin, advance dialogue, or rest at the Vigil Flame |
 | **Right mouse** (hold) | Absorb blood from a fallen enemy's husk (stand beside it and hold for ~1.35 s) |
-| **F2** | Toggle the PS2-style pixelation / posterization filter |
+| **F2** | Toggle the PS2-style pixelation / posterization filter (world and character-menu stage) |
 | **R** | Begin again (after the final ending) |
 
 At the Vigil Flame's **OFFER BLOOD** screen: **W / S**, arrow keys or the mouse select an
 attribute, **Enter** or **E** (or the **OFFER BLOOD** button) spends blood to raise it, and
 **Esc** or **Tab** (or **RISE**) closes the screen.
 
-These are the default bindings. Every action except **Mouse** look, **Mouse wheel** zoom and
-**Esc** back/cancel can be rebound in **Options → Controls** — movement, sprint, dodge, jump,
-attack, lock-on, interact, harvest (absorb blood), pause menu, the PSX filter toggle, release
-cursor and begin again. Attack, lock-on and harvest can be moved off the mouse buttons onto
-keys (and vice versa).
+These are the default bindings. Every action except **Mouse** look, **Mouse wheel** zoom,
+**Esc** back/cancel and the character menu's page keys can be rebound in **Options → Controls** —
+movement, sprint, dodge, jump, attack, lock-on, ultimate, interact, harvest (absorb blood),
+pause menu, character menu, the PSX filter toggle, release cursor and begin again. Attack, lock-on and
+harvest can be moved off the mouse buttons onto keys (and vice versa).
 
 ## Title screen, pause menu and settings
 
@@ -63,7 +67,7 @@ is greyed out until a save exists; **Load Game** opens the scrollable save-slot 
 also greyed out without saves. **New Game** opens a fresh journey with the **Genesis 9:5** scripture
 card on black (“For your blood, in which is your life, I will surely require payment; …”) with the
 exploration score already playing and the gameplay HUD / pause menu held back. The card fades in,
-holds, and fades out over about 5.5 seconds, then dissolves into the **arrival cinematic**: one
+holds, and fades out over about 12 seconds, then dissolves into the **arrival cinematic**: one
 continuous ~7 second take that opens high over the southern rim with the blood moon, the cathedral
 spires and the graveyard spread out ahead, drifts down to the processional way and follows the
 hunter as he walks north between the braziers into the outskirts of Chaythe, finally settling
@@ -97,6 +101,57 @@ Options has three tabs:
   binding. Camera look, mouse-wheel zoom and the **Esc** back/cancel key are shown for
   reference but stay fixed. Bindings are applied immediately, update the in-game lock-on
   prompt, and persist in `user://game_settings.cfg`. The Controls list scrolls when needed.
+
+### Character menu
+
+Press **C** (the rebindable `character_menu` action) during play to open the hunter's character
+screen. The world freezes — enemies, physics and the combat HUD hold — the cursor is freed and
+the hunter cannot move until it closes. **C**, **Esc**, **Tab** or the bound `character_menu`
+key closes it again and hands control back. It is available in both chapters and is blocked
+over the title screen, pause menu, startup opening and cinematic, during story cutscenes,
+conversations, the final ending, the Vigil Flame offering screen and after the ending.
+
+The screen uses a **Silver Palace–style layout**: a dedicated 3D stage fills the screen with the
+hunter standing on the **right** on a ringed obsidian pedestal before a blood moon and ruined
+apse (its own `SubViewport` + `World3D`, key / fill / crimson rim lights and a live copy of
+`HunterModel`), while the **left** column carries the hunter's record over a dark gradient.
+Across the top sit the brand, four tabs — **CHARACTER**, **WEAPON**, **GEAR**, **TALENTS** — and
+**SOUL LEVEL** / **BLOOD** chips.
+
+Switching tabs (click a tab, press **A** / **D** or the arrow keys, or press **1**–**4**) works
+like *Zenless Zone Zero*: the new page fades in with a brief gold flash, the stage camera
+**eases** to a new orbit / height / distance / FOV framing, and the hunter **changes pose**
+(`HunterModel.set_showcase`, separate from gameplay and cutscene animation):
+
+- **CHARACTER** — relaxed three-quarter stance, greatsword sheathed on the back, the moon
+  behind his shoulder. The page shows soul level, banked blood and a bar toward the next
+  offering cost (`45 + (level − 1) × 20`), current **vitality**, and the six **D&D ability
+  scores** — **STR**, **DEX**, **CON**, **INT**, **WIS**, **CHA** — each with its score and
+  modifier (`floor((score − 10) / 2)`). **W** / **S**, hovering or clicking a row selects an
+  attribute and its description panel updates (highlighted with a gold bar).
+- **WEAPON** — staggers into a guard with the greatsword drawn, the blade catching a cold glow.
+  The page lists **Vesper**, the evening greatsword: damage range, hit count and reach read
+  from `HunterPlayer.ATTACKS`, plus the **five-hit chain** with every attack's name, damage and
+  a short note.
+- **GEAR** — turns to a three-quarter attire pose, left hand at the hat brim, the greatcoat
+  billowing while the sword stays sheathed. The page lists the **panoply** he wears (hat,
+  crimson-lined greatcoat, scarf, gauntlets, boots) — no enchantments or relics.
+- **TALENTS** — hoists the drawn greatsword overhead with the off hand flung wide. The page
+  shows his **discipline** (Vesper's Verdict, Relentless Roll, Blood Tithe, Vigil Grace) and
+  **soul feats** that unlock at 12 in a matching attribute (**UNLOCKED** in gold, otherwise
+  **LOCKED · score / 12**).
+
+All values are pulled live from the run when the screen opens (`_level`, `_blood`, `_stats`,
+`_level_up_cost()`, `player.hp`), so it matches the HUD and the Vigil Flame screen. The menu is
+built in `scripts/character_menu.gd` in the same gothic gold / ivory / crimson style as the rest
+of the UI, with hover / confirm blips from `audio_director.gd`.
+
+The **PSX filter** follows the world setting onto the 3D stage: when it is on, the character
+menu's own `SubViewport` runs the same `shaders/ps2.gdshader` pass (same `PS2Post` tuning
+constants) over the hunter, pedestal and blood moon, while the menu's text, tabs and panels sit
+above it and stay crisp — exactly like the HUD over the filtered world. **F2** (or the bound
+`toggle_filter` key) still flips it live while the menu is open, updating both the frozen world
+and the stage, and the choice persists as usual.
 
 ### Save and Load
 
@@ -263,6 +318,34 @@ strafes while still facing the target, and every attack lunges straight at it.
 The lock breaks if the target dies, drifts beyond 34 m or changes height by more than
 4.5 m; press **middle mouse** again to release it manually.
 
+### Ultimate — Vesper's Wrath
+
+A circular ultimate gauge sits in the bottom-right corner of the HUD: an ornate brass dial with
+studs, ticks and a crimson-to-gold charge arc, a key-cap badge showing the current `ultimate`
+binding (**Q** by default), and a readout under the title **VESPER'S WRATH**. Its centre shows
+the charge percentage while filling (**CHARGE**), a glowing four-point Vesper star and **READY**
+when full, and the remaining whole seconds during the cooldown (**COOLDOWN**).
+
+- **Charge** — every sword hit that lands on an enemy adds 14 energy (a kill adds 16 more), up
+  to 100. Missed swings add nothing.
+- **Trigger** — at full charge, press **Q**. The key is ignored when the gauge is empty,
+  partially charged, cooling down, or the hunter's control is locked (opening, dialogue, rest
+  screen, cutscenes, endings).
+- **The sequence** — the hunter drops into a coiled guard, lifts the greatsword overhead as the
+  blade burns crimson-gold and his coat flares, then slams it down in a wide massive strike. A
+  dedicated cinematic camera sweeps around **in front of the hunter** (three-quarter front
+  framing, a low push-in on the wind-up, then a wide jittering impact shot) and returns to the
+  normal follow camera when it ends. For the whole ~2.75 s sequence the world holds its breath:
+  every ghoul and scorpion is frozen, ambushes are held back, and the hunter is invulnerable, so
+  the camera work can never get him hurt.
+- **The strike** — at the impact beat (1.55 s in) the blade discharges an area strike 8 m around
+  the hunter, dealing 90 damage to every enemy caught in it (a ghoul takes 90 of its 112, and the
+  burst is enough to finish wounded enemies of either chapter).
+- **Cooldown** — once the sequence finishes the ultimate goes on an 18 second cooldown (frozen
+  during the cinematic, so it starts counting when control returns) while the gauge counts down
+  in seconds; the gauge charges again only after the cooldown expires. The gauge and cooldown
+  reset when a new chapter starts, on respawn and when loading a save.
+
 ### Camera
 
 The third-person camera rides above the hunter's shoulders and looks gently down the road, so
@@ -342,6 +425,9 @@ The score and all combat audio are hand-made and live in `assets/music/` and `as
   sample pitched lower still, triggered exactly as each telegraphed wind-up releases.
 - **Dash**: `dash.ogg` plays under each dodge roll, on its own non-positional voice at the flat
   `DODGE_DB` level (no 3D distance falloff or panning), exactly as authored.
+- **Ultimate**: the wind-up layers two pitched sword samples (`attack4` and `attack2`), and the
+  impact layers the heaviest swing (`attack4`, pitched low) with `enemyHit.ogg` — no extra audio
+  files, everything reuses the bundled SFX.
 - **Footsteps**: `footstep.ogg` fires on every foot plant of the hunter's stride (left/right
   alternate pitch slightly, and sprinting lands louder). `HunterModel.footstep` →
   `HunterPlayer.footstep` → `GameAudio.play_footstep`; rolls and attacks do not play steps.
@@ -366,7 +452,9 @@ Combat constants live at the top of their scripts:
   arc, slash effect, shake, blade glow), `MAX_HP`, dodge distance / duration / i-frame window,
   `DODGE_SPRINT_CANCEL`, `LOCK_RANGE`, `LOCK_BREAK_RANGE`, camera lock rate and shoulder
   offset, `CAM_HEIGHT` / `CAM_PITCH` and the lock-on lift (`LOCK_CAM_HEIGHT`,
-  `LOCK_PITCH_BIAS`), `COMBO_GRACE`.
+  `LOCK_PITCH_BIAS`), `COMBO_GRACE`, and the ultimate's `ULT_MAX`, `ULT_ENERGY_PER_HIT`,
+  `ULT_ENERGY_ON_KILL`, `ULT_COOLDOWN`, `ULT_DURATION`, `ULT_IMPACT_TIME`, `ULT_CAM_IN`,
+  `ULT_DAMAGE` and `ULT_RADIUS`.
 - `scripts/main.gd` — `RELICS_ENABLED` (parked relic hunt), `GATE_UNLOCK_DELAY` (pause
   between the ghoul's death and the gate opening), `HARVEST_DURATION` / `HARVEST_RANGE`
   (holding absorb beside a husk), `CHECKPOINT_RANGE` / `CHECKPOINT_HEIGHT` (Vigil Flame
@@ -389,6 +477,12 @@ Combat constants live at the top of their scripts:
   setup, rebinding (`set_binding`, `reset_bindings`, `binding_text`, `get_binding_events`),
   cross-action conflict removal, the `psx_filter` preference and persistence in
   `user://game_settings.cfg`.
+- `scripts/character_menu.gd` — `TAB_RIGS` (per-tab showcase `pose`, camera `yaw` / `height` /
+  `dist` / `fov` / `shift` / `focus_y` / `model_yaw`), `TABS`, `STATS` (attribute names and
+  descriptions), `ATTACK_NOTES`, `GEAR_ITEMS`, `DISCIPLINE` and `FEATS` (soul-feat names and
+  the 12-point attribute threshold). Showcase poses live in `scripts/hunter_model.gd`
+  (`set_showcase`, `_showcase_target`, `_apply_showcase`: `character`, `weapon`, `gear`,
+  `talents`; `""` returns to normal play animation).
 - `scripts/save_system.gd` — `SaveSystem`: `SAVE_PATH`, `SAVE_VERSION`, `MAX_SLOTS` and the
   multi-slot helpers (`list_slots`, `latest_slot_id`, `get_slot_info`, `load_slot`,
   `create_slot`, `save_slot`, `delete_slot`, `delete_all`, `has_save`); `main.gd` builds and
@@ -398,9 +492,13 @@ Combat constants live at the top of their scripts:
   lunge per attack), chase speed, aggro / leash / attack-trigger radii, hit reach and arc,
   `FALL_RECLAIM_Y` (ravine fall recovery back to the bridge post), stagger durations and the
   death / dissolve timings. The ghoul is not clamped to the bridge deck.
-- `scripts/hunter_model.gd` — `_attack_cfgs` and `_apply_dodge_pose` procedural pose
-  keyframes for every link of the chain, the roll and the backstep, plus `snap_to_sprint()`
-  (instant sprint stride when a roll flows straight into a sprint).
+- `scripts/hunter_model.gd` — `_attack_cfgs`, `_apply_dodge_pose` and
+  `_apply_ultimate_pose` procedural pose keyframes for every link of the chain, the roll, the
+  backstep and Vesper's Wrath, plus `snap_to_sprint()` (instant sprint stride when a roll flows
+  straight into a sprint).
+- `scripts/ultimate_gauge.gd` — `UltimateGauge` custom-drawn bottom-right dial (ring radii,
+  tick count, colours, key badge, embers and the ready/active/cooldown captions);
+  `hud.set_ultimate(...)` mirrors the player state onto it every frame.
 - `scripts/combat_fx.gd` / `shaders/slash.gdshader` — crescent slash trails, impact rings,
   hit bursts and ash puffs.
 
@@ -423,7 +521,8 @@ scripts/
                        wiring and audio event handlers, ghoul spawning and combat HUD wiring,
                        gate unlock on the ghoul's death, chapter switching (Chaythe / Pale
                        Shore), the silent parasite cutscene, dune scorpions, hold-to-absorb
-                       blood harvesting, the Vigil Flame checkpoint + attribute leveling, ruin
+                       blood harvesting, the Vigil Flame checkpoint + attribute leveling, the
+                       character menu (C) wiring and pause / input gating, ruin
                        discovery, the stranger's Dialogue Manager conversation, the final
                        ending, restart, save/load, the parked relic hunt (behind
                        RELICS_ENABLED) and the automated QA modes below
@@ -453,6 +552,11 @@ scripts/
   checkpoint_menu.gd   CheckpointMenu: the Vigil Flame's OFFER BLOOD overlay — level,
                        banked blood, offering cost and the six D&D attribute rows with
                        keyboard/mouse selection, offer/refuse state and close handling
+  character_menu.gd    CharacterMenu: the C-key character screen — a 3D showcase stage
+                       (SubViewport / World3D, pedestal, apse, blood moon, lights, live
+                       HunterModel) on the right, the hunter's record on the left, and the
+                       CHARACTER / WEAPON / GEAR / TALENTS tabs with per-tab camera rigs,
+                       showcase poses, D&D attribute stats, five-hit chain, attire and feats
   blood_harvest_fx.gd  BloodHarvestFX: crimson droplets and glow streaming from a fallen
                        husk into the hunter's left hand during absorption
   scorpion.gd          DesertScorpion: procedural chitin armoured ambusher (pincers, legs,
@@ -467,12 +571,15 @@ scripts/
   player.gd            CharacterBody3D controller: raised orbit camera above the hunter
                        + spring arm, movement, sprint, coyote time, jump buffering, respawn
                        — plus the combat controller: raised lock-on camera, 5-hit light
-                       chain, dodge roll with i-frames, vitality, hurt stun and knockback
+                       chain, dodge roll with i-frames, vitality, hurt stun and knockback,
+                       and Vesper's Wrath (ultimate charge / cooldown, dedicated cinematic
+                       front camera, 8 m / 90-damage AoE strike, invulnerability while active)
   hunter_model.gd      Procedural dhampir hunter (wide-brim hat, split coat with
                        crimson lining, scarf ribbons, pauldron, greatsword) and
-                       procedural walk / run / jump / idle / attack / roll animation,
-                       cutscene poses (inspect, panic, raise, strike, collapse), model
-                       fade; emits `footstep` on every foot plant
+                       procedural walk / run / jump / idle / attack / roll / ultimate
+                       animation, cutscene poses (inspect, panic, raise, strike, collapse),
+                       character-menu showcase poses (character, weapon, gear, talents),
+                       model fade; emits `footstep` on every foot plant
   ghoul.gd             BridgeGhoul enemy: procedural hunched rig (rags, ribcage, cowl,
                        clawed arms, ember eyes + light), AI states, telegraphed Rake and
                        Slam attacks, stagger, death topple and ash dissolve
@@ -487,7 +594,8 @@ scripts/
   collectible.gd       CrimsonRelic (parked relic hunt, kept for future use): crystals,
                        rune ring, beacon, motes, pickup FX
   hud.gd               Top-left hunter vitality bar and LEVEL/BLOOD progress label,
-                       bottom-centre lock-on prompt (reflects the lock_on binding), gate
+                       bottom-right ultimate gauge (UltimateGauge), bottom-centre lock-on
+                       prompt (reflects the lock_on binding), gate
                        banner, intro fade and Genesis 9:5 quote card (deferred while the title
                        screen is up), gameplay-chrome hide/show for the opening, story
                        overlay (cutscene dim, chapter cards and the final ending with restart
@@ -496,6 +604,8 @@ scripts/
                        relic tracker and relic-claim toast are still built
                        but the tracker stays hidden while the hunt is parked
   relic_pips.gd        Custom-drawn diamond progress widget (parked with the relic hunt)
+  ultimate_gauge.gd    UltimateGauge: custom-drawn circular bottom-right ultimate dial with
+                       charge arc, ornate rings, Vesper star, cooldown seconds and key badge
   ps2_post.gd          PS2 presentation pass: virtual pixel grid + posterization
                        with ordered dithering (layer below the HUD); enabled state
                        driven by GameSettings.psx_filter
@@ -528,8 +638,11 @@ each colour channel against a fine 4x4 Bayer dither:
 
 - **Default look**: 480×270 virtual framebuffer, 18 colour levels per channel, 0.55 dither,
   a touch of contrast and saturation.
-- **Toggle**: press **F2** in play, or use **Options → Display → PSX Filter**; the choice is
-  saved to `user://game_settings.cfg` and restored on the next launch.
+- **Toggle**: press **F2** in play (or while the character menu is open), or use
+  **Options → Display → PSX Filter**; the choice is saved to `user://game_settings.cfg` and
+  restored on the next launch.
+- **Character menu**: the same pass is applied inside the character screen's stage
+  `SubViewport` only, so the 3D hunter and diorama are filtered while the menu UI stays crisp.
 - **Tune it**: edit the constants at the top of `scripts/ps2_post.gd`
   (`VIRTUAL_HEIGHT` 224 = very chunky, 360 = subtler; `COLOR_LEVELS` 12 = heavy banding,
   28 = mild; `DITHER_STRENGTH` 0–1.5), or the uniforms in `shaders/ps2.gdshader`.
@@ -607,6 +720,35 @@ godot.exe --headless --path . -- --savetest
 # user://audio_settings.cfg, user://savegame.cfg and user://game_settings.cfg.
 godot.exe --headless --path . -- --startuptest
 
+# Character menu test: blocks C over the title screen and pause menu, opens the
+# menu with C in play (paused tree, locked hunter, freed cursor, pause menu
+# locked) and checks the live record on the Character page (level 3 / 95 blood
+# / 85 cost, vitality, STR 12 +1, CHA 8 -1, unlocked Cleaver's Might, locked
+# Quickened Step 11 / 12), that the stage PSX pass uses shaders/ps2.gdshader
+# with the PS2Post tuning, mirrors the filter setting, follows an F2 toggle live
+# without closing the menu and restores on the second F2;
+# switches tabs with D, the Gear tab button, 4, A, Left
+# and 1, checking the active page visibility, hunter pose, drawn / sheathed
+# greatsword and that the stage camera eases to a different framing per tab;
+# moves the attribute selection with S; closes with Esc and C and confirms
+# control, pause lock and the cursor state are restored; updates level / blood /
+# cost and unlocks Quickened Step on reopen. Backs up and restores any existing
+# user://audio_settings.cfg, user://savegame.cfg and user://game_settings.cfg.
+godot.exe --headless --path . -- --charactertest
+
+# Ultimate test: checks the default Q binding and the bottom-right circular gauge
+# layout (hidden with the rest of the gameplay chrome), that it starts empty and
+# reads CHARGE / 0, ignores Q while empty, locked or during cooldown, and fills
+# from landed sword hits; at full charge (READY) Q starts Vesper's Wrath and
+# checks the hunter model pose, dedicated camera sweeping in front of the hunter
+# and becoming current, enemy freeze (ghoul stays put and does not thaw early),
+# hunter invulnerability (take_damage refused, hp unchanged), the 8 m / 90-damage
+# AoE strike at the impact beat, the layered ultimate SFX, return of control,
+# normal camera and enemy AI, and the 18 s cooldown counting down in whole
+# seconds on the gauge. Backs up and restores any existing
+# user://audio_settings.cfg, user://savegame.cfg and user://game_settings.cfg.
+godot.exe --headless --path . -- --ulttest
+
 # Story / desert test: checks that the cutscene has no dialogue lines and that the
 # Pale Shore starts hidden behind Chapter I; entering the sanctuary starts the
 # parasite cutscene synchronously (parasite on the hand, inspect / panic / raise /
@@ -651,6 +793,17 @@ godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=lock
 # the default full run as well.
 godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=startup
 
+# Character menu shots: each page after its camera rig and stance settle —
+# 60_character, 61_weapon, 62_gear and 63_talents — at showcase level 4 / 118
+# blood / mixed attributes. Included at the end of the default full run too.
+godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=character_menu
+
+# Ultimate shots: 70_ult_ready (full bottom-right gauge over the bridge ghoul),
+# 71_ult_camera_front (dedicated camera in front during the wind-up),
+# 72_ult_strike (the AoE slam at the impact beat) and 73_ult_cooldown (gauge
+# counting down in seconds with the normal camera restored).
+godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=ultimate
+
 # Animation contact sheet: every link of the 5-hit chain, both ghoul attack
 # wind-ups and strikes, and the roll -> sprint transition (shots 40_anim_light_1..5,
 # 41_anim_ghoul_*_windup, 42_anim_ghoul_*_strike, 43_anim_roll_sprint_a/b/c).
@@ -670,8 +823,17 @@ Available shot names: `intro`, `spawn`, `graveyard_carriage`, `mausoleum`, `ruin
 `gate_open`, `sanctuary`, `gate_note`, `combat_ghoul`, `combat_finisher`, `combat_slain`,
 plus the story / desert set (`ending`, `cutscene`, `desert`, `desert_ark`, `desert_poles`,
 `desert_rider`, `desert_checkpoint`, `desert_rest`, `desert_harvest`, `desert_scorpion`,
-`desert_ruin`, `desert_sky`, `desert_summit`, `desert_dialogue`, `desert_ending`) and
-the opt-in `lock_hint` shot and `anim` contact sheet (only run when named in `--only=`).
+`desert_ruin`, `desert_sky`, `desert_summit`, `desert_dialogue`, `desert_ending`), the
+character menu set (`character_menu`), the ultimate set (`ultimate`) and the opt-in `lock_hint`
+shot and `anim` contact sheet (only run when named in `--only=`).
+The `ultimate` set captures 70_ult_ready (full gauge, READY star), 71_ult_camera_front (the
+dedicated camera in front of the coiled hunter), 72_ult_strike (the crimson-gold overhead slam
+at impact) and 73_ult_cooldown (cooldown seconds on the gauge in the normal follow camera); it
+runs before the ending chapter switch and before the character-menu set.
+The `character_menu` set captures 60_character (relaxed stance, D&D attributes panel),
+61_weapon (drawn greatsword guard, five-hit chain), 62_gear (attire turn, panoply list) and
+63_talents (overhead sword, discipline and soul feats); in the default full run it is captured
+last because it pauses the tree while posing.
 The opening set (`startup`, or the split names `start_quote` / `start_cine`) captures
 46_start_quote (the full-screen Genesis 9:5 card), 47_start_arrival_wide (the high establishing
 view over the cathedral and graveyard), 48_start_arrival_walk (the hunter striding up the
@@ -687,8 +849,8 @@ Menu shots come from the separate `--menushots=<dir>` director.
 
 QA notes: all automated modes and the screenshot directors skip the title screen and start
 straight in the world (the menu is disabled in them except for `--menutest`, `--savetest`,
-`--startuptest` and `--menushots`, which enable and drive it; `--startuptest` also reopens the
-title). The legacy `00_intro` title card still plays in QA startup modes (`hud.play_intro()`),
+`--startuptest`, `--charactertest` and `--menushots`, which enable and drive it; `--startuptest`
+and `--charactertest` reopen the title). The legacy `00_intro` title card still plays in QA startup modes (`hud.play_intro()`),
 while a fresh journey from NEW GAME runs the Genesis 9:5 quote card and arrival cinematic
 (`hud.defer_intro = show_title or not is_qa`); calling `hud.skip_intro()` while the opening
 is live aborts it synchronously via the `intro_skipped` signal and hands control back at the
@@ -706,8 +868,11 @@ also confirms the new HUD layout (no title block or hint panel, vitality bar top
 prompt phrase naming the bound lock_on input) and that `dash.ogg` plays for the dodge roll.
 `--savetest` and `--menushots` back up any existing `user://savegame.cfg`, run against their
 own save slots and restore (or remove) the original file at the end; `--menushots` does the
-same for `user://game_settings.cfg`. `--startuptest` backs up and restores
-`user://audio_settings.cfg`, `user://savegame.cfg` and `user://game_settings.cfg`.
+same for `user://game_settings.cfg`. `--startuptest`, `--charactertest` and `--ulttest` back up
+and restore `user://audio_settings.cfg`, `user://savegame.cfg` and `user://game_settings.cfg`.
+`--charactertest` and the `character_menu` capture pose the menu directly without altering any
+saved values; the showcase hunter lives in its own `SubViewport` / `World3D`, so the gameplay
+hunter, camera and animation are never touched by the character screen.
 
 ## Credits & license notes
 
