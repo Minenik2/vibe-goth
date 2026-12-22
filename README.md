@@ -6,9 +6,13 @@
 (GLES3 / Compatibility renderer, Jolt Physics). It is a playable homage to the gothic
 sci-fi wasteland mood of *Vampire Hunter D: Bloodlust* (1999): crimson blood moon, ragged
 mountains, a fog-choked ravine, a ruined cathedral, a lone dhampir hunter in a wide-brimmed
-hat with a greatsword, and a gaunt ghoul that bars the moon bridge. All characters,
-environments, shaders, UI, combat effects and animations are generated procedurally at load
-time. The only bundled media are the hand-made score and sword/impact/footstep/menu samples in
+hat with a greatsword, a gaunt ghoul that bars the moon bridge — and, beyond the sanctuary, a
+pale desert shore where a beached ark lies under a blackened sky: a Vigil Flame shrine at the
+crossroads, ruined gateway arches and looping routes, dune scorpions guarding the way to a
+ruined sanctuary, and a Skyward Ruin whose landings and ramps climb into the sky. All
+characters, environments, shaders, UI, combat effects and animations are generated
+procedurally at load time. Dialogue is authored in **Dialogue Manager** (the bundled 4.3.0
+addon). The only bundled media are the hand-made score and sword/impact/footstep/menu samples in
 `assets/music/` and `assets/sfx/`, plus the OFL-licensed fonts in `assets/fonts/`.
 
 ## Running the game
@@ -31,25 +35,44 @@ time. The only bundled media are the hand-made score and sword/impact/footstep/m
 | **Space** | Jump |
 | **Mouse** | Orbit the camera (ignored while locked on) |
 | **Mouse wheel** | Zoom in / out |
+| **Enter** / **Space** / **Esc** (opening) | Continue the opening: the first press skips the Genesis 9:5 quote card into the arrival cinematic, the next hands control to the hunter |
 | **Tab** (in game) | Open the pause menu (Resume / Save Game / Load Game / Options / Exit to Menu) |
 | **Tab** / **Esc** (in menu) | Back out one step (close Save / Load or Options, then resume) |
 | **Esc** or **F1** | Release / recapture the mouse cursor |
 | **Left mouse** (cursor released) | Recapture the mouse |
+| **E** | Interact: speak with the stranger in the ruin, advance dialogue, or rest at the Vigil Flame |
+| **Right mouse** (hold) | Absorb blood from a fallen enemy's husk (stand beside it and hold for ~1.35 s) |
 | **F2** | Toggle the PS2-style pixelation / posterization filter |
-| **R** | Begin again (after the ending) |
+| **R** | Begin again (after the final ending) |
+
+At the Vigil Flame's **OFFER BLOOD** screen: **W / S**, arrow keys or the mouse select an
+attribute, **Enter** or **E** (or the **OFFER BLOOD** button) spends blood to raise it, and
+**Esc** or **Tab** (or **RISE**) closes the screen.
 
 These are the default bindings. Every action except **Mouse** look, **Mouse wheel** zoom and
 **Esc** back/cancel can be rebound in **Options → Controls** — movement, sprint, dodge, jump,
-attack, lock-on, pause menu, the PSX filter toggle, release cursor and begin again.
-Attack and lock-on can be moved off the mouse buttons onto keys (and vice versa).
+attack, lock-on, interact, harvest (absorb blood), pause menu, the PSX filter toggle, release
+cursor and begin again. Attack, lock-on and harvest can be moved off the mouse buttons onto
+keys (and vice versa).
 
 ## Title screen, pause menu and settings
 
 The game opens on the **title screen** over the live outskirts: **Continue**, **New Game**,
 **Load Game**, **Options** and **Quit to Desktop**. **Continue** loads the newest save slot and
 is greyed out until a save exists; **Load Game** opens the scrollable save-slot list and is
-also greyed out without saves. **New Game** fades in the opening title card, the HUD and the
-exploration score. Pressing **Tab** during play opens the pause menu with **Resume**,
+also greyed out without saves. **New Game** opens a fresh journey with the **Genesis 9:5** scripture
+card on black (“For your blood, in which is your life, I will surely require payment; …”) with the
+exploration score already playing and the gameplay HUD / pause menu held back. The card fades in,
+holds, and fades out over about 5.5 seconds, then dissolves into the **arrival cinematic**: one
+continuous ~7 second take that opens high over the southern rim with the blood moon, the cathedral
+spires and the graveyard spread out ahead, drifts down to the processional way and follows the
+hunter as he walks north between the braziers into the outskirts of Chaythe, finally settling
+exactly onto the over-the-shoulder gameplay camera at the spawn point before the HUD and control are
+handed back. The opening is skippable in two stages — **Enter**, **Space**, **Esc**, **E** or any
+press during the quote cuts the card short into the cinematic, and a press during the cinematic
+ends it immediately at the spawn point. Restarting after the ending (*Begin again*) replays the
+same quote and arrival; loading a save skips both straight into the saved world. Pressing **Tab**
+during play opens the pause menu with **Resume**,
 **Save Game**, **Load Game**, **Options** and **Exit to Menu**; the world, enemies and combat
 HUD freeze while it is open. **Tab** or **Esc** backs out one step (closing the Save / Load
 panel or Options first, then resuming), and every button works with the mouse or keyboard
@@ -88,16 +111,29 @@ Save slots live in the main and pause menus (not in Options) and are stored toge
   Slot** creates a fresh slot (Slot 01, Slot 02, …); the scrollable list below shows existing
   slots as **Overwrite Slot NN** rows so a journey can be saved into an existing slot in place.
   Saving confirms the slot written under the list. **Load Game** opens the Load Slots panel
-  right from the pause menu. Saving is blocked during the ending and up to 20 slots are
-  supported; the list scrolls as soon as more slots exist than fit on screen.
-- A save stores the hunter's position, facing, camera angles, safe ground and vitality, every
-  living ghoul's health, post and facing, whether the ghoul was felled, the state of Chaythe's
-  doors (open, sealed, or the pending unlock after the kill), parked relic flags, collected
-  count and play time. Its summary looks like *The doors of Chaythe stand open · 04:12*.
+  right from the pause menu. Saving is blocked during the story cutscene, conversations, the
+  final ending and while resting at the Vigil Flame, and up to 20 slots are supported; the list
+  scrolls as soon as more slots exist than fit on screen.
+- **Deleting a slot** — in either the Load Slots or Save Slots panel, focus a slot row
+  (arrow keys / Tab) or hover it with the mouse and **hold X** for one second. A crimson bar
+  fills along the bottom of the row and the status line counts up (“Keep holding X to delete
+  Slot 02 · 45%”); releasing X early cancels. After a full hold the slot is removed from
+  `user://savegame.cfg`, the list rebuilds with focus on the next row, and deleting the last
+  slot disables **Continue** / **Load Game** again. The hint under the list always reads
+  *Hold X on a slot to delete it.*
+- A save stores the hunter's position, facing, camera angles, safe ground and vitality, the
+  active chapter (Chaythe or the Pale Shore), every living ghoul's and dune scorpion's health,
+  post, facing and buried/emerged state, whether the ghoul was felled, whether the ruin was
+  found and the stranger spoken to, the state of Chaythe's doors (open, sealed, or the pending
+  unlock after the kill), whether the Vigil Flame was rested at (the shore respawn point), the
+  hunter's blood, level and D&D attributes, parked relic flags, collected count and play time.
+  Its summary looks like *The doors of Chaythe stand open · 04:12* or *The Pale Shore · the
+  ruin lies beyond the dunes · 06:30*.
 - Loading closes the menu, restores the saved world exactly (reopening or re-sealing the
-  doors, respawning or clearing the ghouls), puts the hunter back at the saved spot with the
-  saved health and camera, skips the opening title card, and resumes play with the exploration
-  / combat score.
+  doors, respawning or clearing the ghouls, returning to the saved chapter with its
+  environment, scorpions, quest state, Vigil Flame checkpoint and level/blood/attributes), puts
+  the hunter back at the saved spot with the saved health and camera, cancels any opening quote /
+  arrival cinematic that is still playing, and resumes play with the exploration / combat score.
 - Loading never touches your volume, display or control settings. Old single-slot saves from the earlier format
   are read as **Slot 01** and upgraded to the multi-slot layout on the next save. The test
   modes and screenshot director back up and restore the existing save file before they run.
@@ -124,10 +160,62 @@ over a misty ravine — to the colossal cathedral doors.
 A **Bridge Ghoul** bars the moon bridge. Cut it down (see *Combat on the moon bridge* below):
 a couple of seconds after it falls, **the doors of Chaythe part** with a deep rumble and a
 banner announces that the way is open. Walk through the opened doors and up the crimson runner
-to the altar to trigger the ending. Press **R** to restart.
+to the altar to trigger the story.
 
 If you fall into the cursed water of the ravine — or fall to the ghoul — you are pulled back
 to the last safe ground with a crimson flash (checkpoint-based respawn).
+
+### The parasite, the Pale Shore and the stranger
+
+Stepping up to the altar of Chaythe begins a short in-engine cutscene told purely through
+poses and camera fades — there are no dialogue lines. A gooey black parasite latches onto the
+hunter's left hand; he inspects it, panics as it burrows under the gauntlet, draws his
+greatsword to cut the arm away — and collapses as the camera fades to black.
+
+The hunter wakes with full health in **Chapter II — The Pale Shore**: a pale, dune-covered
+wasteland under a dark teal-to-black sky, laid out like a compact, vertical Dark Souls
+location. A colossal beached ark lies canted in the sand with its torn white sails hanging
+loose; thin poles topped with crow ornaments line the pilgrim road; small boat hulls, rocks, a
+dark horse and its cloaked rider dot the dunes. The chapter card fades in and the quest tracker
+reads **FIND THE RUIN**.
+
+- **The Vigil Flame** shrine stands at the crossroads of the shore, ringed by a stepped
+  plinth, a coiled sword and a crimson-gold flame. Walk up and press **E** to rest: vitality is
+  restored, the flame becomes your respawn point, every scorpion on the shore returns fresh and
+  buried to its ambush post, and the **OFFER BLOOD** screen opens.
+- **D&D-style leveling**: the HUD shows *LEVEL n · BLOOD n*. Each slain scorpion leaves its husk
+  behind and drops no “slain” note. Stand beside a corpse and **hold the absorb action
+  (Right mouse by default, rebindable)** for about 1.35 s: crimson blood streams into the
+  hunter's left hand, the husk dissolves and the blood is banked (+45 per scorpion). At the
+  Vigil Flame, spend banked blood to raise one attribute by +1 — **STR**, **DEX**, **CON**,
+  **INT**, **WIS** or **CHA** (all start at 10) — which also raises the level by 1. The cost
+  starts at 45 blood and grows by 20 per level (`45 + (level - 1) × 20`); the offering screen
+  greys out the offer when there is not enough blood. **Esc** or **Tab** leaves the menu.
+- **Dune Scorpions** lie buried at ambush spots along the pilgrim road, the hub and the two
+  looping routes, and burst out as you approach. They fight like the ghoul — telegraphed pincer
+  and tail-lash strikes, a stagger, the same lock-on, dodge and 5-hit chain. The enemy bar
+  reads **DUNE SCORPION**.
+- **Ruined routes & the Skyward Ruin**: broken gateway arches and flanking waystones mark the
+  eastern and western loop routes that leave the Vigil Flame hub, skirt the sanctuary and
+  rejoin the pilgrim road. From the sanctuary's front-east corner a stone bridge reaches the
+  base of the **Skyward Ruin**: eight stone landings linked by ramps that zigzag up through
+  the sky, ending at an open-air summit altar and beacon with a wide view over the whole
+  shore. (Falling or dying on the shore returns you to the last rested Vigil Flame — or the
+  shore spawn — with the scorpions reset.)
+- Follow the pilgrim road to the ruined stone sanctuary at the foot of the ark. Stepping inside
+  marks the ruin as found and updates the quest to **SPEAK TO THE STRANGER**.
+- Beside the lantern in the ruin stands a cloaked stranger. Press **E** (or your bound
+  `interact` key) when the prompt appears to talk. His conversation is authored in
+  **Dialogue Manager** (`dialogue/pale_shore.dialogue`, cue `pale_shore`): `main.gd` fetches
+  each `DialogueLine` from the addon, the prompt switches from **CONTINUE** to **END** on the
+  last line, and the bound interact key advances it. He tells of a **vampire** that fled the
+  shore and waits beneath the beached ark; saying goodbye closes Chapter II with the final
+  ending card and *Press R to begin again*.
+
+The world layout is built in `scripts/desert_builder.gd` (the Pale Shore sits far from Chaythe
+at `DESERT_ORIGIN` with its own environment, sky, lights and colliders); the ambushes, blood
+absorption, Vigil Flame rest/leveling, ruin discovery, Dialogue Manager conversation and final
+ending are driven from `scripts/main.gd`.
 
 ### Parked: the Crimson Relic hunt
 
@@ -279,14 +367,22 @@ Combat constants live at the top of their scripts:
   `DODGE_SPRINT_CANCEL`, `LOCK_RANGE`, `LOCK_BREAK_RANGE`, camera lock rate and shoulder
   offset, `CAM_HEIGHT` / `CAM_PITCH` and the lock-on lift (`LOCK_CAM_HEIGHT`,
   `LOCK_PITCH_BIAS`), `COMBO_GRACE`.
-- `scripts/main.gd` — `RELICS_ENABLED` (parked relic hunt) and `GATE_UNLOCK_DELAY` (pause
-  between the ghoul's death and the gate opening).
+- `scripts/main.gd` — `RELICS_ENABLED` (parked relic hunt), `GATE_UNLOCK_DELAY` (pause
+  between the ghoul's death and the gate opening), `HARVEST_DURATION` / `HARVEST_RANGE`
+  (holding absorb beside a husk), `CHECKPOINT_RANGE` / `CHECKPOINT_HEIGHT` (Vigil Flame
+  interaction), `STAT_IDS` / `STAT_LABELS` (the six D&D attributes) and `_level_up_cost()`
+  (`45 + (level - 1) × 20`).
+- `scripts/scorpion.gd` — `BLOOD_REWARD` (blood granted per absorbed husk, default 45),
+  `MAX_HP`, attack wind-ups and damage.
+- `scripts/desert_builder.gd` — `CHECKPOINT_LOCAL`, `SCORPION_SPOTS`, the `BRANCH_*` loop
+  polylines and `SKY_TIERS` / `SUMMIT_LOCAL` / `SUMMIT_TOP_Y` (Skyward Ruin layout).
 - `scripts/audio_director.gd` — `TITLE_DB`, `EXPLORE_DB`, `COMBAT_DB`, `MUSIC_FADE`,
   `SFX_VOICES`, the per-sound dB offsets (`ATTACK_DB`, `FOOTSTEP_WALK_DB`,
   `FOOTSTEP_SPRINT_DB`, `UI_HOVER_DB`, `UI_CONFIRM_DB`, …) and the pitch ranges.
 - `scripts/game_menu.gd` — title screen (Continue / New Game / Load Game / Options / Quit),
   pause menu (Resume / Save Game / Load Game / Options / Exit), the shared scrollable
-  Save / Load Slots panel, Options with **Audio** / **Display** / **Controls** tabs, the
+  Save / Load Slots panel (including hold-X slot deletion with its progress bar and
+  prompt), Options with **Audio** / **Display** / **Controls** tabs, the
   scrollable rebinding list, fonts, colours and button layout; saved volume levels live in
   `user://audio_settings.cfg`, the journey slots in `user://savegame.cfg`.
 - `scripts/game_settings.gd` — `GameSettings`: default bindings for every action, InputMap
@@ -315,27 +411,57 @@ project.godot          Godot 4.8 project configuration (GL Compatibility, Jolt)
 main.tscn              Main scene: a single Node3D running scripts/main.gd
 default_bus_layout.tres  Audio buses: Master ← Sound (SFX) and Music (score)
 icon.svg               Hand-drawn project icon
+dialogue/
+  pale_shore.dialogue  Dialogue Manager source for the stranger's five-line conversation
+                       (start cue `pale_shore`, ends `=> END`)
+addons/
+  dialogue_manager/    Dialogue Manager 4.3.0 addon, registered as the `DialogueManager`
+                       autoload and enabled as an editor plugin; it compiles the
+                       .dialogue file into a DialogueResource on import
 scripts/
   main.gd              Entry point: settings/input setup, title-screen / pause-menu
                        wiring and audio event handlers, ghoul spawning and combat HUD wiring,
-                       gate unlock on the ghoul's death, ending logic, restart, the
-                       parked relic hunt (behind RELICS_ENABLED) and the automated
-                       QA modes described below
+                       gate unlock on the ghoul's death, chapter switching (Chaythe / Pale
+                       Shore), the silent parasite cutscene, dune scorpions, hold-to-absorb
+                       blood harvesting, the Vigil Flame checkpoint + attribute leveling, ruin
+                       discovery, the stranger's Dialogue Manager conversation, the final
+                       ending, restart, save/load, the parked relic hunt (behind
+                       RELICS_ENABLED) and the automated QA modes below
   game_menu.gd         GameMenu: title screen (Continue / New Game / Load Game /
                        Options / Quit), Tab pause menu (Resume / Save Game / Load
                        Game / Options / Exit), shared scrollable Save / Load Slots
-                       panel, tabbed Options (Audio sliders, Display PSX filter
-                       toggle, scrollable Controls rebinding list), and UI blip
-                       sounds
-  game_settings.gd     GameSettings: rebindable action table, InputMap setup and
-                       conflict handling, PSX filter preference, persistence in
-                       user://game_settings.cfg
+                       panel (hold X on a row to delete that slot), tabbed Options
+                       (Audio sliders, Display PSX filter toggle, scrollable
+                       Controls rebinding list), and UI blip sounds
+  game_settings.gd     GameSettings: rebindable action table (including the Right-mouse
+                       `harvest` absorb action), InputMap setup and conflict handling,
+                       PSX filter preference, persistence in user://game_settings.cfg
   save_system.gd       SaveSystem: multi-slot journey save/load in
                        user://savegame.cfg (up to 20 slots, newest-first listing,
                        legacy single-slot migration, validation and file helpers)
   world_builder.gd     Procedural world: sky, terrain, ravine, bridge, cathedral,
                        graveyard, forest, carriage, mausoleum, arch, props, lights,
                        particles, lights flicker, gate unlock
+  desert_builder.gd    DesertBuilder: Chapter II's Pale Shore at DESERT_ORIGIN — pale
+                       dune terrain and colliders, teal-to-black sky, beached ark with
+                       torn white sails, crow-ornament poles, boat hulls, rocks, the dark
+                       horse and cloaked rider, the central Vigil Flame hub shrine, ruined
+                       gateway arches and waystones marking the looping east/west routes,
+                       the ruined sanctuary and lantern-lit stranger, the multi-tier
+                       Skyward Ruin (eight landings + ramps, bridge, summit altar/beacon),
+                       its own environment/lights, spawn and scorpion spots
+  checkpoint_menu.gd   CheckpointMenu: the Vigil Flame's OFFER BLOOD overlay — level,
+                       banked blood, offering cost and the six D&D attribute rows with
+                       keyboard/mouse selection, offer/refuse state and close handling
+  blood_harvest_fx.gd  BloodHarvestFX: crimson droplets and glow streaming from a fallen
+                       husk into the hunter's left hand during absorption
+  scorpion.gd          DesertScorpion: procedural chitin armoured ambusher (pincers, legs,
+                       segmented tail, stinger, glowing eyes), emerges from / buries in the
+                       sand, AI states, telegraphed pincer and tail-lash attacks, stagger,
+                       persistent harvestable husk that dissolves into ash once its blood
+                       is absorbed
+  parasite.gd          HandParasite: glossy tar-black blob with lumps, tendrils, drips and
+                       a pale eye; latches onto the hunter's hand for the cutscene
   mesh_kit.gd          Geometry helpers: primitives, colliders, pointed arches,
                        lancet outlines, extruded polygons, lathe, tubes
   player.gd            CharacterBody3D controller: raised orbit camera above the hunter
@@ -344,8 +470,9 @@ scripts/
                        chain, dodge roll with i-frames, vitality, hurt stun and knockback
   hunter_model.gd      Procedural dhampir hunter (wide-brim hat, split coat with
                        crimson lining, scarf ribbons, pauldron, greatsword) and
-                       procedural walk / run / jump / idle / attack / roll animation;
-                       emits `footstep` on every foot plant
+                       procedural walk / run / jump / idle / attack / roll animation,
+                       cutscene poses (inspect, panic, raise, strike, collapse), model
+                       fade; emits `footstep` on every foot plant
   ghoul.gd             BridgeGhoul enemy: procedural hunched rig (rags, ribcage, cowl,
                        clawed arms, ember eyes + light), AI states, telegraphed Rake and
                        Slam attacks, stagger, death topple and ash dissolve
@@ -359,10 +486,14 @@ scripts/
                        Master/Sound/Music bus volumes saved to user://audio_settings.cfg
   collectible.gd       CrimsonRelic (parked relic hunt, kept for future use): crystals,
                        rune ring, beacon, motes, pickup FX
-  hud.gd               Top-left hunter vitality bar, bottom-centre lock-on prompt (reflects
-                       the lock_on binding), gate banner, intro fade (deferred while the
-                       title screen is up), ending overlay, respawn flash, enemy bar, felled
-                       note, hurt flash; relic tracker and relic-claim toast are still built
+  hud.gd               Top-left hunter vitality bar and LEVEL/BLOOD progress label,
+                       bottom-centre lock-on prompt (reflects the lock_on binding), gate
+                       banner, intro fade and Genesis 9:5 quote card (deferred while the title
+                       screen is up), gameplay-chrome hide/show for the opening, story
+                       overlay (cutscene dim, chapter cards and the final ending with restart
+                       hint), quest tracker, interact prompt, dialogue box, harvest prompt +
+                       progress bar, respawn flash, enemy bar, felled note, hurt flash;
+                       relic tracker and relic-claim toast are still built
                        but the tracker stays hidden while the hunt is parked
   relic_pips.gd        Custom-drawn diamond progress widget (parked with the relic hunt)
   ps2_post.gd          PS2 presentation pass: virtual pixel grid + posterization
@@ -380,6 +511,8 @@ shaders/
   crystal.gdshader     Relic crystal with energy pulse and collect animation (parked hunt)
   slash.gdshader       Additive crescent slash / impact ring shader for combat FX
   vignette.gdshader    Screen vignette + respawn / damage flash
+  desert_sky.gdshader  Pale Shore sky: dark teal-to-black gradient, low pale sun glow, haze
+  desert_sand.gdshader Wind-rippled pale sand with dune shading
 assets/music/          Hand-made score: castle3_song (title), castle1_song (exploration),
                        castle2_song (combat)
 assets/sfx/            Hand-made swings (attack1-4), dash, enemyHit impact, footstep and the
@@ -456,19 +589,67 @@ godot.exe --headless --path . -- --menutest
 # over a mutated world, then fells the ghoul, saves with the doors open as
 # Slot 02, loads Slot 02 from title > Load Game, verifies Continue loads the
 # newest slot, creates Slots 03..08 and checks the slot list scrolls and
-# overwrites in place, then checks corrupt save handling and legacy Slot 01
-# migration. Backs up and restores any existing user://savegame.cfg.
+# overwrites in place, deletes focused and hovered slots by holding X (a short
+# hold / release cancels, holding X outside the rows does nothing, deleting
+# the last slot disables Continue / Load), then checks corrupt save handling
+# and legacy Slot 01 migration. Backs up and restores any existing
+# user://savegame.cfg.
 godot.exe --headless --path . -- --savetest
+
+# Fresh-journey opening test: drives title > NEW GAME and checks the Genesis 9:5
+# quote card (exact text and GENESIS 9:5 attribution, HUD chrome and pause menu
+# held back, hunter frozen, exploration score playing), that Tab skips the quote
+# into the arrival cinematic without opening the pause menu, that the hunter
+# walks into the valley while the cinematic camera runs, and that the sequence
+# settles at the spawn point on the gameplay camera with HUD, pause input and
+# control restored; then reopens title > NEW GAME and checks Enter advances the
+# quote and Space ends the cinematic cleanly. Backs up and restores any existing
+# user://audio_settings.cfg, user://savegame.cfg and user://game_settings.cfg.
+godot.exe --headless --path . -- --startuptest
+
+# Story / desert test: checks that the cutscene has no dialogue lines and that the
+# Pale Shore starts hidden behind Chapter I; entering the sanctuary starts the
+# parasite cutscene synchronously (parasite on the hand, inspect / panic / raise /
+# strike / collapse poses, camera fade, chapter card) and ends awake in the Pale
+# Shore with full health, quest FIND THE RUIN, the LEVEL/BLOOD HUD and scorpion lock
+# targets; triggers the ambush, locks on, checks the DUNE SCORPION bar, wounds and
+# slays one, verifies no felled/slain note was written and that the husk persists;
+# holds the absorb binding beside the husk (crimson drain FX into the left hand,
+# husk dissolve, +45 blood); rests at the Vigil Flame (heal, checkpoint, all
+# scorpions reset buried, OFFER BLOOD menu), buys DEX +1 / level 2, confirms Esc
+# closes the menu, and verifies death returns to the flame with enemies reset;
+# checks the ruin threshold, the stranger's interact prompt, the Dialogue Manager
+# conversation (5 DialogueLines, CONTINUE then END hint, bound interact key, final
+# ending) and save guards (including save blocked while resting/talking/ending);
+# round-trips a cathedral save and a desert save (chapter, environment, scorpions,
+# ruin state, blood, level, stats and checkpoint restored). Backs up and restores
+# any existing user://savegame.cfg.
+godot.exe --headless --path . -- --deserttest
 
 # Screenshot director: renders a set of curated camera angles into <dir>.
 godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots
 godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=spawn,cathedral_front,gate_open,ending
+
+# Story + Pale Shore shots: the silent parasite cutscene (22_cutscene_parasite ..
+# 27_desert_chapter) and the desert chapter (28_desert_vista, 29_desert_ark,
+# 30_desert_poles, 31_desert_rider, 32/33_desert_scorpion(_strike),
+# 34_desert_ruin, 35_desert_dialogue, 36_desert_ending), plus the checkpoint/menu/
+# harvest/skyward shots (37_desert_checkpoint, 38_desert_rest, 39_desert_harvest,
+# 44_desert_sky_ruin, 45_desert_sky_summit).
+godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=ending,desert,desert_ark,desert_poles,desert_rider,desert_checkpoint,desert_rest,desert_harvest,desert_scorpion,desert_ruin,desert_sky,desert_summit,desert_dialogue,desert_ending
 
 # Combat showcase shots (lock-on framing, the 5th-hit finisher, the fallen ghoul).
 godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=combat_ghoul,combat_finisher,combat_slain
 
 # Lock-on prompt shot (bottom-centre tooltip near the ghoul, not yet locked on).
 godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=lock_hint
+
+# Opening shots: the Genesis 9:5 quote card (46_start_quote) and the arrival
+# cinematic (47_start_arrival_wide, 48_start_arrival_walk, 49_start_arrival_ready).
+# `--only=start_quote` captures just the card, `--only=start_cine` just the
+# cinematic, and `--only=startup` (or no `--only=`) both; they are included in
+# the default full run as well.
+godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=startup
 
 # Animation contact sheet: every link of the 5-hit chain, both ghoul attack
 # wind-ups and strikes, and the roll -> sprint transition (shots 40_anim_light_1..5,
@@ -478,21 +659,40 @@ godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=anim
 # Menu screenshots: title screen (empty and with saves), Options Audio / Display
 # (on and toggled) / Controls tabs, Tab pause menu, pause options, Save Slots
 # (empty, populated, scrolled) and Load Slots (50_menu_title ..
-# 51d_menu_title_controls, 52_menu_pause .. 58_menu_load_slots). Backs up and
-# restores the save file and game settings file.
+# 51d_menu_title_controls, 52_menu_pause .. 59_menu_delete_hold, the last
+# showing the mid-hold delete bar and prompt). Backs up and restores the save
+# file and game settings file.
 godot.exe --path . --resolution 1280x720 -- --menushots=C:\temp\cv_menu
 ```
 
 Available shot names: `intro`, `spawn`, `graveyard_carriage`, `mausoleum`, `ruined_arch`,
 `bridge`, `cathedral_wide`, `cathedral_front`, `hero_closeup`, `hero_front`, `graveyard_wide`,
-`gate_open`, `sanctuary`, `ending`, `gate_note`, `combat_ghoul`, `combat_finisher`,
-`combat_slain`, plus the opt-in `lock_hint` shot and `anim` contact sheet (only run when
-named in `--only=`).
+`gate_open`, `sanctuary`, `gate_note`, `combat_ghoul`, `combat_finisher`, `combat_slain`,
+plus the story / desert set (`ending`, `cutscene`, `desert`, `desert_ark`, `desert_poles`,
+`desert_rider`, `desert_checkpoint`, `desert_rest`, `desert_harvest`, `desert_scorpion`,
+`desert_ruin`, `desert_sky`, `desert_summit`, `desert_dialogue`, `desert_ending`) and
+the opt-in `lock_hint` shot and `anim` contact sheet (only run when named in `--only=`).
+The opening set (`startup`, or the split names `start_quote` / `start_cine`) captures
+46_start_quote (the full-screen Genesis 9:5 card), 47_start_arrival_wide (the high establishing
+view over the cathedral and graveyard), 48_start_arrival_walk (the hunter striding up the
+processional way) and 49_start_arrival_ready (the camera settled at the spawn framing); in the
+default full run the opening shots are taken right after `00_intro` and before the overview set.
+The Pale Shore set captures 37_desert_checkpoint (the Vigil Flame with its interact prompt),
+38_desert_rest (the OFFER BLOOD menu), 39_desert_harvest (draining a husk into the left hand),
+44_desert_sky_ruin (the tiers rising overhead) and 45_desert_sky_summit (the summit beacon
+and vista).
+`ending` plays the full cutscene and captures 22_cutscene_parasite, 23_cutscene_panic,
+24_cutscene_raise, 25_cutscene_strike, 26_cutscene_fade and 27_desert_chapter along the way.
 Menu shots come from the separate `--menushots=<dir>` director.
 
 QA notes: all automated modes and the screenshot directors skip the title screen and start
-straight in the world (the menu is disabled in them except for `--menutest`, `--savetest` and
-`--menushots`, which enable and drive it). The ghoul's AI is left untouched during normal play.
+straight in the world (the menu is disabled in them except for `--menutest`, `--savetest`,
+`--startuptest` and `--menushots`, which enable and drive it; `--startuptest` also reopens the
+title). The legacy `00_intro` title card still plays in QA startup modes (`hud.play_intro()`),
+while a fresh journey from NEW GAME runs the Genesis 9:5 quote card and arrival cinematic
+(`hud.defer_intro = show_title or not is_qa`); calling `hud.skip_intro()` while the opening
+is live aborts it synchronously via the `intro_skipped` signal and hands control back at the
+spawn. The ghoul's AI is left untouched during normal play.
 The combat test and the combat/animation capture blocks drive it through a few small hooks
 instead — `ghoul.passive` keeps the ghoul aware of the hunter without starting a chase, and
 `player.force_attack(step)`, `player.request_dodge(dir)` and `ghoul.reset_enemy()` let the
@@ -506,7 +706,8 @@ also confirms the new HUD layout (no title block or hint panel, vitality bar top
 prompt phrase naming the bound lock_on input) and that `dash.ogg` plays for the dodge roll.
 `--savetest` and `--menushots` back up any existing `user://savegame.cfg`, run against their
 own save slots and restore (or remove) the original file at the end; `--menushots` does the
-same for `user://game_settings.cfg`.
+same for `user://game_settings.cfg`. `--startuptest` backs up and restores
+`user://audio_settings.cfg`, `user://savegame.cfg` and `user://game_settings.cfg`.
 
 ## Credits & license notes
 

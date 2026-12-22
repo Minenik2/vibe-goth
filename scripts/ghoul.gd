@@ -301,6 +301,10 @@ func get_lock_point() -> Vector3:
 	return global_position + Vector3(0.0, 1.50, 0.0)
 
 
+func get_enemy_name() -> String:
+	return "BRIDGE GHOUL"
+
+
 func _target_valid() -> bool:
 	return player != null and is_instance_valid(player) and not player.input_locked
 

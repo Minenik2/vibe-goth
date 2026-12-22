@@ -25,6 +25,7 @@ var skirt_panels: Array = []
 var ribbons: Array = []
 var sword_rig: Node3D
 var hand_r: Node3D
+var hand_l: Node3D
 var wield_sword: Node3D
 var m_blade: StandardMaterial3D
 var m_blade_glow: StandardMaterial3D
@@ -37,6 +38,11 @@ var attack_hit_time := 0.17
 var dodge_time := -1.0          # < 0 = not dodging
 var dodge_duration := 0.62
 var dodge_backward := false
+
+# Scripted story poses (the cathedral parasite scene). Empty = normal play.
+var cutscene_name := ""
+var cutscene_time := 0.0
+var _cut_cur := {}
 
 var m_coat: StandardMaterial3D
 var m_coat_lining: StandardMaterial3D
@@ -363,6 +369,10 @@ func _build_arm(parent: Node3D, side: float) -> Node3D:
 	MeshKit.capsule(elbow, 0.028, 0.11, Vector3(side * -0.055, -0.39, 0.045), m_leather, Vector3(0.35, 0, side * 0.45), Vector3.ONE, "Thumb")
 	if side < 0.0:
 		elbow_l = elbow
+		hand_l = Node3D.new()
+		hand_l.name = "HandL"
+		hand_l.position = Vector3(0, -0.405, 0.025)
+		elbow.add_child(hand_l)
 	else:
 		elbow_r = elbow
 		hand_r = Node3D.new()
@@ -632,6 +642,9 @@ func _capture_dodge_base() -> void:
 
 
 func cancel_combat() -> void:
+	# Scripted story poses own the body and sword while a cutscene is running.
+	if cutscene_name != "":
+		return
 	attack_step = 0
 	attack_time = 0.0
 	dodge_time = -1.0
@@ -647,7 +660,166 @@ func cancel_combat() -> void:
 
 
 func is_busy() -> bool:
-	return attack_step > 0 or dodge_time >= 0.0
+	return attack_step > 0 or dodge_time >= 0.0 or cutscene_name != ""
+
+
+## Fades the hunter out (alpha 0) or back in (alpha 1) during the story
+## cutscene by making every material transparent and tweening its alpha.
+func set_fade(alpha: float) -> void:
+	var a := clampf(alpha, 0.0, 1.0)
+	var use_alpha := a < 0.999
+	var all_mats := [m_coat, m_coat_lining, m_leather, m_boot, m_pants, m_skin, m_hair, m_scarf, m_silver, m_gold, m_lips, m_eye, m_shirt, m_gem, m_blade, m_blade_glow]
+	for m in all_mats:
+		if m == null:
+			continue
+		var sm: StandardMaterial3D = m
+		sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA if use_alpha else BaseMaterial3D.TRANSPARENCY_DISABLED
+		var c: Color = sm.albedo_color
+		c.a = a
+		sm.albedo_color = c
+
+
+## Switches the hunter into a scripted story pose (or back to normal play with
+## ""). The drawn greatsword follows the pose: raised for the parasite beats.
+func set_cutscene(pose_name: String) -> void:
+	if pose_name == cutscene_name:
+		return
+	cutscene_name = pose_name
+	cutscene_time = 0.0
+	attack_step = 0
+	attack_time = 0.0
+	dodge_time = -1.0
+	dodge_backward = false
+	roll_root.rotation.x = 0.0
+	if pose_name == "":
+		_cut_cur = {}
+		if sword_rig:
+			sword_rig.visible = true
+		if wield_sword:
+			wield_sword.visible = false
+		return
+	_cut_cur = _capture_pose()
+	var drawn := pose_name == "parasite_raise" or pose_name == "parasite_strike"
+	if sword_rig:
+		sword_rig.visible = not drawn
+	if wield_sword:
+		wield_sword.visible = drawn
+
+
+func clear_cutscene() -> void:
+	set_cutscene("")
+
+
+func _capture_pose() -> Dictionary:
+	return {
+		"body_y": body.position.y + 0.95, "body_roll": body.rotation.y,
+		"hips": hips.rotation, "torso": torso.rotation, "head": head.rotation,
+		"sr": shoulder_r.rotation, "er": elbow_r.rotation, "sw": wield_sword.rotation,
+		"sl": shoulder_l.rotation, "el": elbow_l.rotation,
+		"tl": thigh_l.rotation.x, "tr": thigh_r.rotation.x,
+		"tlz": thigh_l.rotation.z, "trz": thigh_r.rotation.z,
+		"kl": knee_l.rotation.x, "kr": knee_r.rotation.x,
+	}
+
+
+func _cutscene_target(pose_name: String) -> Dictionary:
+	var g := _guard_pose()
+	match pose_name:
+		"parasite_inspect":
+			# Left hand raised before the face, staring at the thing on it.
+			return _pose(g, {
+				"body_y": -0.02, "hips": Vector3(0.0, -0.10, 0.03),
+				"torso": Vector3(0.20, -0.16, -0.05),
+				"head": Vector3(0.34, -0.34, 0.10),
+				"sl": Vector3(-0.82, 0.30, 0.62), "el": Vector3(-1.42, 0.0, 0.24),
+				"sr": Vector3(-0.28, 0.05, 0.26), "er": Vector3(-0.35, 0.0, 0.0),
+				"sw": Vector3(PI, 0.0, 0.0),
+				"tl": -0.18, "tr": 0.16, "kl": 0.30, "kr": 0.24, "tlz": -0.08, "trz": 0.10,
+			})
+		"parasite_panic":
+			# Recoils, thrusting the infected arm away from the body.
+			return _pose(g, {
+				"body_y": 0.02, "hips": Vector3(0.0, 0.22, -0.05),
+				"torso": Vector3(-0.10, 0.30, 0.08),
+				"head": Vector3(0.16, -0.38, -0.10),
+				"sl": Vector3(-1.30, 0.20, 0.35), "el": Vector3(-0.85, 0.0, 0.15),
+				"sr": Vector3(-0.55, -0.15, 0.55), "er": Vector3(-0.95, 0.0, 0.0),
+				"sw": Vector3(PI, 0.0, 0.0),
+				"tl": -0.28, "tr": 0.30, "kl": 0.42, "kr": 0.32, "tlz": -0.12, "trz": 0.14,
+			})
+		"parasite_raise":
+			# Greatsword drawn and hoisted overhead; the left arm is held out.
+			return _pose(g, {
+				"body_y": -0.04, "hips": Vector3(0.0, 0.25, 0.0),
+				"torso": Vector3(-0.26, 0.20, 0.06),
+				"head": Vector3(0.12, -0.32, 0.06),
+				"sr": Vector3(-2.92, -0.05, 0.26), "er": Vector3(-0.62, 0.0, 0.0),
+				"sw": Vector3(PI - 0.12, 0.0, 0.0),
+				"sl": Vector3(-1.15, 0.28, -0.78), "el": Vector3(-0.42, 0.0, 0.12),
+				"tl": -0.30, "tr": 0.26, "kl": 0.40, "kr": 0.34, "tlz": -0.14, "trz": 0.16,
+			})
+		"parasite_strike":
+			# The chop comes down toward the infected forearm.
+			return _pose(g, {
+				"body_y": -0.20, "hips": Vector3(0.0, -0.30, -0.04),
+				"torso": Vector3(0.46, -0.36, -0.08),
+				"head": Vector3(0.18, -0.06, -0.04),
+				"sr": Vector3(-0.78, -0.34, -0.24), "er": Vector3(-0.20, 0.0, 0.0),
+				"sw": Vector3(PI + 0.52, 0.0, 0.0),
+				"sl": Vector3(-0.86, 0.34, -0.46), "el": Vector3(-0.66, 0.0, 0.16),
+				"tl": -0.72, "tr": 0.52, "kl": 1.05, "kr": 0.36, "tlz": -0.12, "trz": 0.16,
+			})
+		"collapse":
+			return _pose(g, {
+				"body_y": -0.46, "hips": Vector3(0.10, 0.10, 0.0),
+				"torso": Vector3(0.82, -0.10, 0.12),
+				"head": Vector3(0.44, -0.30, 0.10),
+				"sr": Vector3(-0.38, 0.10, 0.30), "er": Vector3(-0.30, 0.0, 0.0),
+				"sw": Vector3(PI, 0.0, 0.0),
+				"sl": Vector3(-0.35, 0.10, -0.42), "el": Vector3(-0.95, 0.0, 0.10),
+				"tl": -1.15, "tr": 0.72, "kl": 1.85, "kr": 1.60, "tlz": -0.16, "trz": 0.18,
+			})
+	return g
+
+
+func _apply_cutscene(delta: float) -> void:
+	cutscene_time += delta
+	var target := _cutscene_target(cutscene_name)
+	if cutscene_name == "parasite_inspect":
+		var tr := smoothstep(0.6, 1.6, cutscene_time) * 0.012
+		target["sl"] = (target["sl"] as Vector3) + Vector3(sin(cutscene_time * 46.0) * tr, 0.0, sin(cutscene_time * 37.0 + 0.7) * tr * 1.2)
+		target["torso"] = (target["torso"] as Vector3) + Vector3(sin(cutscene_time * 29.0) * tr * 0.5, 0.0, 0.0)
+	elif cutscene_name == "parasite_panic":
+		var tr2 := 0.016
+		target["sl"] = (target["sl"] as Vector3) + Vector3(sin(cutscene_time * 52.0) * tr2, 0.0, sin(cutscene_time * 41.0 + 0.5) * tr2 * 1.4)
+		target["torso"] = (target["torso"] as Vector3) + Vector3(sin(cutscene_time * 31.0 + 1.0) * tr2 * 0.6, 0.0, 0.0)
+	elif cutscene_name == "parasite_raise":
+		var tr3 := 0.008 + 0.012 * clampf(cutscene_time / 1.4, 0.0, 1.0)
+		target["sr"] = (target["sr"] as Vector3) + Vector3(sin(cutscene_time * 44.0) * tr3, 0.0, 0.0)
+		target["sw"] = (target["sw"] as Vector3) + Vector3(sin(cutscene_time * 39.0 + 0.6) * tr3 * 1.2, 0.0, 0.0)
+	var rate := 7.0
+	if cutscene_name == "parasite_strike":
+		rate = 34.0
+	elif cutscene_name == "collapse":
+		rate = 5.0
+	if _cut_cur.is_empty():
+		_cut_cur = _capture_pose()
+	var f := 1.0 - exp(-rate * delta)
+	for k in _cut_cur:
+		var cv = _cut_cur[k]
+		var tv = target.get(k, cv)
+		if cv is Vector3:
+			_cut_cur[k] = (cv as Vector3).lerp(tv, f)
+		else:
+			_cut_cur[k] = lerpf(float(cv), float(tv), f)
+	_apply_pose(_cut_cur)
+	if m_blade_glow:
+		var glow := 1.5
+		if cutscene_name == "parasite_raise":
+			glow = 1.5 + 3.2 * smoothstep(0.2, 1.5, cutscene_time)
+		elif cutscene_name == "parasite_strike":
+			glow = 5.0
+		m_blade_glow.emission_energy_multiplier = glow
 
 
 ## Jumps straight into a full sprint stride. Called by the player controller on
@@ -799,6 +971,13 @@ func animate(delta: float, speed: float, on_floor: bool, vertical_velocity: floa
 	_land_kick = move_toward(_land_kick, 0.0, delta * 5.5)
 
 	# ---- Combat states override locomotion (timeline advanced here) ---------
+	if cutscene_name != "":
+		_move = move_toward(_move, 0.0, delta * 8.0)
+		_air = move_toward(_air, 0.0, delta * 7.0)
+		_speed_ratio = lerpf(_speed_ratio, 0.0, 1.0 - exp(-delta * 8.0))
+		_apply_cutscene(delta)
+		_animate_cloth(delta, 0.14 + 0.04 * sin(_t * 2.2))
+		return
 	if dodge_time >= 0.0:
 		dodge_time += delta
 		var q := clampf(dodge_time / maxf(dodge_duration, 0.001), 0.0, 1.0)

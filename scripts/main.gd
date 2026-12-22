@@ -17,6 +17,63 @@ const RELICS_ENABLED := false
 const GATE_UNLOCK_DELAY := 2.0
 const RELIC_PICKUP_RADIUS := 1.75
 
+# --- Story chapters ----------------------------------------------------------
+## Chapter I is Chaythe's graveyard and cathedral; Chapter II is the Pale Shore
+## the hunter wakes in after the cathedral cutscene. The desert world is built
+## far from the cathedral at DESERT_ORIGIN and only one is shown at a time.
+const CHAPTER_CATHEDRAL := 0
+const CHAPTER_DESERT := 1
+const DESERT_ORIGIN := Vector3(0.0, 0.0, 1200.0)
+const DESERT_FALL_Y := -9.0
+## The hunter's travelling fill light in each chapter.
+const CATHEDRAL_HERO_FILL := Color(0.66, 0.72, 1.0)
+const CATHEDRAL_HERO_FILL_ENERGY := 3.4
+const DESERT_HERO_FILL := Color(0.84, 0.90, 0.92)
+const DESERT_HERO_FILL_ENERGY := 1.5
+## Desert chapter tuning: how close the hunter must come before an ambushing
+## scorpion bursts from the sand, where the ruin counts as entered, and how
+## near the stranger the hunter must stand to speak with him.
+const SCORPION_EMERGE_RANGE := 8.0
+const RUIN_ENTER_X := 8.0
+const RUIN_ENTER_HALF_WIDTH := 4.9
+const RUIN_ENTER_Z_NEAR := -37.6
+const RUIN_ENTER_Z_FAR := -45.0
+const RUIN_ENTER_MIN_Y := 0.55
+const NPC_TALK_RANGE := 3.4
+const DESERT_QUEST_TAG := "CHAPTER II  ·  THE PALE SHORE"
+## The wanderer's account of the vampire and where it has fled is authored in
+## Dialogue Manager's `.dialogue` format and read back through the addon.
+const DIALOGUE_RESOURCE_PATH := "res://dialogue/pale_shore.dialogue"
+const DIALOGUE_START_CUE := "pale_shore"
+## The Vigil Flame checkpoint, corpse blood absorption and D&D-style levelling.
+const CHECKPOINT_RANGE := 3.8
+const CHECKPOINT_HEIGHT := 2.8
+const HARVEST_RANGE := 3.8
+const HARVEST_HEIGHT := 2.8
+const HARVEST_DURATION := 1.35
+const LEVEL_UP_COST_BASE := 45
+const LEVEL_UP_COST_STEP := 20
+const STAT_IDS := ["str", "dex", "con", "int", "wis", "cha"]
+const STAT_LABELS := {
+	"str": "STRENGTH", "dex": "DEXTERITY", "con": "CONSTITUTION",
+	"int": "INTELLIGENCE", "wis": "WISDOM", "cha": "CHARISMA",
+}
+## Opening of a fresh journey: the Genesis 9:5 card on black, then the arrival
+## cinematic in which the hunter walks up the southern processional way into
+## the outskirts of Chaythe before the camera settles behind him at the spawn.
+const STARTUP_QUOTE_BODY := "For your blood, in which is your life, I will surely require payment;\nI will require it from every beast,\nand from every man—from the hand of each one's brother—\nI will require the soul of man."
+const STARTUP_QUOTE_SOURCE := "GENESIS 9:5"
+const ARRIVAL_START := Vector3(0.0, 0.12, 33.1)
+const ARRIVAL_WALK_SPEED := 2.1
+const ARRIVAL_WALK_DELAY := 0.55
+const ARRIVAL_FADE_IN := 1.8
+const ARRIVAL_SWOOP_TIME := 3.0
+const ARRIVAL_SETTLE_START := 5.9
+const ARRIVAL_HANDOFF := 7.3
+const STARTUP_IDLE := 0
+const STARTUP_QUOTE := 1
+const STARTUP_CINE := 2
+
 const RELIC_DATA := [
 	{
 		"name": "Tear of Dawn", "roman": "I",
@@ -54,14 +111,44 @@ var ps2: PS2Post
 var fx_root: Node3D
 var enemies_root: Node3D
 var ghouls: Array[BridgeGhoul] = []
+var scorpions: Array[DesertScorpion] = []
+var desert: DesertBuilder
+var parasite: HandParasite
 var relics: Array[CrimsonRelic] = []
 var collected_count := 0
+var _chapter := CHAPTER_CATHEDRAL
+var _cathedral_env: Environment
+var _ruin_found := false
+var _npc_talked := false
+var rest_menu: CheckpointMenu
+var _dialogue_resource: DialogueResource
+var _dialogue_line: DialogueLine
+var _dialogue_busy := false
+var _dialogue_active := false
+var _harvest_fx: BloodHarvestFX
+var _harvest_target: DesertScorpion = null
+var _harvest_progress := 0.0
+var _blood := 0
+var _level := 1
+var _stats: Dictionary = {"str": 10, "dex": 10, "con": 10, "int": 10, "wis": 10, "cha": 10}
+var _checkpoint_rested := false
+var _rest_menu_open := false
+var _final_ending := false
+var _cutscene_running := false
+var _cutscene_serial := 0
+var _capture_story_shots := false
+var _capture_dir := ""
 var _unlock_delay := -1.0
 var _combat_music_hold := 0.0
 var _ending_started := false
 var _ghoul_slain := false
 var _play_time := 0.0
 var _capture_mode := false
+var _startup_running := false
+var _startup_phase := STARTUP_IDLE
+var _startup_serial := 0
+var _startup_cine_cam: Camera3D = null
+var _startup_shot_dir := ""
 
 const GHOUL_SPAWN := Vector3(0.0, 0.07, -27.3)
 ## How near a living ghoul the hunter must be for the bottom-centre lock-on
@@ -73,6 +160,9 @@ func _ready() -> void:
 	# Window closes go through _quit_clean so audio streams are released first.
 	get_tree().auto_accept_quit = false
 	_setup_input()
+	_dialogue_resource = load(DIALOGUE_RESOURCE_PATH) as DialogueResource
+	if _dialogue_resource == null:
+		push_error("Could not load the Dialogue Manager resource: %s" % DIALOGUE_RESOURCE_PATH)
 
 	# Parse the QA flags up front: capture mode and the automated tests skip
 	# the title screen and start straight in the world.
@@ -87,10 +177,11 @@ func _ready() -> void:
 			menu_shots_dir = arg.substr(12)
 		elif arg.begins_with("--only="):
 			only = arg.substr(7).split(",")
+	var startup_test := user_args.has("--startuptest")
 	var is_qa := shots_dir != "" or menu_shots_dir != "" or user_args.has("--selftest") \
 		or user_args.has("--walktest") or user_args.has("--combattest") or user_args.has("--menutest") \
-		or user_args.has("--savetest")
-	var show_title := not is_qa and not GameMenu.skip_title_once
+		or user_args.has("--savetest") or user_args.has("--deserttest") or startup_test
+	var show_title := (not is_qa and not GameMenu.skip_title_once) or startup_test
 	if not is_qa:
 		GameMenu.skip_title_once = false
 
@@ -107,13 +198,19 @@ func _ready() -> void:
 
 	hud = GameHUD.new()
 	hud.name = "HUD"
-	hud.defer_intro = show_title
+	# A fresh journey (title NEW GAME, or the restart-after-ending path) opens
+	# with the scripture card and arrival cinematic, so the HUD holds its
+	# intro overlay back until that sequence starts. QA keeps the legacy card.
+	hud.defer_intro = show_title or not is_qa
 	hud.visible = not show_title
 	add_child(hud)
+	hud.intro_skipped.connect(_on_hud_intro_skipped)
 
 	fx_root = Node3D.new()
 	fx_root.name = "CombatFX"
 	add_child(fx_root)
+	_harvest_fx = BloodHarvestFX.new()
+	fx_root.add_child(_harvest_fx)
 
 	audio = GameAudio.new()
 	audio.name = "Audio"
@@ -135,6 +232,20 @@ func _ready() -> void:
 	add_child(player)
 
 	_spawn_ghouls()
+	_cathedral_env = world.world_env.environment if world.world_env != null else null
+
+	# The Pale Shore (Chapter II) lives far from Chaythe and is only shown once
+	# the cathedral cutscene has played. Its scorpions stay buried in the dunes
+	# until the hunter draws near.
+	desert = DesertBuilder.new()
+	desert.name = "PaleShore"
+	desert.position = DESERT_ORIGIN
+	add_child(desert)
+	desert.set_active(false)
+	_spawn_scorpions()
+	_attach_parasite()
+	_set_chapter(CHAPTER_CATHEDRAL)
+
 	if RELICS_ENABLED:
 		_spawn_relics()
 	hud.set_relic_tracker_visible(RELICS_ENABLED)
@@ -151,8 +262,16 @@ func _ready() -> void:
 	menu.quit_requested.connect(_on_menu_quit)
 	menu.save_requested.connect(_on_menu_save_requested)
 	menu.load_requested.connect(_on_menu_load_requested)
+	menu.slot_delete_requested.connect(_on_menu_slot_delete_requested)
 	menu.psx_filter_changed.connect(_on_psx_filter_changed)
 	menu.bindings_changed.connect(_on_bindings_changed)
+
+	rest_menu = CheckpointMenu.new()
+	rest_menu.name = "CheckpointMenu"
+	add_child(rest_menu)
+	rest_menu.level_up_requested.connect(_on_checkpoint_level_up_requested)
+	rest_menu.closed.connect(_on_checkpoint_menu_closed)
+	_refresh_progress_hud()
 
 	if menu_shots_dir != "":
 		_capture_mode = true
@@ -170,6 +289,10 @@ func _ready() -> void:
 		call_deferred("_run_menutest")
 	elif user_args.has("--savetest"):
 		call_deferred("_run_savetest")
+	elif user_args.has("--deserttest"):
+		call_deferred("_run_deserttest")
+	elif startup_test:
+		call_deferred("_run_startuptest")
 
 	if show_title:
 		menu.show_title()
@@ -177,9 +300,11 @@ func _ready() -> void:
 	elif is_qa:
 		audio.set_combat(false)
 	else:
-		# Restart after the ending: straight back into a fresh run.
+		# Restart after the ending: straight back into a fresh run, starting
+		# with the scripture card and the arrival cinematic.
 		menu.gameplay_active = true
 		audio.play_explore_music()
+		call_deferred("_begin_startup_sequence")
 
 
 func _setup_input() -> void:
@@ -194,8 +319,11 @@ func _on_psx_filter_changed(on: bool) -> void:
 
 
 func _on_bindings_changed() -> void:
-	# Keeps the lock-on prompt text in step with the current lock_on binding.
+	# Keeps the lock-on prompt text in step with the current lock_on binding,
+	# and the desert's interact prompt in step with the interact binding.
 	_sync_combat_hud()
+	if _chapter == CHAPTER_DESERT and is_instance_valid(hud):
+		_sync_interact_prompt()
 
 
 func _toggle_psx_filter() -> void:
@@ -233,6 +361,133 @@ func _spawn_ghoul() -> BridgeGhoul:
 	return ghoul
 
 
+func _attach_parasite() -> void:
+	parasite = HandParasite.new()
+	parasite.name = "HandParasite"
+	if is_instance_valid(player) and is_instance_valid(player.model) and player.model.hand_l != null:
+		player.model.hand_l.add_child(parasite)
+	parasite.set_active(false)
+	parasite.grow(0.0)
+
+
+# ---------------------------------------------------------------------------
+# Chapter switching and enemy rosters
+# ---------------------------------------------------------------------------
+
+## Shows one chapter's world and hides (and un-lights) the other. Safe to call
+## at any time after `_ready`; saves and the story cutscene route through it.
+func _set_chapter(chapter: int) -> void:
+	_chapter = chapter
+	var desert_on := chapter == CHAPTER_DESERT
+	if is_instance_valid(desert):
+		desert.set_active(desert_on)
+	if is_instance_valid(world):
+		world.visible = not desert_on
+		# Node visibility does not switch off a WorldEnvironment, so its
+		# Environment resource has to be detached explicitly.
+		if world.world_env != null:
+			world.world_env.environment = null if desert_on else _cathedral_env
+		if world.root_env != null:
+			world.root_env.visible = not desert_on
+	if is_instance_valid(player):
+		player.fall_reclaim_y = DESERT_FALL_Y if desert_on else HunterPlayer.FALL_RECLAIM_Y
+		if desert_on:
+			player.set_hero_fill(DESERT_HERO_FILL, DESERT_HERO_FILL_ENERGY)
+		else:
+			player.set_hero_fill(CATHEDRAL_HERO_FILL, CATHEDRAL_HERO_FILL_ENERGY)
+	_set_enemy_targets()
+	_refresh_progress_hud()
+
+
+## Lock-on candidates for the hunter: the active chapter's living enemies.
+## (`targets` itself may hold freed entries until pruned, so every consumer
+## still checks `is_instance_valid`.)
+func _set_enemy_targets() -> void:
+	if not is_instance_valid(player):
+		return
+	# Keep `player.targets` an untyped copy of the roster: sharing the typed
+	# member array would make erased objects of the other enemy kind error,
+	# and roster rebuilds always re-sync through this function.
+	var t: Array = []
+	if _chapter == CHAPTER_DESERT:
+		t.assign(scorpions)
+		if player.lock_target is BridgeGhoul:
+			player.lock_target = null
+	else:
+		t.assign(ghouls)
+		if player.lock_target is DesertScorpion:
+			player.lock_target = null
+	player.targets = t
+
+
+## The living-enemy roster of the chapter currently on screen.
+func _active_enemies() -> Array:
+	return scorpions if _chapter == CHAPTER_DESERT else ghouls
+
+
+func _spawn_scorpions() -> void:
+	for i in range(DesertBuilder.SCORPION_SPOTS.size()):
+		_spawn_scorpion(desert.get_scorpion_spot_world(i), 0.0)
+
+
+## Builds one dune scorpion buried at `world_pos`, wires its signals and adds
+## it to the desert (so it is hidden along with the chapter).
+func _spawn_scorpion(world_pos: Vector3, home_yaw: float = 0.0) -> DesertScorpion:
+	var s := DesertScorpion.new()
+	s.name = "DuneScorpion%d" % scorpions.size()
+	s.player = player
+	s.fx_parent = fx_root
+	s.spawn_point = world_pos
+	s.home_yaw = home_yaw
+	s.damaged.connect(_on_scorpion_damaged.bind(s))
+	s.died.connect(_on_scorpion_died)
+	s.attack_evaded.connect(_on_scorpion_evaded)
+	s.swung.connect(_on_scorpion_swung)
+	s.freed.connect(_on_scorpion_freed)
+	desert.add_child(s)
+	scorpions.append(s)
+	s.reset_enemy(false)
+	return s
+
+
+## Frees every scorpion and puts a fresh buried ambusher back at each spot.
+func _reset_scorpions_buried() -> void:
+	for s in scorpions:
+		if is_instance_valid(s):
+			s.queue_free()
+	scorpions.clear()
+	if is_instance_valid(desert):
+		_spawn_scorpions()
+	_set_enemy_targets()
+
+
+## Rebuilds the desert's scorpions from the saved list: emerged ones return at
+## their saved post and health, buried ambushers stay in the sand, and any
+## scorpion missing from `saved` was slain and stays gone.
+func _restore_scorpions(saved: Array) -> void:
+	for s in scorpions:
+		if is_instance_valid(s):
+			s.queue_free()
+	scorpions.clear()
+	if not is_instance_valid(desert):
+		return
+	var limit := DesertBuilder.SCORPION_SPOTS.size()
+	var index := 0
+	for entry in saved:
+		if index >= limit or not (entry is Dictionary):
+			continue
+		var pos: Vector3 = entry.get("pos", desert.get_scorpion_spot_world(index))
+		var s := _spawn_scorpion(pos, float(entry.get("yaw", 0.0)))
+		s.reset_enemy(false)
+		if bool(entry.get("emerged", true)):
+			s.emerge(true)
+		s.hp = clampf(float(entry.get("hp", DesertScorpion.MAX_HP)), 1.0, DesertScorpion.MAX_HP)
+		s.bar_timer = 0.0
+		s.passive = false
+		index += 1
+	_set_enemy_targets()
+
+
 func _spawn_relics() -> void:
 	for i in range(RELIC_DATA.size()):
 		var data: Dictionary = RELIC_DATA[i]
@@ -250,15 +505,20 @@ func _spawn_relics() -> void:
 func _process(delta: float) -> void:
 	if _capture_mode or not is_instance_valid(player) or not is_instance_valid(world):
 		return
-	if not _ending_started:
+	if not _ending_started and not _cutscene_running and not _dialogue_active and not _startup_running:
 		_play_time += delta
 
 	_sync_combat_hud()
-	# The score swells into the combat theme while the ghoul is engaging and
-	# sinks back into the exploration theme once the bridge is quiet again.
-	# The combat score is held through the ghoul's death throes.
+	# The score swells into the combat theme while an enemy is engaging and
+	# sinks back into the exploration theme once the fight is over. The combat
+	# score is held through an enemy's death throes.
 	_combat_music_hold = maxf(0.0, _combat_music_hold - delta)
-	audio.set_combat((_engaged_ghoul_for_bar() != null or _combat_music_hold > 0.0) and not _ending_started)
+	audio.set_combat((_engaged_ghoul_for_bar() != null or _combat_music_hold > 0.0) \
+		and not _ending_started and not _cutscene_running and not _dialogue_active)
+
+	if _chapter == CHAPTER_DESERT:
+		_update_desert(delta)
+		return
 
 	if RELICS_ENABLED and not _ending_started:
 		_check_relics()
@@ -269,9 +529,443 @@ func _process(delta: float) -> void:
 			world.unlock_gate()
 			hud.show_gate_opened_note()
 
-	if world.gate_unlocked and not _ending_started:
+	if world.gate_unlocked and not _ending_started and not _cutscene_running:
 		if player.global_position.distance_to(ENDING_POINT) < 3.3:
 			_start_ending()
+
+
+# ---------------------------------------------------------------------------
+# Chapter II: the Pale Shore. Ambushing scorpions, finding the ruin and
+# speaking with the stranger who waits inside it.
+# ---------------------------------------------------------------------------
+
+func _update_desert(delta: float) -> void:
+	if not is_instance_valid(desert) or not is_instance_valid(player) or not is_instance_valid(hud):
+		return
+	if _final_ending or _dialogue_active or _ending_started or _cutscene_running or _rest_menu_open:
+		hud.set_interact_prompt(false)
+		hud.set_harvest_prompt(false)
+		if _harvest_fx != null and _harvest_fx.is_active():
+			_cancel_harvest()
+		return
+
+	var pp := player.global_position
+	var lp := pp - desert.global_position
+
+	# Ambushing scorpions burst out of the sand as the hunter nears their patch.
+	if not _ruin_found:
+		for s in scorpions:
+			if not is_instance_valid(s) or not s.is_buried() or s.passive:
+				continue
+			var dx := pp.x - s.global_position.x
+			var dz := pp.z - s.global_position.z
+			if dx * dx + dz * dz <= SCORPION_EMERGE_RANGE * SCORPION_EMERGE_RANGE:
+				s.emerge()
+
+	# Crossing the ruined threshold reveals the stranger waiting within.
+	if not _ruin_found and lp.z < RUIN_ENTER_Z_NEAR and lp.z > RUIN_ENTER_Z_FAR \
+			and absf(lp.x - RUIN_ENTER_X) < RUIN_ENTER_HALF_WIDTH \
+			and pp.y > desert.global_position.y + RUIN_ENTER_MIN_Y:
+		_discover_ruin()
+
+	_update_harvest(delta)
+	_sync_interact_prompt()
+
+
+# ---------------------------------------------------------------------------
+# The Pale Shore's Vigil Flame checkpoint, blood banking and levelling
+# ---------------------------------------------------------------------------
+
+func _base_stats() -> Dictionary:
+	return {"str": 10, "dex": 10, "con": 10, "int": 10, "wis": 10, "cha": 10}
+
+
+func _level_up_cost() -> int:
+	return LEVEL_UP_COST_BASE + maxi(0, _level - 1) * LEVEL_UP_COST_STEP
+
+
+func _refresh_progress_hud() -> void:
+	if not is_instance_valid(hud):
+		return
+	hud.set_progress(_level, _blood)
+	hud.set_progress_visible(_chapter == CHAPTER_DESERT)
+
+
+func _sync_interact_prompt() -> void:
+	if not is_instance_valid(hud):
+		return
+	if _can_rest() and _near_checkpoint():
+		hud.set_interact_prompt(true, _rest_prompt_text())
+	elif _can_talk_to_npc() and _near_npc():
+		hud.set_interact_prompt(true, _interact_prompt_text())
+	else:
+		hud.set_interact_prompt(false)
+
+
+func _rest_prompt_text() -> String:
+	return "%s  ·  REST AT THE VIGIL FLAME" % GameSettings.binding_hint_text("interact").to_upper()
+
+
+func _near_checkpoint() -> bool:
+	if not is_instance_valid(player) or not is_instance_valid(desert):
+		return false
+	var cp := desert.get_checkpoint_world()
+	var dx := player.global_position.x - cp.x
+	var dz := player.global_position.z - cp.z
+	return dx * dx + dz * dz <= CHECKPOINT_RANGE * CHECKPOINT_RANGE \
+		and absf(player.global_position.y - cp.y) < CHECKPOINT_HEIGHT
+
+
+func _can_rest() -> bool:
+	return _chapter == CHAPTER_DESERT and not _dialogue_active and not _ending_started \
+		and not _final_ending and not _cutscene_running and not _rest_menu_open \
+		and is_instance_valid(player) and not player.input_locked
+
+
+## Opens the Vigil Flame: the hunter is healed, the flame becomes their respawn
+## point, every enemy on the shore returns fresh to its ambush post, and the
+## attribute offering screen is shown.
+func _open_checkpoint_menu() -> void:
+	if not _can_rest() or not _near_checkpoint():
+		return
+	_cancel_harvest()
+	_rest_menu_open = true
+	player.velocity = Vector3.ZERO
+	player.stop_combat()
+	player.lock_target = null
+	player.set_control_enabled(false)
+	player.set_mouse_captured(false)
+	if is_instance_valid(hud):
+		hud.set_interact_prompt(false)
+		hud.set_harvest_prompt(false)
+		hud.set_lock_target(null)
+		hud.set_enemy_bar("", 0.0, false)
+		hud.set_lock_hint(false)
+	player.restore_full_health()
+	var cp := desert.get_checkpoint_world()
+	player.safe_position = cp
+	_checkpoint_rested = true
+	_reset_scorpions_buried()
+	if is_instance_valid(hud):
+		hud.show_felled_note("VIGIL FLAME  ·  RESTED")
+	if is_instance_valid(audio):
+		audio.play_ui_confirm()
+	if is_instance_valid(rest_menu):
+		rest_menu.open(_level, _blood, _stats, _level_up_cost())
+	_sync_combat_hud()
+
+
+func _close_rest_menu_silent() -> void:
+	_rest_menu_open = false
+	if is_instance_valid(rest_menu):
+		rest_menu.close(true)
+
+
+func _on_checkpoint_menu_closed() -> void:
+	if not _rest_menu_open:
+		return
+	_rest_menu_open = false
+	if is_instance_valid(player):
+		player.set_control_enabled(true)
+	_sync_combat_hud()
+	_sync_interact_prompt()
+
+
+func _on_checkpoint_level_up_requested(stat_id: String) -> void:
+	if not _rest_menu_open or not STAT_IDS.has(stat_id):
+		return
+	var cost := _level_up_cost()
+	if _blood < cost:
+		return
+	_blood -= cost
+	_stats[stat_id] = int(_stats.get(stat_id, 10)) + 1
+	_level += 1
+	_refresh_progress_hud()
+	if is_instance_valid(rest_menu):
+		rest_menu.refresh(_level, _blood, _stats, _level_up_cost())
+	if is_instance_valid(audio):
+		audio.play_ui_confirm()
+	if is_instance_valid(hud):
+		hud.show_felled_note("%s  +1   ·   LEVEL %d" % [str(STAT_LABELS.get(stat_id, stat_id)), _level])
+
+
+## The world position the hunter wakes at after falling or dying on the shore:
+## the last rested Vigil Flame, or the shore spawn before the flame is lit.
+func _desert_respawn_world() -> Vector3:
+	if _checkpoint_rested and is_instance_valid(desert):
+		return desert.get_checkpoint_world()
+	return desert.get_spawn_world()
+
+
+# ---------------------------------------------------------------------------
+# Corpse blood absorption: hold the `harvest` binding beside a slain enemy.
+# ---------------------------------------------------------------------------
+
+func _cancel_harvest() -> void:
+	_harvest_target = null
+	_harvest_progress = 0.0
+	if _harvest_fx != null:
+		_harvest_fx.stop()
+	if is_instance_valid(hud):
+		hud.set_harvest_prompt(false)
+
+
+func _update_harvest(delta: float) -> void:
+	if not is_instance_valid(hud) or not is_instance_valid(player):
+		return
+	if player.input_locked:
+		_cancel_harvest()
+		return
+	var best: DesertScorpion = null
+	var best_d := HARVEST_RANGE
+	for s in scorpions:
+		if not is_instance_valid(s) or not s.can_harvest():
+			continue
+		var to_s := s.global_position - player.global_position
+		if absf(to_s.y) > HARVEST_HEIGHT:
+			continue
+		var flat := Vector2(to_s.x, to_s.z).length()
+		if flat <= best_d:
+			best = s
+			best_d = flat
+	var key_text := GameSettings.binding_hint_text("harvest").to_upper()
+	if best == null:
+		if _harvest_target != null or _harvest_progress > 0.0 or (_harvest_fx != null and _harvest_fx.is_active()):
+			_cancel_harvest()
+		else:
+			hud.set_harvest_prompt(false)
+		return
+	if _harvest_target != best:
+		_harvest_target = best
+		_harvest_progress = 0.0
+		if _harvest_fx != null:
+			_harvest_fx.stop()
+	if Input.is_action_pressed("harvest"):
+		_harvest_progress = minf(1.0, _harvest_progress + delta / HARVEST_DURATION)
+		var hand_pos := player.global_position + Vector3(0.0, 1.15, 0.0)
+		if is_instance_valid(player.model) and player.model.hand_l != null:
+			hand_pos = player.model.hand_l.global_position
+		if _harvest_fx != null:
+			if not _harvest_fx.is_active():
+				_harvest_fx.start()
+			_harvest_fx.set_endpoints(_harvest_target.get_harvest_point(), hand_pos)
+			_harvest_fx.advance(delta)
+		hud.set_harvest_prompt(true, "HOLD %s  ·  ABSORB BLOOD" % key_text, _harvest_progress)
+		if _harvest_progress >= 1.0:
+			_finish_harvest(_harvest_target)
+	else:
+		_harvest_progress = 0.0
+		if _harvest_fx != null:
+			_harvest_fx.stop()
+		hud.set_harvest_prompt(true, "HOLD %s  ·  ABSORB BLOOD" % key_text, 0.0)
+
+
+func _finish_harvest(target: DesertScorpion) -> void:
+	var was_target := target
+	_harvest_target = null
+	_harvest_progress = 0.0
+	if _harvest_fx != null:
+		_harvest_fx.stop()
+	if is_instance_valid(hud):
+		hud.set_harvest_prompt(false)
+	if not is_instance_valid(was_target) or not was_target.can_harvest():
+		return
+	was_target.mark_harvested()
+	_blood += DesertScorpion.BLOOD_REWARD
+	_refresh_progress_hud()
+	if is_instance_valid(hud):
+		hud.show_felled_note("BLOOD ABSORBED  ·  +%d" % DesertScorpion.BLOOD_REWARD)
+	if is_instance_valid(audio):
+		audio.play_ui_confirm()
+
+
+func _discover_ruin() -> void:
+	_ruin_found = true
+	if is_instance_valid(hud):
+		hud.set_quest(DESERT_QUEST_TAG, "SPEAK TO THE STRANGER", "A lantern burns among the ruin's fallen columns.")
+		hud.show_felled_note("THE RUIN IS FOUND")
+
+
+func _interact_prompt_text() -> String:
+	return "%s  ·  SPEAK TO THE STRANGER" % GameSettings.binding_hint_text("interact").to_upper()
+
+
+func _near_npc() -> bool:
+	if not is_instance_valid(player) or not is_instance_valid(desert):
+		return false
+	var npc_pos := desert.get_npc_world()
+	var dx := player.global_position.x - npc_pos.x
+	var dz := player.global_position.z - npc_pos.z
+	return dx * dx + dz * dz <= NPC_TALK_RANGE * NPC_TALK_RANGE \
+		and absf(player.global_position.y - npc_pos.y) < 2.4
+
+
+func _can_talk_to_npc() -> bool:
+	return _chapter == CHAPTER_DESERT and _ruin_found and not _npc_talked and not _dialogue_active \
+		and not _ending_started and not _final_ending and not _cutscene_running \
+		and is_instance_valid(player) and not player.input_locked
+
+
+## Starts the conversation with the wanderer through Dialogue Manager. The
+## dialogue itself lives in `res://dialogue/pale_shore.dialogue`; the hunter
+## stands still and the interact binding advances each returned DialogueLine
+## until the addon reports the end of the cue.
+func _begin_dialogue() -> void:
+	if not _can_talk_to_npc() or not _near_npc():
+		return
+	if _dialogue_resource == null:
+		_dialogue_resource = load(DIALOGUE_RESOURCE_PATH) as DialogueResource
+	if _dialogue_resource == null:
+		return
+	_cancel_harvest()
+	_dialogue_active = true
+	_dialogue_line = null
+	_dialogue_busy = true
+	player.set_control_enabled(false)
+	player.velocity = Vector3.ZERO
+	player.stop_combat()
+	player.lock_target = null
+	if is_instance_valid(desert) and is_instance_valid(player.model):
+		var to_npc := desert.get_npc_world() - player.global_position
+		to_npc.y = 0.0
+		if to_npc.length() > 0.05:
+			player.model.rotation.y = atan2(to_npc.x, to_npc.z)
+	if is_instance_valid(hud):
+		hud.set_interact_prompt(false)
+		hud.set_lock_target(null)
+		hud.set_lock_hint(false)
+	_sync_combat_hud()
+	_fetch_dialogue_line(DIALOGUE_START_CUE)
+
+
+## Asks Dialogue Manager for the next printable line at `key` and shows it.
+## Async-safe: if the conversation was closed (load, ending trigger) while the
+## addon was resolving, the result is dropped.
+func _fetch_dialogue_line(key: String) -> void:
+	if _dialogue_resource == null:
+		_dialogue_busy = false
+		_finish_dialogue()
+		return
+	var line: DialogueLine = await _dialogue_resource.get_next_dialogue_line(key)
+	if not _dialogue_active:
+		_dialogue_busy = false
+		return
+	_dialogue_busy = false
+	if line == null:
+		_finish_dialogue()
+		return
+	_dialogue_line = line
+	_show_dialogue_line()
+
+
+func _dialogue_is_last(line: DialogueLine) -> bool:
+	if line == null:
+		return true
+	return _dialogue_ends_after(line.next_id)
+
+
+## Walks non-printing entries (gotos / cues) after `key`; true when the chain
+## terminates at `end`/`end!` without reaching another spoken line. Handles
+## Dialogue Manager's StringName-keyed resource dictionaries.
+func _dialogue_ends_after(key: String) -> bool:
+	var nid := _dialogue_bare_id(key)
+	var guard := 0
+	while guard < 16:
+		guard += 1
+		if nid == "" or nid == "end" or nid == "end!":
+			return true
+		if _dialogue_resource == null:
+			return false
+		var entry: Variant = _dialogue_resource.lines.get(nid)
+		if entry == null:
+			entry = _dialogue_resource.lines.get(StringName(nid))
+		if not (entry is Dictionary):
+			return false
+		var d := entry as Dictionary
+		var typ := str(d.get(&"type", d.get("type", "")))
+		if typ == "dialogue" or typ == "responses" or typ == "condition":
+			return false
+		if typ == "goto" or typ == "jump" or typ == "cue":
+			var after := str(d.get(&"next_id", d.get("next_id", "")))
+			if after == "":
+				after = str(d.get(&"next_id_after", d.get("next_id_after", "")))
+			nid = _dialogue_bare_id(after)
+			continue
+		return false
+	return false
+
+
+## Strips the resource UID (`uid@7`) and any ID trail (`7|return`) that
+## Dialogue Manager appends to a line's `next_id`.
+func _dialogue_bare_id(raw: String) -> String:
+	var nid := raw.split("|")[0]
+	if "@" in nid:
+		nid = nid.split("@")[1]
+	return nid
+
+
+func _show_dialogue_line() -> void:
+	if not is_instance_valid(hud) or _dialogue_line == null:
+		return
+	var hint_text := "%s  ·  %s" % [
+		GameSettings.binding_hint_text("interact").to_upper(),
+		"END" if _dialogue_is_last(_dialogue_line) else "CONTINUE",
+	]
+	hud.show_dialogue(str(_dialogue_line.character), str(_dialogue_line.text), hint_text)
+
+
+func _advance_dialogue() -> void:
+	if not _dialogue_active or _dialogue_busy or _dialogue_line == null:
+		return
+	var next_key := _dialogue_line.next_id
+	if next_key == "" or next_key == "end" or next_key == "end!":
+		_finish_dialogue()
+		return
+	_dialogue_busy = true
+	_fetch_dialogue_line(next_key)
+
+
+func _finish_dialogue() -> void:
+	_dialogue_active = false
+	_dialogue_busy = false
+	_dialogue_line = null
+	_npc_talked = true
+	if is_instance_valid(hud):
+		hud.hide_dialogue()
+	_start_final_ending()
+
+
+func _start_final_ending() -> void:
+	if _final_ending:
+		return
+	_final_ending = true
+	_ending_started = true
+	_cutscene_running = false
+	_cutscene_serial += 1
+	if is_instance_valid(menu):
+		menu.close()
+	if is_instance_valid(player):
+		player.set_control_enabled(false)
+		player.velocity = Vector3.ZERO
+		player.stop_combat()
+		player.lock_target = null
+		player.set_mouse_captured(false)
+	if is_instance_valid(audio):
+		audio.set_combat(false)
+	if is_instance_valid(hud):
+		hud.set_lock_target(null)
+		hud.set_enemy_bar("", 0.0, false)
+		hud.set_lock_hint(false)
+		hud.set_interact_prompt(false)
+		hud.set_quest_visible(false)
+		hud.hide_dialogue()
+		hud.show_final_ending(
+			"THE PALE SHORE  ·  END OF CHAPTER II",
+			"THE VAMPIRE BELOW",
+			"The stranger's lantern points toward the beached ark.\nBeneath its torn white sails, the vampire waits.")
+		if hud.ending_hint != null:
+			hud.ending_hint.text = "PRESS  %s  TO  BEGIN  AGAIN" % GameSettings.binding_hint_text("restart").to_upper()
+	_sync_combat_hud()
 
 
 func _check_relics() -> void:
@@ -326,17 +1020,256 @@ func _on_player_footstep(world_pos: Vector3, sprinting: bool) -> void:
 # ---------------------------------------------------------------------------
 
 func _on_menu_start() -> void:
-	# Leaving the title screen: show the HUD, play the opening title card, bring
-	# in the exploration score and capture the mouse for play.
+	# Leaving the title screen: show the HUD, bring in the exploration score
+	# and open the fresh journey with the scripture card and arrival cinematic.
+	# (menu.begin_game() has already hidden the menu, unpaused and marked
+	# gameplay active.)
 	if is_instance_valid(hud):
 		hud.visible = true
-		hud.play_intro()
 	if is_instance_valid(audio):
 		audio.play_explore_music()
-	if is_instance_valid(player):
-		player.set_mouse_captured(true)
 	if is_instance_valid(menu):
 		menu.gameplay_active = true
+	_begin_startup_sequence()
+
+
+# ---------------------------------------------------------------------------
+# Fresh journey opening: the Genesis 9:5 quote card, then the arrival
+# cinematic. Loading a save skips both and restores straight into the world.
+# ---------------------------------------------------------------------------
+
+func _begin_startup_sequence() -> void:
+	if not is_instance_valid(hud) or not is_instance_valid(player):
+		return
+	_startup_serial += 1
+	_startup_running = true
+	if is_instance_valid(menu):
+		menu.pause_locked = true
+	_run_startup_sequence(_startup_serial)
+
+
+## HUD.skip_intro() was called (QA drivers, or a save load arriving before the
+## opening finished): hand control straight back at the spawn point.
+func _on_hud_intro_skipped() -> void:
+	if _startup_running:
+		_finish_startup_sequence(true)
+
+
+func _run_startup_sequence(serial: int) -> void:
+	# --- Phase 1: the scripture card on black. --------------------------------
+	_startup_phase = STARTUP_QUOTE
+	hud.visible = true
+	hud.set_gameplay_chrome_visible(false)
+	hud.play_quote(STARTUP_QUOTE_BODY, STARTUP_QUOTE_SOURCE)
+	_freeze_player_for_startup()
+	var quote_len := GameHUD.QUOTE_FADE_IN + GameHUD.QUOTE_HOLD + GameHUD.QUOTE_FADE_OUT
+	var t := 0.0
+	while t < quote_len and _startup_phase == STARTUP_QUOTE:
+		await get_tree().physics_frame
+		if serial != _startup_serial:
+			return
+		t += get_physics_process_delta_time()
+	if serial != _startup_serial:
+		return
+	if _startup_phase == STARTUP_QUOTE:
+		hud.skip_quote()
+		_startup_phase = STARTUP_CINE
+	await _run_arrival_cinematic(serial)
+
+
+func _freeze_player_for_startup() -> void:
+	if not is_instance_valid(player):
+		return
+	player.set_control_enabled(false)
+	player.set_cinematic_walk(Vector3.ZERO)
+	player.velocity = Vector3.ZERO
+	player.stop_combat()
+	player.lock_target = null
+	player.set_mouse_captured(false)
+
+
+## Enter / Space / Esc (or the bound pause, interact or jump keys) advances the
+## opening: the first press skips the quote card into the arrival cinematic,
+## the next hands control to the hunter.
+func _skip_startup_phase() -> void:
+	if _startup_phase == STARTUP_QUOTE:
+		_startup_phase = STARTUP_CINE
+		if is_instance_valid(hud):
+			hud.skip_quote()
+		return
+	_finish_startup_sequence(true)
+
+
+## Ends the opening sequence (naturally or skipped): clears the cinematic
+## camera and overlay, puts the hunter at the spawn point facing Chaythe and
+## hands control back.
+func _finish_startup_sequence(_skipped: bool) -> void:
+	_startup_serial += 1
+	_startup_running = false
+	_startup_phase = STARTUP_IDLE
+	_startup_shot_dir = ""
+	_clear_startup_camera()
+	if is_instance_valid(menu):
+		menu.pause_locked = false
+	if is_instance_valid(player):
+		player.set_cinematic_walk(Vector3.ZERO)
+		player.velocity = Vector3.ZERO
+		player.spring_dist = 5.35
+		player._target_spring = 5.35
+		player.teleport(SPAWN_POINT, 0.0, HunterPlayer.CAM_PITCH)
+		player.safe_position = SPAWN_POINT
+		player.clear_cutscene_pose()
+		player.stop_combat()
+		player.lock_target = null
+		player.model.rotation.y = PI
+		player.restore_full_health()
+		player.set_control_enabled(true)
+		if not _capture_mode:
+			player.set_mouse_captured(true)
+	if is_instance_valid(hud):
+		hud.finish_intro()
+		hud.set_gameplay_chrome_visible(true)
+	_sync_combat_hud()
+
+
+func _make_startup_camera() -> Camera3D:
+	var cam := Camera3D.new()
+	cam.name = "ArrivalCamera"
+	cam.fov = 54.0
+	cam.near = 0.06
+	cam.far = 340.0
+	add_child(cam)
+	# A travelling fill light keeps the hunter legible as the camera follows.
+	var fill := OmniLight3D.new()
+	fill.name = "HeroFill"
+	fill.position = Vector3(0.95, 0.55, -1.2)
+	fill.light_color = CATHEDRAL_HERO_FILL
+	fill.light_energy = CATHEDRAL_HERO_FILL_ENERGY * 0.75
+	fill.omni_range = 10.0
+	fill.omni_attenuation = 0.85
+	fill.light_specular = 0.35
+	fill.shadow_enabled = false
+	cam.add_child(fill)
+	cam.current = true
+	return cam
+
+
+func _clear_startup_camera() -> void:
+	if is_instance_valid(player) and is_instance_valid(player.camera):
+		player.camera.current = true
+	if is_instance_valid(_startup_cine_cam):
+		_startup_cine_cam.queue_free()
+	_startup_cine_cam = null
+
+
+## The gameplay camera's pose at the spawn point, reproduced analytically so
+## the cinematic camera can glide onto it and hand over without a cut.
+func _gameplay_camera_pose() -> Array:
+	var pitch: float = HunterPlayer.CAM_PITCH
+	var spring := 5.35
+	var pivot := SPAWN_POINT + Vector3(0.0, HunterPlayer.CAM_HEIGHT, 0.0)
+	var basis := Basis.from_euler(Vector3(pitch, 0.0, 0.0))
+	var pos := pivot + basis * Vector3(0.0, 0.0, spring)
+	return [pos, basis]
+
+
+## Phase 2: the arrival cinematic. One continuous take: a high establishing
+## view over the moonlit cathedral and graveyard drifts down to the southern
+## processional way, follows the hunter as he walks in between the braziers and
+## settles exactly onto the over-the-shoulder gameplay camera at the spawn.
+func _run_arrival_cinematic(serial: int) -> void:
+	_startup_phase = STARTUP_CINE
+	var p := player
+	_freeze_player_for_startup()
+	p.teleport(ARRIVAL_START, 0.0, HunterPlayer.CAM_PITCH)
+	p.model.rotation.y = PI
+	p.spring_dist = 5.35
+	p._target_spring = 5.35
+	p.safe_position = ARRIVAL_START
+
+	_startup_cine_cam = _make_startup_camera()
+	hud.fade_intro_black(0.0, ARRIVAL_FADE_IN)
+
+	var final_pose := _gameplay_camera_pose()
+	var final_pos: Vector3 = final_pose[0]
+	var final_basis: Basis = final_pose[1]
+	var final_fov := 64.0
+
+	# Establishing shot: high over the southern rim, the blood moon, the
+	# cathedral spires and the graveyard spread out ahead.
+	var a_pos := Vector3(7.2, 9.6, 44.0)
+	var a_target := Vector3(0.0, 3.0, -22.0)
+	var a_basis := Basis.looking_at(a_target - a_pos, Vector3.UP)
+	# Mid-way framing: low over the processional way just behind the hunter.
+	var b_pos := Vector3(2.7, 4.5, 36.4)
+	var b_target := Vector3(0.0, 1.5, 2.0)
+	var b_basis := Basis.looking_at(b_target - b_pos, Vector3.UP)
+
+	var shot_dir := _startup_shot_dir
+	var wide_done := false
+	var walk_done := false
+	var t := 0.0
+	while serial == _startup_serial and t < ARRIVAL_HANDOFF:
+		var dt := get_physics_process_delta_time()
+		# The hunter's scripted walk up the processional way into the valley.
+		if t >= ARRIVAL_WALK_DELAY:
+			var remaining := p.global_position.z - SPAWN_POINT.z
+			if remaining > 0.004:
+				var spd := clampf(remaining / 0.14, 0.0, 1.0) * ARRIVAL_WALK_SPEED
+				p.set_cinematic_walk(Vector3(0.0, 0.0, -spd))
+			else:
+				p.set_cinematic_walk(Vector3.ZERO)
+		# Camera choreography.
+		var cam_pos: Vector3
+		var cam_basis: Basis
+		var cam_fov: float
+		if t < ARRIVAL_SWOOP_TIME:
+			var u := smoothstep(0.0, 1.0, t / ARRIVAL_SWOOP_TIME)
+			cam_pos = a_pos.lerp(b_pos, u)
+			cam_basis = a_basis.slerp(b_basis, u)
+			cam_fov = lerpf(54.0, 58.0, u)
+		elif t < ARRIVAL_SETTLE_START:
+			var u := smoothstep(0.0, 1.0, (t - ARRIVAL_SWOOP_TIME) / (ARRIVAL_SETTLE_START - ARRIVAL_SWOOP_TIME))
+			cam_pos = b_pos.lerp(final_pos, u)
+			var focus := p.global_position + Vector3(0.0, 1.42, -0.9)
+			var track_basis := Basis.looking_at(focus - cam_pos, Vector3.UP)
+			cam_basis = b_basis.slerp(track_basis, u)
+			cam_fov = lerpf(58.0, final_fov, u)
+		else:
+			var span := maxf(ARRIVAL_HANDOFF - ARRIVAL_SETTLE_START - 0.15, 0.1)
+			var u := smoothstep(0.0, 1.0, (t - ARRIVAL_SETTLE_START) / span)
+			cam_pos = final_pos
+			var focus := p.global_position + Vector3(0.0, 1.42, -0.9)
+			var track_basis := Basis.looking_at(focus - cam_pos, Vector3.UP)
+			cam_basis = track_basis.slerp(final_basis, u)
+			cam_fov = final_fov
+		_startup_cine_cam.global_transform = Transform3D(cam_basis, cam_pos)
+		_startup_cine_cam.fov = cam_fov
+		# QA capture beats.
+		if shot_dir != "":
+			if not wide_done and t >= 2.4:
+				wide_done = true
+				await _save_shot(shot_dir, "47_start_arrival_wide")
+				if serial != _startup_serial:
+					return
+			if not walk_done and t >= 4.7:
+				walk_done = true
+				await _save_shot(shot_dir, "48_start_arrival_walk")
+				if serial != _startup_serial:
+					return
+		await get_tree().physics_frame
+		if serial != _startup_serial:
+			return
+		t += dt
+	if serial != _startup_serial:
+		return
+	p.set_cinematic_walk(Vector3.ZERO)
+	p.velocity = Vector3.ZERO
+	if shot_dir != "":
+		await _save_shot(shot_dir, "49_start_arrival_ready")
+		if serial != _startup_serial:
+			return
+	_finish_startup_sequence(false)
 
 
 func _on_menu_resume(capture_mouse: bool) -> void:
@@ -370,15 +1303,20 @@ func _format_play_time(seconds: float) -> String:
 ## One-line description of the run stored beside each save slot.
 func _save_summary() -> String:
 	var state_text := "The bridge ghoul bars the way"
-	if world.gate_unlocked:
+	if _chapter == CHAPTER_DESERT:
+		if _ruin_found:
+			state_text = "The Pale Shore · Level %d · the stranger waits in the ruin" % _level
+		else:
+			state_text = "The Pale Shore · Level %d · the ruin lies beyond the dunes" % _level
+	elif world.gate_unlocked:
 		state_text = "The doors of Chaythe stand open"
 	elif _ghoul_slain:
 		state_text = "The ghoul is felled, the doors stir"
 	return "%s · %s" % [state_text, _format_play_time(_play_time)]
 
 
-## Captures the whole run: hunter pose/health, living ghouls, the gate state,
-## relic progress and play time.
+## Captures the whole run: hunter pose/health, living ghouls and scorpions,
+## the gate state, chapter quest progress and play time.
 func _build_save_snapshot() -> Dictionary:
 	var saved_ghouls: Array = []
 	for g in ghouls:
@@ -387,6 +1325,15 @@ func _build_save_snapshot() -> Dictionary:
 				"hp": g.hp,
 				"pos": g.global_position,
 				"yaw": g.model.rotation.y,
+			})
+	var saved_scorpions: Array = []
+	for s in scorpions:
+		if is_instance_valid(s) and s.state != DesertScorpion.State.DEAD:
+			saved_scorpions.append({
+				"hp": s.hp,
+				"pos": s.global_position,
+				"yaw": s.rig.rotation.y,
+				"emerged": s.emerged,
 			})
 	var saved_relics: Array = []
 	for r in relics:
@@ -404,15 +1351,28 @@ func _build_save_snapshot() -> Dictionary:
 		"relics": saved_relics,
 		"collected_count": collected_count,
 		"play_time": _play_time,
+		"chapter": _chapter,
+		"scorpions": saved_scorpions,
+		"ruin_found": _ruin_found,
+		"npc_talked": _npc_talked,
+		"blood": _blood,
+		"level": _level,
+		"stats": _stats.duplicate(),
+		"checkpoint_rested": _checkpoint_rested,
 	}
 
 
 func _on_menu_save_requested(slot_id: int) -> void:
 	if is_instance_valid(menu) and not menu.gameplay_active:
 		return
-	if _ending_started:
+	if _cutscene_running or _dialogue_active or _ending_started or _final_ending or _rest_menu_open:
 		if is_instance_valid(menu):
-			menu.set_slot_status("The journey cannot be saved during the ending", true)
+			if _rest_menu_open:
+				menu.set_slot_status("The journey cannot be saved while resting at the flame", true)
+			elif _dialogue_active:
+				menu.set_slot_status("The journey cannot be saved during a conversation", true)
+			else:
+				menu.set_slot_status("The journey cannot be saved during the ending", true)
 		return
 	var summary := _save_summary()
 	var snapshot := _build_save_snapshot()
@@ -445,18 +1405,43 @@ func _on_menu_load_requested(slot_id: int) -> void:
 	_apply_save_snapshot(snapshot)
 
 
+## Called only after the player held X on a slot row for the full hold time.
+func _on_menu_slot_delete_requested(slot_id: int) -> void:
+	if not is_instance_valid(menu):
+		return
+	if SaveSystem.delete_slot(slot_id):
+		menu.notify_slot_deleted(slot_id)
+	else:
+		menu.set_slot_status("Could not delete Slot %02d" % slot_id, true)
+		menu.refresh_save_state()
+
+
 ## Replaces the current world state with `snapshot`: closes the menu / title
 ## screen, restores the gate, ghouls, relics and hunter, and resumes play.
 func _apply_save_snapshot(snapshot: Dictionary) -> void:
+	# Abort any running opening sequence / story cutscene / conversation before
+	# rebuilding state.
+	if _startup_running:
+		_finish_startup_sequence(true)
+	_cutscene_serial += 1
+	_cutscene_running = false
+	_dialogue_active = false
+	_dialogue_busy = false
+	_dialogue_line = null
+	_final_ending = false
+	_close_rest_menu_silent()
+	_cancel_harvest()
 	# Leave the title screen / pause menu and hand control back to the hunter.
 	get_tree().paused = false
 	if is_instance_valid(menu):
 		menu.begin_game()
 	if is_instance_valid(hud):
 		hud.skip_intro()
+		hud.set_gameplay_chrome_visible(true)
 		hud.visible = true
-		if hud.ending_root != null:
-			hud.ending_root.visible = false
+		hud.hide_story_overlay()
+		hud.hide_dialogue()
+		hud.set_interact_prompt(false)
 		hud.hide_toast()
 		hud.set_lock_target(null)
 		hud.set_enemy_bar("", 0.0, false)
@@ -466,6 +1451,31 @@ func _apply_save_snapshot(snapshot: Dictionary) -> void:
 	_ending_started = false
 	_combat_music_hold = 0.0
 	_play_time = maxf(0.0, float(snapshot.get("play_time", 0.0)))
+
+	# --- Chapter: Chaythe or the Pale Shore ----------------------------------
+	var chapter := int(snapshot.get("chapter", CHAPTER_CATHEDRAL))
+	if chapter != CHAPTER_CATHEDRAL and chapter != CHAPTER_DESERT:
+		chapter = CHAPTER_CATHEDRAL
+	var desert_on := chapter == CHAPTER_DESERT
+	_ruin_found = desert_on and bool(snapshot.get("ruin_found", false))
+	_npc_talked = desert_on and bool(snapshot.get("npc_talked", false))
+	_blood = maxi(0, int(snapshot.get("blood", 0))) if desert_on else 0
+	_level = maxi(1, int(snapshot.get("level", 1))) if desert_on else 1
+	_stats = _base_stats()
+	var saved_stats: Variant = snapshot.get("stats", null)
+	if desert_on and saved_stats is Dictionary:
+		for stat_id in STAT_IDS:
+			_stats[stat_id] = maxi(1, int((saved_stats as Dictionary).get(stat_id, 10)))
+	_checkpoint_rested = desert_on and bool(snapshot.get("checkpoint_rested", false))
+	if is_instance_valid(parasite):
+		parasite.set_active(false)
+		parasite.set_frenzy(0.0)
+		parasite.grow(0.0)
+	if is_instance_valid(player):
+		player.clear_cutscene_pose()
+		player.set_model_fade(1.0)
+		player.stop_combat()
+	_set_chapter(chapter)
 
 	# --- Chaythe's doors ------------------------------------------------------
 	var gate_open := bool(snapshot.get("gate_unlocked", false))
@@ -483,6 +1493,12 @@ func _apply_save_snapshot(snapshot: Dictionary) -> void:
 
 	# --- Ghouls: rebuild every living one at its saved health and post --------
 	_restore_ghouls(snapshot.get("ghouls", []))
+
+	# --- Dune scorpions: living ones restored only on the Pale Shore ----------
+	if desert_on:
+		_restore_scorpions(snapshot.get("scorpions", []))
+	else:
+		_reset_scorpions_buried()
 
 	# --- Parked relic hunt ----------------------------------------------------
 	collected_count = 0
@@ -512,10 +1528,19 @@ func _apply_save_snapshot(snapshot: Dictionary) -> void:
 		player.health_changed.emit(player.hp, HunterPlayer.MAX_HP)
 		player.input_locked = false
 		player.set_mouse_captured(true)
+	_set_enemy_targets()
 
+	if is_instance_valid(hud):
+		hud.set_quest_visible(desert_on)
+		if desert_on:
+			if _ruin_found:
+				hud.set_quest(DESERT_QUEST_TAG, "SPEAK TO THE STRANGER", "A lantern burns among the ruin's fallen columns.")
+			else:
+				hud.set_quest(DESERT_QUEST_TAG, "FIND THE RUIN", "Trail the wrecked ark across the dunes to the ruin at its foot.")
 	if is_instance_valid(audio):
 		audio.play_explore_music()
 	_sync_combat_hud()
+	_refresh_progress_hud()
 
 
 ## Removes the current ghouls and respawns each living entry from `saved`.
@@ -527,7 +1552,7 @@ func _restore_ghouls(saved: Array) -> void:
 			g.queue_free()
 	ghouls.clear()
 	if is_instance_valid(player):
-		player.targets = ghouls
+		player.targets = []
 		player.lock_target = null
 	for entry in saved:
 		if not (entry is Dictionary):
@@ -543,6 +1568,7 @@ func _restore_ghouls(saved: Array) -> void:
 		g.attack_cooldown = 1.0
 		g.bar_timer = 0.0
 		g.passive = false
+	_set_enemy_targets()
 
 
 func _on_ghoul_swung(world_pos: Vector3, variant: int) -> void:
@@ -551,9 +1577,24 @@ func _on_ghoul_swung(world_pos: Vector3, variant: int) -> void:
 
 
 func _on_player_respawned() -> void:
-	for g in ghouls:
-		if is_instance_valid(g):
-			g.reset_enemy()
+	if _chapter == CHAPTER_DESERT:
+		# Waking after death on the Pale Shore returns the hunter to the last
+		# rested Vigil Flame (or the shore spawn) and restores every enemy.
+		_cancel_harvest()
+		if is_instance_valid(player) and is_instance_valid(desert):
+			var wake := _desert_respawn_world()
+			if _checkpoint_rested:
+				wake += Vector3(0.0, 0.0, 1.6)
+			player.global_position = wake + Vector3(0.0, 0.35, 0.0)
+			player.velocity = Vector3.ZERO
+			player.safe_position = wake
+		_reset_scorpions_buried()
+	else:
+		for g in ghouls:
+			if is_instance_valid(g):
+				g.reset_enemy()
+	if is_instance_valid(player):
+		player.lock_target = null
 	if is_instance_valid(hud):
 		hud.flash_respawn()
 		hud.set_lock_target(null)
@@ -595,18 +1636,58 @@ func _on_ghoul_freed(ghoul: BridgeGhoul) -> void:
 		hud.set_lock_target(null)
 
 
+func _on_scorpion_swung(world_pos: Vector3, variant: int) -> void:
+	if is_instance_valid(audio):
+		audio.play_enemy_swing(world_pos, variant)
+
+
+func _on_scorpion_damaged(amount: float, world_pos: Vector3, step: int, _scorpion: DesertScorpion) -> void:
+	if is_instance_valid(hud):
+		hud.spawn_damage_number(world_pos, amount, step)
+	if is_instance_valid(audio):
+		audio.play_enemy_hit(world_pos)
+
+
+func _on_scorpion_died(scorpion: DesertScorpion) -> void:
+	# No "slain" banner: the husk stays whole until the hunter drains its blood
+	# with the absorb binding, so the kill is acknowledged only by the score.
+	if is_instance_valid(audio):
+		audio.play_ghoul_death(scorpion.global_position)
+	# Let the combat score carry the death throes before easing back.
+	_combat_music_hold = maxf(_combat_music_hold, 2.4)
+
+
+func _on_scorpion_evaded(world_pos: Vector3) -> void:
+	if is_instance_valid(hud):
+		hud.spawn_evade(world_pos)
+
+
+func _on_scorpion_freed(scorpion: DesertScorpion) -> void:
+	scorpions.erase(scorpion)
+	if is_instance_valid(player):
+		player.targets.erase(scorpion)
+		if player.lock_target == scorpion:
+			player.lock_target = null
+	if is_instance_valid(hud):
+		hud.set_lock_target(null)
+
+
 ## Enemy that should own the top-centre vitality bar: the lock target if there
-## is one, otherwise whichever living ghoul is currently engaging the hunter.
-func _engaged_ghoul_for_bar() -> BridgeGhoul:
+## is one, otherwise whichever living enemy of the active chapter is engaging
+## the hunter. (BridgeGhoul and DesertScorpion share the State enum order.)
+func _engaged_ghoul_for_bar() -> Node3D:
+	if _ending_started or _cutscene_running or _dialogue_active or _final_ending:
+		return null
 	if player._lock_active():
 		return player.lock_target
-	var best: BridgeGhoul = null
+	var best: Node3D = null
 	var best_d := 17.0
-	for g in ghouls:
+	for g in _active_enemies():
 		if not is_instance_valid(g) or not g.is_alive():
 			continue
 		var d := player.global_position.distance_to(g.global_position)
-		var engaged := g.bar_timer > 0.0 or g.state == BridgeGhoul.State.ATTACK or g.state == BridgeGhoul.State.STAGGER \
+		var engaged: bool = g.bar_timer > 0.0 or g.state == BridgeGhoul.State.ATTACK \
+			or g.state == BridgeGhoul.State.STAGGER \
 			or (g.state == BridgeGhoul.State.CHASE and d < 13.5)
 		if engaged and d < best_d:
 			best_d = d
@@ -618,25 +1699,26 @@ func _sync_combat_hud() -> void:
 	if not is_instance_valid(hud) or not is_instance_valid(player):
 		return
 	hud.set_hunter_vitality(player.hp, HunterPlayer.MAX_HP)
-	var locked: BridgeGhoul = player.lock_target if player._lock_active() else null
+	var locked: Node3D = player.lock_target if player._lock_active() else null
 	hud.set_lock_target(locked)
-	var bar_ghoul := _engaged_ghoul_for_bar()
-	if bar_ghoul != null:
-		hud.set_enemy_bar("BRIDGE GHOUL", bar_ghoul.get_bar_ratio(), true)
+	var bar_enemy := _engaged_ghoul_for_bar()
+	if bar_enemy != null:
+		hud.set_enemy_bar(bar_enemy.get_enemy_name(), bar_enemy.get_bar_ratio(), true)
 	else:
-		hud.set_enemy_bar("BRIDGE GHOUL", 0.0, false)
+		hud.set_enemy_bar("", 0.0, false)
 	_sync_lock_hint()
 
 
-## Bottom-centre lock-on prompt: shown while a living ghoul is within
+## Bottom-centre lock-on prompt: shown while a living enemy is within
 ## LOCK_HINT_RANGE, the hunter is in control and no lock-on is active. The
 ## prompt names whatever input is currently bound to `lock_on`.
 func _sync_lock_hint() -> void:
 	if not is_instance_valid(hud) or not is_instance_valid(player):
 		return
 	var show_hint := false
-	if not _ending_started and not player.input_locked and not player._lock_active():
-		for g in ghouls:
+	if not _ending_started and not _cutscene_running and not _dialogue_active and not _final_ending \
+			and not player.input_locked and not player._lock_active():
+		for g in _active_enemies():
 			if not is_instance_valid(g) or not g.is_alive():
 				continue
 			if player.global_position.distance_to(g.global_position) <= LOCK_HINT_RANGE:
@@ -645,20 +1727,227 @@ func _sync_lock_hint() -> void:
 	hud.set_lock_hint(show_hint, "%s to lock onto target" % GameSettings.binding_hint_text("lock_on"))
 
 
+# ---------------------------------------------------------------------------
+# Story: the parasite cutscene in Chaythe's sanctuary and the awakening on
+# the Pale Shore. `_start_ending()` stays the synchronous sanctuary trigger
+# (selftest/walktest contracts); the timed beats run as a coroutine.
+# ---------------------------------------------------------------------------
+
 func _start_ending() -> void:
-	if _ending_started:
+	if _ending_started or _chapter != CHAPTER_CATHEDRAL:
 		return
 	_ending_started = true
+	_cutscene_running = true
+	_cutscene_serial += 1
 	if is_instance_valid(menu):
 		menu.close()
 	player.set_control_enabled(false)
 	player.velocity = Vector3.ZERO
+	player.stop_combat()
+	player.lock_target = null
 	player.set_mouse_captured(false)
+	_combat_music_hold = 0.0
+	if is_instance_valid(audio):
+		audio.set_combat(false)
 	if is_instance_valid(hud):
 		hud.set_lock_target(null)
 		hud.set_enemy_bar("", 0.0, false)
 		hud.set_lock_hint(false)
-		hud.show_ending()
+		hud.set_interact_prompt(false)
+		hud.set_quest_visible(false)
+		hud.hide_dialogue()
+		hud.skip_intro()
+		hud.begin_story_overlay()
+	_run_cutscene(_cutscene_serial)
+
+
+func _cutscene_wait(_serial: int, seconds: float) -> void:
+	await get_tree().create_timer(maxf(seconds, 0.01)).timeout
+
+
+func _frame_story_camera(look_yaw: float, look_pitch: float, spring: float) -> void:
+	if not is_instance_valid(player):
+		return
+	player.yaw = look_yaw
+	player.pitch = look_pitch
+	player._target_spring = spring
+	player.spring_dist = spring
+	player._update_camera_transform(0.0)
+
+
+func _capture_story_moment(shot_name: String) -> void:
+	if not _capture_story_shots or _capture_dir == "":
+		return
+	await _save_shot(_capture_dir, shot_name)
+
+
+## Timed story cutscene: the black parasite latches onto the hunter's left
+## hand, he raises his blade to cut it away, collapses, and the world fades to
+## black before he wakes on the Pale Shore. `serial` guards against a save load
+## or chapter change interrupting the sequence mid-await.
+func _run_cutscene(serial: int) -> void:
+	var p := player
+	# Frame the hunter from his left-front, sanctuary candles behind him, so
+	# the hand bearing the parasite reads clearly beside the dialogue box.
+	p.model.rotation.y = PI + 0.16
+	_frame_story_camera(PI + 1.36, -0.20, 2.8)
+	hud.set_story_dim(0.16)
+
+	# --- The parasite latches on. -------------------------------------------
+	parasite.set_active(true)
+	parasite.grow(0.5)
+	parasite.set_frenzy(0.25)
+	p.set_cutscene_pose("parasite_inspect")
+	await _cutscene_wait(serial, 1.15)
+	if serial != _cutscene_serial:
+		return
+	parasite.grow(0.64)
+	if _capture_story_shots:
+		await _capture_story_moment("22_cutscene_parasite")
+	await _cutscene_wait(serial, 1.55)
+	if serial != _cutscene_serial:
+		return
+
+	# --- Panic: it is burrowing under the gauntlet. --------------------------
+	parasite.grow(0.76)
+	parasite.set_frenzy(0.85)
+	p.set_cutscene_pose("parasite_panic")
+	_frame_story_camera(PI + 1.46, -0.16, 2.65)
+	await _cutscene_wait(serial, 1.25)
+	if serial != _cutscene_serial:
+		return
+	if _capture_story_shots:
+		await _capture_story_moment("23_cutscene_panic")
+	await _cutscene_wait(serial, 1.15)
+	if serial != _cutscene_serial:
+		return
+
+	# --- He draws his greatsword to take the hand. ---------------------------
+	hud.hide_dialogue()
+	parasite.grow(0.9)
+	parasite.set_frenzy(1.0)
+	p.set_cutscene_pose("parasite_raise")
+	_frame_story_camera(PI + 1.10, -0.12, 3.35)
+	await _cutscene_wait(serial, 0.85)
+	if serial != _cutscene_serial:
+		return
+	if _capture_story_shots:
+		await _capture_story_moment("24_cutscene_raise")
+	await _cutscene_wait(serial, 0.55)
+	if serial != _cutscene_serial:
+		return
+
+	# --- The chop falls... ---------------------------------------------------
+	p.set_cutscene_pose("parasite_strike")
+	_frame_story_camera(PI + 1.02, -0.20, 3.15)
+	var hand_pos: Vector3 = p.model.hand_l.global_position if p.model.hand_l != null else p.global_position + Vector3(0.0, 1.0, 0.0)
+	if is_instance_valid(fx_root):
+		CombatFX.slash(fx_root, hand_pos, p.model.rotation.y + PI * 0.5, "diag_l", 1.5, Color(0.92, 0.88, 0.80, 0.9), 0.26)
+	await _cutscene_wait(serial, 0.15)
+	if serial != _cutscene_serial:
+		return
+	if _capture_story_shots:
+		await _capture_story_moment("25_cutscene_strike")
+	await _cutscene_wait(serial, 0.35)
+	if serial != _cutscene_serial:
+		return
+
+	# --- ...and he folds to the floor as the dark takes him. -----------------
+	p.set_cutscene_pose("collapse")
+	parasite.set_frenzy(0.15)
+	await _cutscene_wait(serial, 0.65)
+	if serial != _cutscene_serial:
+		return
+
+	# The camera fades to black while the hunter dissolves from view.
+	var fade_tw := create_tween()
+	fade_tw.tween_method(p.set_model_fade, 1.0, 0.0, 1.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	await _cutscene_wait(serial, 0.85)
+	if serial != _cutscene_serial:
+		return
+	if _capture_story_shots:
+		await _capture_story_moment("26_cutscene_fade")
+	await hud.fade_story_dim(1.0, 1.0)
+	if serial != _cutscene_serial:
+		return
+	hud.hide_dialogue()
+	# Hold on black: the hunter is gone from Chaythe.
+	await _cutscene_wait(serial, 0.85)
+	if serial != _cutscene_serial:
+		return
+
+	# --- Awakening on the Pale Shore. ----------------------------------------
+	_enter_desert_world()
+	_reset_scorpions_buried()
+	parasite.set_active(false)
+	parasite.set_frenzy(0.0)
+	parasite.grow(0.0)
+	p.set_model_fade(1.0)
+	p.clear_cutscene_pose()
+	p.stop_combat()
+	p.lock_target = null
+	p.velocity = Vector3.ZERO
+	var spawn := desert.get_spawn_world()
+	var to_ruin := desert.get_ruin_front_world() - spawn
+	var look_yaw := atan2(-to_ruin.x, -to_ruin.z)
+	p.set_control_enabled(false)
+	p.teleport(spawn, look_yaw, -0.10)
+	p.set_control_enabled(false)
+	p.model.rotation.y = look_yaw + PI
+	p._target_spring = 5.2
+	p.spring_dist = 5.2
+	p._update_camera_transform(0.0)
+	p.restore_full_health()
+	if is_instance_valid(audio):
+		audio.set_combat(false)
+		audio.play_explore_music()
+
+	# Chapter card over black; the shore resolves behind it.
+	hud.set_quest(DESERT_QUEST_TAG, "FIND THE RUIN", "Trail the wrecked ark across the dunes to the ruin at its foot.")
+	hud.set_quest_visible(true)
+	hud.set_interact_prompt(false)
+	hud.set_lock_target(null)
+	hud.set_enemy_bar("", 0.0, false)
+	hud.set_story_dim(1.0)
+	hud.show_chapter_card("CHAPTER II", "THE PALE SHORE", "Where the great ark came to rest beneath a drowned sky.", 2.2)
+	hud.fade_story_dim(0.36, 1.15)
+	await _cutscene_wait(serial, 3.0)
+	if serial != _cutscene_serial:
+		return
+	if _capture_story_shots:
+		await _capture_story_moment("27_desert_chapter")
+	await _cutscene_wait(serial, 1.0)
+	if serial != _cutscene_serial:
+		return
+	hud.fade_story_dim(0.0, 0.9)
+	await _cutscene_wait(serial, 0.95)
+	if serial != _cutscene_serial:
+		return
+	hud.hide_story_overlay()
+	if not _dialogue_active and not _final_ending and _chapter == CHAPTER_DESERT:
+		_cutscene_running = false
+		p.set_control_enabled(true)
+	_sync_combat_hud()
+
+
+## Synchronous chapter switch into the Pale Shore (the cutscene's timed
+## reveal and save-loading both build on it).
+func _enter_desert_world() -> void:
+	_set_chapter(CHAPTER_DESERT)
+	_ending_started = false
+	_ruin_found = false
+	_npc_talked = false
+	_dialogue_active = false
+	_dialogue_busy = false
+	_dialogue_line = null
+	_close_rest_menu_silent()
+	_cancel_harvest()
+	_final_ending = false
+	_blood = 0
+	_level = 1
+	_stats = _base_stats()
+	_checkpoint_rested = false
+	_refresh_progress_hud()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -666,7 +1955,34 @@ func _unhandled_input(event: InputEvent) -> void:
 		_toggle_psx_filter()
 		get_viewport().set_input_as_handled()
 		return
-	if event.is_action_pressed("restart") and _ending_started and not _capture_mode:
+	if _capture_mode:
+		return
+	if _startup_running:
+		if not event.is_echo() and (event.is_action_pressed("ui_accept") \
+				or event.is_action_pressed("ui_cancel") \
+				or event.is_action_pressed("pause_menu") \
+				or event.is_action_pressed("interact") \
+				or event.is_action_pressed("jump")):
+			get_viewport().set_input_as_handled()
+			_skip_startup_phase()
+		return
+	if _rest_menu_open:
+		return
+	if _chapter == CHAPTER_DESERT and not _ending_started and not _cutscene_running:
+		if event.is_action_pressed("interact") and not event.is_echo():
+			if _dialogue_active:
+				_advance_dialogue()
+				get_viewport().set_input_as_handled()
+				return
+			if _can_rest() and _near_checkpoint():
+				_open_checkpoint_menu()
+				get_viewport().set_input_as_handled()
+				return
+			if _can_talk_to_npc() and _near_npc():
+				_begin_dialogue()
+				get_viewport().set_input_as_handled()
+				return
+	if event.is_action_pressed("restart") and _final_ending:
 		get_viewport().set_input_as_handled()
 		restart()
 
@@ -717,8 +2033,39 @@ func _place(pos: Vector3, yaw_v: float, pitch_v: float, spring: float) -> void:
 	player._update_camera_transform(0.0)
 
 
+## Visual QA for the fresh-journey opening: 46_start_quote, 47_start_arrival_wide,
+## 48_start_arrival_walk and 49_start_arrival_ready. With `--only=start_quote`
+## only the quote card is captured; `--only=start_cine` captures the cinematic;
+## `--only=startup` (or no `--only=`) captures both.
+func _capture_startup_sequence(dir: String, only: PackedStringArray) -> void:
+	var do_quote := only.is_empty() or only.has("startup") or only.has("start_quote")
+	var do_cine := only.is_empty() or only.has("startup") or only.has("start_cine")
+	player.set_mouse_captured(false)
+	player.input_locked = true
+	if is_instance_valid(hud):
+		hud.visible = true
+		hud.set_gameplay_chrome_visible(false)
+	if do_quote:
+		if is_instance_valid(hud):
+			hud.play_quote(STARTUP_QUOTE_BODY, STARTUP_QUOTE_SOURCE)
+		await get_tree().create_timer(GameHUD.QUOTE_FADE_IN + GameHUD.QUOTE_HOLD * 0.55).timeout
+		await _save_shot(dir, "46_start_quote")
+	if do_cine:
+		if is_instance_valid(hud):
+			hud.skip_quote()
+			hud.fade_intro_black(1.0, 0.0)
+		_startup_shot_dir = dir
+		_startup_serial += 1
+		_startup_running = true
+		await _run_arrival_cinematic(_startup_serial)
+		_startup_shot_dir = ""
+	else:
+		_finish_startup_sequence(false)
+
+
 func _run_capture(dir: String, only: PackedStringArray) -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
+	_capture_dir = dir
 	player.set_mouse_captured(false)
 	player.input_locked = true
 	var want := func(n: String) -> bool:
@@ -731,6 +2078,13 @@ func _run_capture(dir: String, only: PackedStringArray) -> void:
 	if is_instance_valid(hud.intro_root):
 		hud.skip_intro()
 	await _wait_frames(10)
+
+	# Opening scripture card and arrival cinematic (fresh-journey intro).
+	if want.call("startup") or only.has("start_quote") or only.has("start_cine"):
+		await _capture_startup_sequence(dir, only)
+		player.set_mouse_captured(false)
+		player.input_locked = true
+		await _wait_frames(2)
 
 	var shot_plan := [
 		["spawn", SPAWN_POINT, 0.0, -0.10, 5.2],
@@ -752,7 +2106,7 @@ func _run_capture(dir: String, only: PackedStringArray) -> void:
 		await _save_shot(dir, "%02d_%s" % [shot_plan.find(s) + 1, s[0]])
 
 	# Gate open + sanctuary.
-	if want.call("gate_open") or want.call("sanctuary") or want.call("ending"):
+	if want.call("gate_open") or want.call("sanctuary"):
 		world.unlock_gate()
 		if want.call("gate_open"):
 			_place(Vector3(0.0, 1.5, -40.6), 0.0, 0.13, 5.4)
@@ -762,14 +2116,6 @@ func _run_capture(dir: String, only: PackedStringArray) -> void:
 			_place(Vector3(0.0, 1.5, -51.6), 0.0, 0.02, 4.3)
 			await get_tree().create_timer(1.2).timeout
 			await _save_shot(dir, "21_sanctuary")
-		if want.call("ending"):
-			_place(Vector3(0.0, 1.5, -52.4), 0.0, 0.0, 4.6)
-			await _wait_frames(20)
-			_start_ending()
-			await get_tree().create_timer(2.4).timeout
-			await _save_shot(dir, "22_ending")
-			_ending_started = false
-			hud.ending_root.visible = false
 
 	# Gate-opening banner over the cathedral approach. (The relic-claim toast
 	# still exists for the parked relic hunt; see RELICS_ENABLED in main.gd.)
@@ -973,9 +2319,339 @@ func _run_capture(dir: String, only: PackedStringArray) -> void:
 			player.velocity = Vector3.ZERO
 			player.stop_combat()
 
+	# ---- Story cutscene and the Pale Shore. Runs last because it switches the
+	# active chapter for good. The cutscene coroutine saves 22..27 by itself;
+	# everything below drives the desert's encounters and UI through the same
+	# public hooks normal play uses.
+	var want_story: bool = want.call("ending") or want.call("cutscene") or want.call("desert") \
+		or want.call("desert_ark") or want.call("desert_poles") or want.call("desert_rider") \
+		or want.call("desert_checkpoint") or want.call("desert_rest") or want.call("desert_harvest") \
+		or want.call("desert_sky") or want.call("desert_summit") \
+		or want.call("desert_scorpion") or want.call("desert_ruin") or want.call("desert_dialogue") \
+		or want.call("desert_ending")
+	if want_story:
+		world.unlock_gate(true)
+		hud.hide_toast()
+		hud.set_quest_visible(false)
+		player.set_control_enabled(true)
+		player.set_mouse_captured(false)
+		_place(Vector3(0.0, 1.55, -52.4), 0.0, 0.0, 4.6)
+		player.model.rotation.y = PI + 0.26
+		await _wait_frames(16)
+		_capture_story_shots = true
+		_start_ending()
+		var story_guard := 0.0
+		while (_cutscene_running or _chapter != CHAPTER_DESERT) and story_guard < 32.0:
+			await get_tree().process_frame
+			story_guard += get_process_delta_time()
+		_capture_story_shots = false
+		if _chapter != CHAPTER_DESERT:
+			printerr("[capture] story cutscene did not reach the Pale Shore")
+		else:
+			await _capture_desert_shots(dir, want)
+
 	await _wait_frames(3)
 	print("[capture] done")
 	await _quit_clean(0)
+
+
+## Screenshots of the Pale Shore, driven directly because capture mode skips
+## `_process` (and with it the chapter's proximity triggers).
+func _capture_desert_shots(dir: String, want: Callable) -> void:
+	player.set_mouse_captured(false)
+	player.input_locked = false
+	player.set_control_enabled(true)
+	player.set_mouse_captured(false)
+	await _wait_frames(8)
+
+	# The hunter standing on the shore, ruin ahead and the ark looming left.
+	if want.call("desert"):
+		var sp := desert.get_spawn_world()
+		_place(sp + Vector3(0.0, 0.08, 1.2), -0.16, -0.08, 5.2)
+		player.model.rotation.y = PI + 0.10
+		await _wait_frames(26)
+		await _save_shot(dir, "28_desert_vista")
+
+	# The beached ark, broadside from the pilgrim road.
+	if want.call("desert_ark"):
+		var px := -1.0
+		var pz := 4.0
+		var ground := desert.to_global(Vector3(px, desert.terrain_height(px, pz) + 0.1, pz))
+		var ark_center := desert.get_ark_world()
+		var to_ark := ark_center - ground
+		var yaw := atan2(-to_ark.x, -to_ark.z)
+		_place(ground, yaw, 0.16, 5.4)
+		player.model.rotation.y = yaw + PI
+		await _wait_frames(26)
+		await _save_shot(dir, "29_desert_ark")
+
+	# Crow-ornament poles lining the pilgrim road toward the ruin.
+	if want.call("desert_poles"):
+		var pz2 := 11.5
+		var px2: float = desert.path_x(pz2)
+		var ground2 := desert.to_global(Vector3(px2, desert.terrain_height(px2, pz2) + 0.1, pz2))
+		_place(ground2, 0.04, 0.0, 5.0)
+		player.model.rotation.y = PI
+		await _wait_frames(26)
+		await _save_shot(dir, "30_desert_poles")
+
+	# The dark horse and its cloaked rider beneath the banner.
+	if want.call("desert_rider"):
+		var px3 := 9.6
+		var pz3 := 12.6
+		var ground3 := desert.to_global(Vector3(px3, desert.terrain_height(px3, pz3) + 0.1, pz3))
+		var horse := desert.to_global(DesertBuilder.HORSE_LOCAL)
+		var to_horse := horse - ground3
+		var face_horse := atan2(-to_horse.x, -to_horse.z)
+		# Swing the camera a little off the rider so hunter and horse both read.
+		_place(ground3, face_horse + 0.36, -0.02, 5.0)
+		player.model.rotation.y = face_horse + PI
+		await _wait_frames(26)
+		await _save_shot(dir, "31_desert_rider")
+
+	# The Vigil Flame shrine on the pilgrim road, and its offering menu.
+	if want.call("desert_checkpoint") or want.call("desert_rest"):
+		var cp_w := desert.get_checkpoint_world()
+		var cp_lx := DesertBuilder.CHECKPOINT_LOCAL.x + 1.5
+		var cp_lz := DesertBuilder.CHECKPOINT_LOCAL.z + 2.9
+		var cp_stand := desert.to_global(Vector3(cp_lx, desert.terrain_height(cp_lx, cp_lz) + 0.12, cp_lz))
+		var to_cp := cp_w - cp_stand
+		var face_cp := atan2(-to_cp.x, -to_cp.z)
+		# Turn the camera a little off the flame so the hunter doesn't hide it.
+		var cp_cam_yaw := face_cp - 0.32
+		player.input_locked = false
+		player.set_control_enabled(true)
+		player.set_mouse_captured(false)
+		_place(cp_stand, cp_cam_yaw, 0.12, 5.8)
+		player.model.rotation.y = face_cp + PI
+		await _wait_frames(16)
+		_sync_interact_prompt()
+		await _wait_frames(14)
+		if want.call("desert_checkpoint"):
+			await _save_shot(dir, "37_desert_checkpoint")
+		if want.call("desert_rest"):
+			# Bank enough blood to show the attribute rows as affordable.
+			_blood = maxi(_blood, _level_up_cost() + 15)
+			_refresh_progress_hud()
+			_place(cp_stand, cp_cam_yaw, 0.12, 5.8)
+			player.input_locked = false
+			player.set_control_enabled(true)
+			await _wait_frames(2)
+			_open_checkpoint_menu()
+			await _wait_frames(10)
+			await _save_shot(dir, "38_desert_rest")
+			_close_rest_menu_silent()
+			if is_instance_valid(player):
+				player.set_control_enabled(true)
+			# Keep the rest of the tour at the start of the progression curve.
+			_blood = 0
+			_refresh_progress_hud()
+			if hud != null:
+				if hud.felled_tween != null and hud.felled_tween.is_valid():
+					hud.felled_tween.kill()
+				if hud.felled_label != null:
+					hud.felled_label.modulate.a = 0.0
+			_sync_combat_hud()
+			await _wait_frames(4)
+
+	# A dune scorpion bursting out of the sand, with lock-on and HUD bar.
+	if want.call("desert_scorpion"):
+		if not scorpions.is_empty() and is_instance_valid(scorpions[0]):
+			var s0: DesertScorpion = scorpions[0]
+			var sp0 := desert.get_scorpion_spot_world(0)
+			s0.spawn_point = sp0
+			s0.passive = true
+			s0.reset_enemy(false)
+			s0.emerge(true)
+			s0.passive = true
+			s0.bar_timer = 0.0
+			s0.rig.rotation.y = 0.35
+			# Stand off to the right of the scorpion's patch: the real lock-on
+			# camera then frames the scorpion with the hunter over the shoulder.
+			var pos4 := sp0 + Vector3(2.2, 0.0, 4.4)
+			var lx4 := pos4.x - desert.global_position.x
+			var lz4 := pos4.z - desert.global_position.z
+			var ground4 := Vector3(pos4.x, desert.global_position.y + desert.terrain_height(lx4, lz4) + 0.1, pos4.z)
+			player.input_locked = false
+			player.set_control_enabled(true)
+			player.set_mouse_captured(false)
+			_place(ground4, 0.0, -0.08, 4.9)
+			player.model.rotation.y = PI
+			player.safe_position = player.global_position
+			await _wait_frames(8)
+			player.lock_target = s0
+			_sync_combat_hud()
+			await _wait_frames(36)
+			_sync_combat_hud()
+			await _save_shot(dir, "32_desert_scorpion")
+
+			# A telegraphed tail-lash caught at its strike.
+			player.lock_target = null
+			player.velocity = Vector3.ZERO
+			player.restore_full_health()
+			player.input_locked = true
+			player.teleport(ground4, 0.0, -0.08)
+			player.model.rotation.y = PI
+			player._target_spring = 4.9
+			player.spring_dist = 4.9
+			player._update_camera_transform(0.0)
+			player.safe_position = player.global_position
+			s0.passive = false
+			s0.attack_cooldown = 0.0
+			s0.bar_timer = 6.0
+			s0._next_variant = 1
+			var strike_wait := 0.0
+			while strike_wait < 6.0:
+				await get_tree().physics_frame
+				strike_wait += get_physics_process_delta_time()
+				if s0.state == DesertScorpion.State.ATTACK:
+					var wup: float = float(DesertScorpion.ATTACKS[s0.attack_variant]["windup"])
+					if s0.state_time >= wup - 0.06:
+						break
+			_sync_combat_hud()
+			await _save_shot(dir, "33_desert_scorpion_strike")
+			s0.passive = true
+			s0.bar_timer = 0.0
+			s0.hp = DesertScorpion.MAX_HP
+			s0.reset_enemy(false)
+			s0.emerge(true)
+			s0.passive = true
+			s0.bar_timer = 0.0
+			s0.state = DesertScorpion.State.IDLE
+			player.input_locked = true
+			player.lock_target = null
+			player.stop_combat()
+			_sync_combat_hud()
+			hud.set_enemy_bar("", 0.0, false)
+			await _wait_frames(24)
+
+	# Holding absorb on a fallen scorpion: crimson stream into the left hand.
+	if want.call("desert_harvest"):
+		var s1: DesertScorpion = null
+		if scorpions.size() > 2 and is_instance_valid(scorpions[2]):
+			s1 = scorpions[2]
+		if s1 != null:
+			var sp1 := desert.get_scorpion_spot_world(2)
+			s1.spawn_point = sp1
+			s1.passive = true
+			s1.reset_enemy(false)
+			s1.emerge(true)
+			s1.passive = true
+			await _wait_frames(10)
+			s1.state = DesertScorpion.State.IDLE
+			s1.take_damage(s1.hp + 50.0, Vector3(0.0, 0.0, -1.0), 5)
+			# Let the hit number fade so only the husk and the drain show.
+			await _wait_frames(70)
+			if is_instance_valid(s1):
+				var hloc1 := s1.global_position - desert.global_position
+				var stand_l := Vector3(hloc1.x + 1.9, 0.0, hloc1.z + 2.5)
+				stand_l.y = desert.terrain_height(stand_l.x, stand_l.z) + 0.14
+				var stand_w := desert.to_global(stand_l)
+				var to_husk := s1.global_position - stand_w
+				var face_husk := atan2(-to_husk.x, -to_husk.z)
+				player.lock_target = null
+				player.stop_combat()
+				hud.set_enemy_bar("", 0.0, false)
+				hud.set_lock_hint(false)
+				player.input_locked = false
+				player.set_control_enabled(true)
+				player.set_mouse_captured(false)
+				# Aim the camera a touch off the corpse so the hunter doesn't
+				# stand between the lens and the husk.
+				_place(stand_w, face_husk - 0.34, -0.02, 5.0)
+				player.model.rotation.y = face_husk + PI
+				await _wait_frames(10)
+				player.velocity = Vector3.ZERO
+				player.input_locked = true
+				if _harvest_fx != null and player.model != null and player.model.hand_l != null:
+					_harvest_fx.start()
+					_harvest_fx.set_endpoints(s1.get_harvest_point(), player.model.hand_l.global_position)
+					for hi in range(46):
+						_harvest_fx.advance(0.016)
+				hud.set_harvest_prompt(true, "HOLD %s  ·  ABSORB BLOOD" % GameSettings.binding_hint_text("harvest").to_upper(), 0.58)
+				await _wait_frames(14)
+				await _save_shot(dir, "39_desert_harvest")
+				if _harvest_fx != null:
+					_harvest_fx.stop()
+				hud.set_harvest_prompt(false)
+
+	# The Skyward Ruin climbing out of the sanctuary, and the summit vista.
+	if want.call("desert_sky"):
+		var sky_lx := 14.5
+		var sky_lz := 3.5
+		var sky_ground := desert.to_global(Vector3(sky_lx, desert.terrain_height(sky_lx, sky_lz) + 0.12, sky_lz))
+		var sky_target := desert.get_sky_tier_world(5)
+		var to_sky := sky_target - sky_ground
+		var sky_yaw := atan2(-to_sky.x, -to_sky.z)
+		player.input_locked = false
+		player.set_control_enabled(true)
+		player.set_mouse_captured(false)
+		_place(sky_ground, sky_yaw, 0.32, 5.8)
+		player.model.rotation.y = sky_yaw + PI
+		await _wait_frames(18)
+		_sync_interact_prompt()
+		await _wait_frames(16)
+		await _save_shot(dir, "44_desert_sky_ruin")
+	if want.call("desert_summit"):
+		var summit_w := desert.get_sky_summit_world() + Vector3(0.0, 0.14, 0.0)
+		var vista_target := desert.get_spawn_world()
+		var to_vista := vista_target - summit_w
+		var vista_yaw := atan2(-to_vista.x, -to_vista.z)
+		player.lock_target = null
+		player.stop_combat()
+		hud.set_enemy_bar("", 0.0, false)
+		player.input_locked = true
+		player.velocity = Vector3.ZERO
+		_place(summit_w, vista_yaw, -0.24, 6.0)
+		player.model.rotation.y = vista_yaw + PI
+		player.safe_position = summit_w
+		await _wait_frames(40)
+		await _save_shot(dir, "45_desert_sky_summit")
+
+	# The ruin's outer gate and the approach from the dunes.
+	if want.call("desert_ruin"):
+		var pz5 := -28.0
+		var ground5 := desert.to_global(Vector3(DesertBuilder.RUIN_POS.x, desert.terrain_height(DesertBuilder.RUIN_POS.x, pz5) + 0.1, pz5))
+		_place(ground5, 0.0, 0.14, 5.2)
+		player.model.rotation.y = PI
+		player.input_locked = true
+		await _wait_frames(26)
+		await _save_shot(dir, "34_desert_ruin")
+
+	# Inside the ruin: the wanderer waiting by his lantern, then the dialogue.
+	if want.call("desert_dialogue") or want.call("desert_ending"):
+		if not _ruin_found:
+			_discover_ruin()
+		# Let the discovery note fade before framing the conversation.
+		await get_tree().create_timer(2.6).timeout
+		var npc_pos := desert.get_npc_world()
+		var talk_pos := npc_pos + Vector3(1.1, 0.06, 0.7)
+		var to_npc := npc_pos - talk_pos
+		var face_npc := atan2(-to_npc.x, -to_npc.z)
+		player.input_locked = false
+		player.set_control_enabled(true)
+		player.set_mouse_captured(false)
+		# Camera slightly to the side so the stranger shows beside the hunter.
+		_place(talk_pos, face_npc + 0.42, -0.04, 2.6)
+		player.model.rotation.y = atan2(to_npc.x, to_npc.z)
+		player.safe_position = player.global_position
+		await _wait_frames(12)
+		if want.call("desert_dialogue"):
+			_begin_dialogue()
+			await get_tree().create_timer(0.9).timeout
+			await _save_shot(dir, "35_desert_dialogue")
+		if want.call("desert_ending"):
+			if not _dialogue_active:
+				_begin_dialogue()
+			var guard := 0
+			while _dialogue_active and guard < 24:
+				guard += 1
+				await _wait_frames(1)
+				if _dialogue_busy:
+					continue
+				_advance_dialogue()
+			await get_tree().create_timer(2.6).timeout
+			await _save_shot(dir, "36_desert_ending")
 
 
 # ---------------------------------------------------------------------------
@@ -1413,6 +3089,17 @@ func _send_key(keycode: Key) -> void:
 	await get_tree().process_frame
 
 
+## Holds a key down or lifts it without the opposite event (for hold inputs).
+func _send_key_state(keycode: Key, pressed: bool) -> void:
+	var ev := InputEventKey.new()
+	ev.keycode = keycode
+	ev.physical_keycode = keycode
+	ev.pressed = pressed
+	Input.parse_input_event(ev)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+
 func _check_volume_slider(bus_name: String, percent: float, failures: Array[String]) -> void:
 	var slider: HSlider = menu._sliders[bus_name]
 	slider.value = percent
@@ -1455,6 +3142,134 @@ func _restore_file_bytes(path: String, backup: PackedByteArray) -> void:
 	if wf != null:
 		wf.store_buffer(backup)
 		wf.close()
+
+
+# ---------------------------------------------------------------------------
+# Automated fresh-journey opening test (`-- --startuptest`). Drives the real
+# title screen NEW GAME -> Genesis 9:5 quote card -> arrival cinematic ->
+# gameplay handover, then checks the quote / cinematic skip keys.
+# ---------------------------------------------------------------------------
+
+func _run_startuptest() -> void:
+	var failures: Array[String] = []
+	# Preserve the player's own audio, save and game settings files.
+	var audio_backup := _backup_file_bytes(GameAudio.SETTINGS_PATH)
+	var save_backup := _backup_file_bytes(SaveSystem.SAVE_PATH)
+	var settings_backup := _backup_file_bytes(GameSettings.SETTINGS_PATH)
+	menu.enabled = true
+	player.set_mouse_captured(false)
+	hud.skip_intro()
+	menu.show_title()
+	await _wait_frames(4)
+	if menu.view != GameMenu.View.TITLE or not get_tree().paused:
+		failures.append("title screen did not open before NEW GAME")
+
+	# ---- 1. NEW GAME opens on the quote card, then the arrival cinematic ----
+	menu._title_new_btn.pressed.emit()
+	await get_tree().process_frame
+	if not _startup_running or _startup_phase != STARTUP_QUOTE:
+		failures.append("NEW GAME did not open the scripture quote card")
+	if hud.intro_root == null or hud.intro_quote == null or not hud.intro_quote.visible:
+		failures.append("scripture quote card is not visible after NEW GAME")
+	elif not hud.intro_quote_body.text.contains("For your blood, in which is your life") \
+			or not hud.intro_quote_body.text.contains("I will require it from every beast") \
+			or not hud.intro_quote_body.text.contains("I will require the soul of man.") \
+			or hud.intro_quote_source.text != "GENESIS 9:5":
+		failures.append("scripture quote text / attribution is wrong: %s / %s" % [hud.intro_quote_body.text, hud.intro_quote_source.text])
+	if not player.input_locked or player.cinematic_walk != Vector3.ZERO:
+		failures.append("hunter was not frozen during the quote card")
+	if hud.vitality_root.visible or hud.quest_root.visible:
+		failures.append("gameplay HUD stayed on screen under the quote card")
+	if not menu.pause_locked or menu.view != GameMenu.View.HIDDEN:
+		failures.append("pause menu was not locked / hidden during the opening")
+	if audio._music_mode != "explore":
+		failures.append("exploration score did not start with the opening")
+
+	# Tab during the quote must not open the pause menu; it skips the quote.
+	await _send_key(KEY_TAB)
+	if menu.view != GameMenu.View.HIDDEN:
+		failures.append("pause menu opened during the opening sequence")
+	var guard := 0.0
+	while _startup_cine_cam == null and guard < 1.0:
+		await get_tree().physics_frame
+		guard += get_physics_process_delta_time()
+	if _startup_cine_cam == null or not _startup_cine_cam.current:
+		failures.append("Tab did not skip the quote into the arrival cinematic camera")
+	if hud.intro_quote != null and hud.intro_quote.visible:
+		failures.append("quote card stayed up during the arrival cinematic")
+	if not player.input_locked:
+		failures.append("hunter gained control during the arrival cinematic")
+
+	# Let the cinematic run to its natural end.
+	var waited := 0.0
+	var saw_walk := false
+	while _startup_running and waited < 16.0:
+		await get_tree().physics_frame
+		waited += get_physics_process_delta_time()
+		if player.cinematic_walk.length() > 0.5:
+			saw_walk = true
+	if _startup_running:
+		failures.append("arrival cinematic did not finish within 16 s")
+	if not saw_walk:
+		failures.append("hunter never walked into the valley during the arrival cinematic")
+	if _startup_phase != STARTUP_IDLE or _startup_cine_cam != null:
+		failures.append("startup state was not cleared after the cinematic")
+	if player.input_locked or not player.camera.current:
+		failures.append("control / gameplay camera were not handed back after the cinematic")
+	if player.global_position.distance_to(SPAWN_POINT) > 0.45:
+		failures.append("hunter did not settle at the spawn point: %s" % str(player.global_position))
+	if absf(angle_difference(player.yaw, 0.0)) > 0.01 or absf(player.pitch - HunterPlayer.CAM_PITCH) > 0.01:
+		failures.append("camera was not reset to the opening framing")
+	if hud.intro_root != null:
+		failures.append("intro overlay was not removed after the cinematic")
+	if not hud.vitality_root.visible:
+		failures.append("gameplay HUD was not restored after the cinematic")
+	if menu.pause_locked:
+		failures.append("pause menu stayed locked after the cinematic")
+
+	# ---- 2. Enter advances the quote; Space skips the cinematic -------------
+	menu.show_title()
+	await _wait_frames(4)
+	if menu.view != GameMenu.View.TITLE:
+		failures.append("title screen did not reopen for the skip check")
+	menu._title_new_btn.pressed.emit()
+	await get_tree().process_frame
+	if _startup_phase != STARTUP_QUOTE or not player.input_locked:
+		failures.append("second NEW GAME did not restart at the quote card")
+	await _send_key(KEY_ENTER)
+	guard = 0.0
+	while _startup_cine_cam == null and guard < 1.0:
+		await get_tree().physics_frame
+		guard += get_physics_process_delta_time()
+	if _startup_cine_cam == null:
+		failures.append("Enter did not advance from the quote to the arrival cinematic")
+	await _wait_frames(8)
+	if not _startup_running:
+		failures.append("arrival cinematic ended before it was skipped")
+	await _send_key(KEY_SPACE)
+	var skip_t := 0.0
+	while _startup_running and skip_t < 0.5:
+		await get_tree().physics_frame
+		skip_t += get_physics_process_delta_time()
+	if _startup_running:
+		failures.append("Space did not skip the arrival cinematic")
+	if player.input_locked or not player.camera.current or hud.intro_root != null:
+		failures.append("skipping the cinematic did not hand control back cleanly")
+	if player.global_position.distance_to(SPAWN_POINT) > 0.45:
+		failures.append("skipped cinematic did not place the hunter at spawn: %s" % str(player.global_position))
+	if not hud.vitality_root.visible or menu.pause_locked:
+		failures.append("skipping the cinematic did not restore the HUD / pause input")
+
+	_restore_file_bytes(GameAudio.SETTINGS_PATH, audio_backup)
+	_restore_file_bytes(SaveSystem.SAVE_PATH, save_backup)
+	_restore_file_bytes(GameSettings.SETTINGS_PATH, settings_backup)
+	if failures.is_empty():
+		print("[startuptest] PASS - NEW GAME Genesis 9:5 quote card (pause locked, HUD hidden, hunter frozen); Tab skips the quote into the arrival cinematic; the hunter walks into the valley and the camera settles onto the gameplay framing at spawn with HUD + control restored; Enter advances the quote and Space ends the cinematic")
+		await _quit_clean(0)
+	else:
+		for f in failures:
+			printerr("[startuptest] FAIL - ", f)
+		await _quit_clean(1)
 
 
 func _run_menutest() -> void:
@@ -1829,8 +3644,10 @@ func _run_menutest() -> void:
 # Automated save / load test (`-- --savetest`). Drives the real title/pause
 # menus: Continue/Load disabled without saves, New Game, pause > Save Game >
 # New Save Slot, loading slots from pause and from the title screen, Continue
-# loading the newest slot, several slots scrolling, overwrite, and corrupt
-# save handling. Backs up and restores the player's own save file.
+# loading the newest slot, several slots scrolling, overwrite, hold-X slot
+# deletion (early release cancels, full hold deletes, last slot disables
+# Continue/Load), and corrupt save handling. Backs up and restores the
+# player's own save file.
 # ---------------------------------------------------------------------------
 
 func _panel_has_button_text(root: Node, needle: String) -> bool:
@@ -2311,7 +4128,116 @@ func _run_savetest() -> void:
 	if menu.slots_open or not menu._title_panel.visible or menu.view != GameMenu.View.TITLE or not get_tree().paused:
 		failures.append("Tab did not close the Load Slots panel back to the title screen")
 
-	# ---- 8. Corrupt save file: Continue and Load disable, loading reports an
+	# ---- 8. Hold X on a slot row to delete it: a short press cancels, holding
+	# with focus outside the slot list does nothing, a full hold deletes the
+	# row, and deleting the last slot disables Continue / Load. ----------------
+	if menu._title_load_btn != null and not menu._title_load_btn.disabled:
+		menu._title_load_btn.pressed.emit()
+	await _wait_frames(2)
+	if not menu.slots_open or menu._slot_buttons.size() != 8:
+		failures.append("could not reopen the Load Slots panel for the delete test (open=%s rows=%d)" % [str(menu.slots_open), menu._slot_buttons.size()])
+	else:
+		var row_del := _slot_button_for(8)
+		if row_del == null or not row_del.has_focus():
+			failures.append("newest slot row (Slot 08) was not focused when the Load Slots panel opened")
+		if menu._slots_status_label.text != "Hold X on a slot to delete it.":
+			failures.append("slot panel did not show the hold-X delete hint ('%s')" % menu._slots_status_label.text)
+		# Short hold, then release: must cancel without touching the save.
+		await _send_key_state(KEY_X, true)
+		await get_tree().create_timer(0.45).timeout
+		if SaveSystem.slot_count() != 8:
+			failures.append("a short X hold deleted a slot before the full hold time")
+		if menu._delete_hold <= 0.0 or not menu._slots_status_label.text.to_lower().contains("keep holding"):
+			failures.append("holding X did not build delete progress ('%s', hold %.2f)" % [menu._slots_status_label.text, menu._delete_hold])
+		var bar_seen := false
+		if menu._slot_delete_bars.has(8):
+			var dbar: ColorRect = menu._slot_delete_bars[8]
+			if is_instance_valid(dbar) and dbar.visible and dbar.size.x > 0.0:
+				bar_seen = true
+		if not bar_seen:
+			failures.append("delete progress bar did not appear on the Slot 08 row while holding X")
+		await _send_key_state(KEY_X, false)
+		await _wait_frames(2)
+		if SaveSystem.slot_count() != 8 or SaveSystem.get_slot_info(8).is_empty():
+			failures.append("releasing X early still deleted a save slot")
+		if menu._delete_hold > 0.0 or menu._slots_status_label.text != "Hold X on a slot to delete it.":
+			failures.append("releasing X early did not reset the delete progress ('%s', hold %.2f)" % [menu._slots_status_label.text, menu._delete_hold])
+		# Focus on BACK: holding X must do nothing.
+		menu._grab(menu._slots_back_btn)
+		await _wait_frames(2)
+		await _send_key_state(KEY_X, true)
+		await get_tree().create_timer(1.15).timeout
+		await _send_key_state(KEY_X, false)
+		await _wait_frames(2)
+		if SaveSystem.slot_count() != 8 or menu._delete_hold > 0.0:
+			failures.append("holding X with focus outside the slot rows changed the saves (count=%d hold=%.2f)" % [SaveSystem.slot_count(), menu._delete_hold])
+		# Full hold on the focused Slot 08 row deletes it.
+		var row_again := _slot_button_for(8)
+		if row_again != null:
+			row_again.grab_focus()
+		await _wait_frames(2)
+		if menu._slot_focus_id != 8:
+			failures.append("focusing the Slot 08 row did not arm it for deletion (focus id=%d)" % menu._slot_focus_id)
+		await _send_key_state(KEY_X, true)
+		await get_tree().create_timer(1.25).timeout
+		await _send_key_state(KEY_X, false)
+		await _wait_frames(2)
+		if SaveSystem.slot_count() != 7 or not SaveSystem.get_slot_info(8).is_empty():
+			failures.append("holding X on Slot 08 did not delete it (count=%d)" % SaveSystem.slot_count())
+		if _slot_button_for(8) != null or menu._slot_buttons.size() != 7:
+			failures.append("slot list still shows the deleted Slot 08 row")
+		if not menu._slots_status_label.text.contains("Slot 08 deleted"):
+			failures.append("delete status did not confirm Slot 08 ('%s')" % menu._slots_status_label.text)
+		if SaveSystem.load_slot(7).is_empty() or SaveSystem.load_slot(1).is_empty():
+			failures.append("deleting Slot 08 damaged the remaining save slots")
+		if menu._slot_buttons.size() == 7 and not menu._slot_buttons[0].has_focus():
+			failures.append("focus did not move to the row taking the deleted slot's place")
+		# Hovering a row also arms it: hover Slot 07 in the refreshed list.
+		var row_hover := _slot_button_for(7)
+		if row_hover != null:
+			row_hover.mouse_entered.emit()
+			await _wait_frames(2)
+			if menu._slot_hover_id != 7:
+				failures.append("hovering the Slot 07 row did not arm it for deletion (hover id=%d)" % menu._slot_hover_id)
+			await _send_key_state(KEY_X, true)
+			await get_tree().create_timer(1.25).timeout
+			await _send_key_state(KEY_X, false)
+			await _wait_frames(2)
+			if SaveSystem.slot_count() != 6 or not SaveSystem.get_slot_info(7).is_empty():
+				failures.append("holding X on the hovered Slot 07 row did not delete it (count=%d)" % SaveSystem.slot_count())
+		# Last-slot case: one slot left, delete it -> empty list, Continue/Load off.
+		if menu.slots_open:
+			menu._slots_back_btn.pressed.emit()
+		await get_tree().process_frame
+		SaveSystem.delete_all()
+		SaveSystem.save_slot(3, {"player_hp": 50.0}, "Lonely vigil")
+		menu.refresh_save_state()
+		if menu._title_load_btn != null and not menu._title_load_btn.disabled:
+			menu._title_load_btn.pressed.emit()
+		await _wait_frames(2)
+		var row_last := _slot_button_for(3)
+		if not menu.slots_open or menu._slot_buttons.size() != 1 or row_last == null or not row_last.has_focus():
+			failures.append("could not open the Load Slots panel on a single remaining slot")
+		else:
+			await _send_key_state(KEY_X, true)
+			await get_tree().create_timer(1.25).timeout
+			await _send_key_state(KEY_X, false)
+			await _wait_frames(2)
+			if SaveSystem.has_save() or SaveSystem.slot_count() != 0:
+				failures.append("deleting the last slot left a save behind")
+			if not menu._slot_buttons.is_empty() or not menu.slots_open:
+				failures.append("deleting the last slot did not refresh the slot list")
+			if not menu._title_continue_btn.disabled or not menu._title_load_btn.disabled:
+				failures.append("Continue / Load stayed enabled after deleting the last slot")
+			if not menu._slots_back_btn.has_focus():
+				failures.append("focus did not fall back to Back after deleting the last slot")
+			if not menu._slots_status_label.text.contains("Slot 03 deleted"):
+				failures.append("last-slot delete status did not confirm Slot 03 ('%s')" % menu._slots_status_label.text)
+			# Back to the title screen before the corrupt-file test.
+			menu._slots_back_btn.pressed.emit()
+			await get_tree().process_frame
+
+	# ---- 9. Corrupt save file: Continue and Load disable, loading reports an
 	# error, and a missing slot id leaves the menu up. ------------------------
 	SaveSystem.delete_all()
 	var bad := FileAccess.open(SaveSystem.SAVE_PATH, FileAccess.WRITE)
@@ -2334,7 +4260,7 @@ func _run_savetest() -> void:
 	if menu.view != GameMenu.View.TITLE or not get_tree().paused or not menu._slots_status_label.text.to_lower().contains("no valid"):
 		failures.append("loading a missing slot did not report an error and stay on the title")
 
-	# ---- 9. Version-1 single-slot saves carry over as Slot 01 and upgrade on
+	# ---- 10. Version-1 single-slot saves carry over as Slot 01 and upgrade on
 	# the next write. -----------------------------------------------------------
 	SaveSystem.delete_all()
 	var legacy := ConfigFile.new()
@@ -2358,12 +4284,674 @@ func _run_savetest() -> void:
 
 	_restore_test_save(had_save, backup)
 	if failures.is_empty():
-		print("[savetest] PASS - main menu: NEW GAME, Continue disabled without saves and loading the newest slot, Load Slots scrollable; pause: Save Game > NEW SAVE SLOT creates Slots 01/02, overwriting keeps count; mid-fight snapshot and open-gate snapshot restored from pause and title; Options has no save controls; 8 slots scroll; corrupt/legacy save handling verified")
+		print("[savetest] PASS - main menu: NEW GAME, Continue disabled without saves and loading the newest slot, Load Slots scrollable; pause: Save Game > NEW SAVE SLOT creates Slots 01/02, overwriting keeps count; mid-fight snapshot and open-gate snapshot restored from pause and title; Options has no save controls; 8 slots scroll; holding X deletes a focused/hovered slot (early release cancels, last slot disables Continue/Load); corrupt/legacy save handling verified")
 		await _quit_clean(0)
 	else:
 		for f in failures:
 			printerr("[savetest] FAIL - ", f)
 		await _quit_clean(1)
+
+
+# ---------------------------------------------------------------------------
+# Automated story / desert chapter test (`-- --deserttest`): the cathedral
+# parasite cutscene -> Pale Shore awakening, scorpion ambush and slaying, ruin
+# discovery, the stranger's vampire dialogue, desert save/restore and the
+# final ending. Backs up and restores the player's own save file.
+# ---------------------------------------------------------------------------
+
+func _run_deserttest() -> void:
+	var failures: Array[String] = []
+	var had_save := FileAccess.file_exists(SaveSystem.SAVE_PATH)
+	var backup := PackedByteArray()
+	if had_save:
+		var rf := FileAccess.open(SaveSystem.SAVE_PATH, FileAccess.READ)
+		if rf != null:
+			backup = rf.get_buffer(rf.get_length())
+			rf.close()
+	SaveSystem.delete_all()
+
+	player.set_mouse_captured(false)
+	if is_instance_valid(hud.intro_root):
+		hud.skip_intro()
+	hud.visible = true
+	await _wait_frames(6)
+
+	# ---- 1. Chapter I starts with the Pale Shore built but hidden ------------
+	if _chapter != CHAPTER_CATHEDRAL:
+		failures.append("game did not start in the cathedral chapter")
+	if desert == null or not is_instance_valid(desert):
+		failures.append("Pale Shore was not built")
+		await _quit_clean(1)
+		return
+	if world.world_env == null or world.world_env.environment == null:
+		failures.append("cathedral environment missing at start")
+	if desert.is_active() or desert.visible:
+		failures.append("Pale Shore was visible during Chapter I")
+	if desert.world_env != null and desert.world_env.environment != null:
+		failures.append("desert environment was active during Chapter I")
+	if parasite == null or not is_instance_valid(parasite):
+		failures.append("hand parasite was not created")
+	elif parasite.visible:
+		failures.append("hand parasite was visible before the cutscene")
+	if scorpions.size() != DesertBuilder.SCORPION_SPOTS.size():
+		failures.append("expected %d dune scorpions, found %d" % [DesertBuilder.SCORPION_SPOTS.size(), scorpions.size()])
+	for s in scorpions:
+		if not is_instance_valid(s) or not s.is_buried() or s.is_alive() or s.visible:
+			failures.append("a dune scorpion was not buried at the start")
+			break
+	if not ghouls.is_empty() and player.targets.size() == ghouls.size() and player.targets[0] == ghouls[0]:
+		pass
+	else:
+		failures.append("hunter lock targets do not point at the cathedral ghouls in Chapter I")
+
+	# ---- 2. A cathedral save slot for the chapter round-trip -----------------
+	if not world.gate_unlocked:
+		world.unlock_gate(true)
+	player.teleport(Vector3(-3.0, 0.35, 2.0), 0.4, -0.15)
+	player.hp = 72.0
+	player.health_changed.emit(player.hp, HunterPlayer.MAX_HP)
+	await _wait_frames(4)
+	menu.gameplay_active = true
+	_on_menu_save_requested(0)
+	if SaveSystem.slot_count() != 1:
+		failures.append("could not create the cathedral save slot (count=%d)" % SaveSystem.slot_count())
+
+	# ---- 3. Entering the sanctuary starts the cutscene synchronously ---------
+	player.input_locked = false
+	player.teleport(ENDING_POINT + Vector3(0.0, -0.85, 1.1), 0.0, 0.0)
+	await _wait_frames(4)
+	if not _ending_started:
+		failures.append("sanctuary entry did not start the story cutscene")
+	if not _cutscene_running:
+		failures.append("cutscene coroutine was not running")
+	if not player.input_locked:
+		failures.append("hunter input was not locked by the cutscene")
+	if not hud.ending_root.visible:
+		failures.append("story overlay is not visible during the cutscene")
+	if _chapter != CHAPTER_CATHEDRAL or desert.is_active():
+		failures.append("cutscene jumped to the Pale Shore before playing")
+	if parasite == null or not parasite.visible or not parasite.is_active():
+		failures.append("parasite did not latch onto the hunter's hand")
+	if player.model.cutscene_name != "parasite_inspect":
+		failures.append("cutscene did not start in the inspect pose ('%s')" % player.model.cutscene_name)
+	var slots_before_cut := SaveSystem.slot_count()
+	_on_menu_save_requested(0)
+	if SaveSystem.slot_count() != slots_before_cut:
+		failures.append("save was allowed during the story cutscene")
+
+	# ---- 4. The cutscene plays out through every pose and fades to black -----
+	var saw_parasite := false
+	var saw_panic := false
+	var saw_raise := false
+	var saw_strike := false
+	var saw_collapse := false
+	var saw_fade := false
+	var saw_card := false
+	var saw_cutscene_dialogue := false
+	var t_cut := 0.0
+	while _cutscene_running and t_cut < 26.0:
+		await get_tree().process_frame
+		t_cut += get_process_delta_time()
+		if hud.dialogue_root.visible:
+			saw_cutscene_dialogue = true
+		match player.model.cutscene_name:
+			"parasite_inspect": saw_parasite = true
+			"parasite_panic": saw_panic = true
+			"parasite_raise": saw_raise = true
+			"parasite_strike": saw_strike = true
+			"collapse": saw_collapse = true
+		if hud.ending_dim != null and hud.ending_dim.color.a > 0.95:
+			saw_fade = true
+		if _chapter == CHAPTER_DESERT and hud.ending_center != null and hud.ending_center.visible \
+				and hud.ending_title.text == "THE PALE SHORE":
+			saw_card = true
+	if _cutscene_running:
+		failures.append("story cutscene did not finish within 26s")
+	if not (saw_parasite and saw_panic and saw_raise and saw_strike and saw_collapse):
+		failures.append("cutscene missed poses (inspect=%s panic=%s raise=%s strike=%s collapse=%s)" % [str(saw_parasite), str(saw_panic), str(saw_raise), str(saw_strike), str(saw_collapse)])
+	if not saw_fade:
+		failures.append("cutscene did not fade the camera out before waking")
+	if not saw_card:
+		failures.append("chapter card did not show on the Pale Shore")
+	if saw_cutscene_dialogue:
+		failures.append("the first cutscene showed dialogue text")
+	print("[deserttest] cutscene ran for %.1fs" % t_cut)
+	if _chapter != CHAPTER_DESERT:
+		failures.append("cutscene did not end in the Pale Shore chapter")
+		for f in failures:
+			printerr("[deserttest] FAIL - ", f)
+		_restore_test_save(had_save, backup)
+		await _quit_clean(1)
+		return
+
+	# ---- 5. Awake in the Pale Shore ------------------------------------------
+	if not desert.is_active() or not desert.visible:
+		failures.append("Pale Shore visuals not enabled after the cutscene")
+	if world.visible:
+		failures.append("cathedral world still visible in the Pale Shore")
+	if world.world_env.environment != null:
+		failures.append("cathedral environment still lit in the Pale Shore")
+	if desert.world_env.environment == null:
+		failures.append("desert environment not enabled after the cutscene")
+	if player.input_locked or _ending_started or _cutscene_running:
+		failures.append("hunter control not restored after waking")
+	if hud.ending_root.visible:
+		failures.append("story overlay stayed up after waking")
+	if not hud.quest_root.visible or not hud.quest_title.text.contains("FIND THE RUIN"):
+		failures.append("quest did not switch to FIND THE RUIN ('%s')" % hud.quest_title.text)
+	if _dialogue_resource == null or not _dialogue_resource.cues.has(DIALOGUE_START_CUE):
+		failures.append("Dialogue Manager resource/cue was not loaded")
+	if not hud.progress_label.visible or not hud.progress_label.text.contains("LEVEL 1") or not hud.progress_label.text.contains("BLOOD 0"):
+		failures.append("Pale Shore level/blood HUD not shown at the start ('%s')" % hud.progress_label.text)
+	if _blood != 0 or _level != 1:
+		failures.append("Pale Shore progression did not start at level 1 with 0 blood")
+	for stat_id in STAT_IDS:
+		if int(_stats.get(stat_id, -1)) != 10:
+			failures.append("stat %s did not start at 10" % stat_id)
+	if parasite.visible:
+		failures.append("parasite still visible on the Pale Shore")
+	if player.model.cutscene_name != "":
+		failures.append("hunter stayed in a cutscene pose after waking ('%s')" % player.model.cutscene_name)
+	if absf(player.hp - HunterPlayer.MAX_HP) > 0.01:
+		failures.append("hunter did not wake restored (hp=%.1f)" % player.hp)
+	if player.fall_reclaim_y != DESERT_FALL_Y:
+		failures.append("desert fall threshold was not applied")
+	if player.targets.size() != scorpions.size():
+		failures.append("lock targets not pointed at the dune scorpions")
+	var spawn_local := player.global_position - desert.global_position
+	if spawn_local.distance_to(DesertBuilder.SPAWN_LOCAL) > 2.0:
+		failures.append("hunter did not wake at the shore spawn (%s)" % str(spawn_local))
+	player.safe_position = player.global_position
+	await _wait_frames(36)
+	var lpos := player.global_position - desert.global_position
+	var expect_y: float = desert.terrain_height(lpos.x, lpos.z)
+	if absf(lpos.y - expect_y) > 0.7:
+		failures.append("hunter did not settle on the dune surface (y=%.2f terrain=%.2f)" % [lpos.y, expect_y])
+
+	# ---- 6. A dune scorpion bursts out of the sand, can be locked and slain --
+	if scorpions.is_empty() or not is_instance_valid(scorpions[0]):
+		failures.append("no scorpion to fight")
+	else:
+		var s0: DesertScorpion = scorpions[0]
+		var spot0 := desert.get_scorpion_spot_world(0)
+		var approach := spot0 + Vector3(0.0, 0.25, 6.2)
+		player.set_control_enabled(true)
+		player.set_mouse_captured(false)
+		player.teleport(approach, 0.0, -0.1)
+		player.safe_position = approach
+		player.restore_full_health()
+		await _wait_frames(8)
+		if s0.is_buried() or not s0.is_alive():
+			failures.append("scorpion did not burst out of the sand near the hunter")
+		await _wait_frames(3)
+		if not hud._lock_hint_show:
+			failures.append("lock-on prompt did not appear near the scorpion")
+		player.lock_target = null
+		player.request_lock_toggle()
+		if player.lock_target != s0:
+			failures.append("hunter could not lock onto the scorpion")
+		s0.passive = true
+		await _wait_frames(2)
+		_sync_combat_hud()
+		if hud.enemy_name.text != "DUNE SCORPION":
+			failures.append("enemy bar title is not DUNE SCORPION ('%s')" % hud.enemy_name.text)
+		if not hud._enemy_bar_show:
+			failures.append("enemy bar did not show for the locked scorpion")
+		var hp_before := s0.hp
+		s0.take_damage(14.0, Vector3(0.0, 0.0, -1.0), 1)
+		await _wait_frames(2)
+		if s0.hp >= hp_before:
+			failures.append("scorpion took no damage")
+		_sync_combat_hud()
+		if not hud._enemy_bar_show:
+			failures.append("enemy bar vanished while the scorpion lived")
+		# The felled note is a persistent label reused by many events, so record
+		# what it held before the kill and assert the death did not write a new
+		# "slain" message over it.
+		var felled_before := hud.felled_label.text if hud.felled_label != null else ""
+		s0.take_damage(s0.hp + 10.0, Vector3(0.0, 0.0, -1.0), 5)
+		await _wait_frames(2)
+		if s0.is_alive() or s0.state != DesertScorpion.State.DEAD:
+			failures.append("scorpion survived the killing blow")
+		var felled_after := hud.felled_label.text if hud.felled_label != null else ""
+		var after_upper := felled_after.to_upper()
+		if felled_after != felled_before and (after_upper.contains("SCORPION") or after_upper.contains("SLAIN")):
+			failures.append("scorpion death showed a slain note ('%s')" % felled_after)
+		# Without the absorb binding the husk stays whole and harvestable.
+		var husk_t := 0.0
+		while husk_t < 2.2:
+			await get_tree().physics_frame
+			husk_t += get_physics_process_delta_time()
+		if not is_instance_valid(s0) or not s0.can_harvest():
+			failures.append("unharvested scorpion husk did not persist")
+		if scorpions.size() != DesertBuilder.SCORPION_SPOTS.size():
+			failures.append("unharvested scorpion left the roster (size=%d)" % scorpions.size())
+		if is_instance_valid(s0):
+			# Hold the absorb binding beside the corpse: blood streams into the
+			# hunter's left hand, the husk dissolves and the blood is banked.
+			var hloc := s0.global_position - desert.global_position
+			var stand_local := Vector3(hloc.x + 1.3, desert.terrain_height(hloc.x + 1.3, hloc.z + 0.9) + 0.15, hloc.z + 0.9)
+			player.set_control_enabled(true)
+			player.set_mouse_captured(false)
+			player.teleport(desert.to_global(stand_local), 0.0, -0.1)
+			player.restore_full_health()
+			player.input_locked = false
+			await _wait_frames(8)
+			var saw_drain := false
+			var saw_hand_link := false
+			Input.action_press("harvest")
+			var harvest_t := 0.0
+			while is_instance_valid(s0) and _blood == 0 and harvest_t < HARVEST_DURATION + 1.5:
+				await get_tree().physics_frame
+				harvest_t += get_physics_process_delta_time()
+				if _harvest_fx != null and _harvest_fx.is_active():
+					saw_drain = true
+					if _harvest_target == s0 and _harvest_progress > 0.0:
+						saw_hand_link = true
+			Input.action_release("harvest")
+			if not saw_drain or not saw_hand_link:
+				failures.append("blood drain effect did not play while absorbing (drain=%s link=%s)" % [str(saw_drain), str(saw_hand_link)])
+			if _blood != DesertScorpion.BLOOD_REWARD:
+				failures.append("absorbing the husk did not grant %d blood (blood=%d)" % [DesertScorpion.BLOOD_REWARD, _blood])
+			if not hud.progress_label.text.contains("BLOOD %d" % DesertScorpion.BLOOD_REWARD):
+				failures.append("HUD did not show banked blood ('%s')" % hud.progress_label.text)
+			if not hud.felled_label.text.contains("BLOOD ABSORBED"):
+				failures.append("blood absorption note missing ('%s')" % hud.felled_label.text)
+			if is_instance_valid(s0) and not s0.harvested:
+				failures.append("absorbed scorpion was not marked harvested")
+			var dissolve_t := 0.0
+			while is_instance_valid(s0) and dissolve_t < 7.0:
+				await get_tree().physics_frame
+				dissolve_t += get_physics_process_delta_time()
+			await _wait_frames(3)
+			if is_instance_valid(s0):
+				failures.append("absorbed scorpion husk never dissolved")
+			if scorpions.size() != DesertBuilder.SCORPION_SPOTS.size() - 1:
+				failures.append("absorbed scorpion was not removed from the roster (size=%d)" % scorpions.size())
+			if player._lock_active():
+				failures.append("lock-on stayed on a dead scorpion")
+		player.restore_full_health()
+
+	# ---- 6b. The Vigil Flame checkpoint: rest, level-up and respawn ----------
+	var cp_world := desert.get_checkpoint_world()
+	var cp_local := cp_world - desert.global_position
+	var cp_stand := desert.to_global(Vector3(cp_local.x, desert.terrain_height(cp_local.x, cp_local.z + 1.6) + 0.15, cp_local.z + 1.6))
+	player.set_control_enabled(true)
+	player.set_mouse_captured(false)
+	player.teleport(cp_stand, 0.0, -0.1)
+	player.input_locked = false
+	player.safe_position = cp_stand
+	await _wait_frames(8)
+	if not hud._interact_show or not hud.interact_label.text.contains("VIGIL FLAME"):
+		failures.append("checkpoint prompt missing beside the Vigil Flame ('%s')" % hud.interact_label.text)
+	await _send_key(KEY_E)
+	if not _rest_menu_open or not rest_menu.is_open():
+		failures.append("interact at the Vigil Flame did not open the offering menu")
+	if not _checkpoint_rested:
+		failures.append("resting at the Vigil Flame did not set the checkpoint")
+	if not player.input_locked:
+		failures.append("hunter could still move while the flame menu was open")
+	if absf(player.hp - HunterPlayer.MAX_HP) > 0.01:
+		failures.append("resting did not restore full health")
+	if scorpions.size() != DesertBuilder.SCORPION_SPOTS.size():
+		failures.append("resting did not respawn every scorpion (size=%d)" % scorpions.size())
+	for s in scorpions:
+		if not is_instance_valid(s) or not s.is_buried():
+			failures.append("resting did not return a scorpion to its ambush post")
+			break
+	if player.safe_position.distance_to(cp_world) > 1.0:
+		failures.append("resting did not set the hunter's respawn point to the flame")
+	menu.gameplay_active = true
+	var slots_rest := SaveSystem.slot_count()
+	_on_menu_save_requested(0)
+	if SaveSystem.slot_count() != slots_rest:
+		failures.append("save was allowed while resting at the flame")
+	# Offer the banked blood to DEXTERITY (index 1): 45 blood buys level 2.
+	rest_menu._select(1)
+	if rest_menu._selected != 1:
+		failures.append("checkpoint menu could not select DEXTERITY")
+	rest_menu._request_level_up()
+	if _level != 2 or int(_stats.get("dex", 0)) != 11 or _blood != 0:
+		failures.append("offering blood did not raise DEX/level (level=%d dex=%d blood=%d)" % [_level, int(_stats.get("dex", 0)), _blood])
+	for stat_id in ["str", "con", "int", "wis", "cha"]:
+		if int(_stats.get(stat_id, 0)) != 10:
+			failures.append("offering DEX changed %s unexpectedly" % stat_id)
+	if _level_up_cost() != LEVEL_UP_COST_BASE + LEVEL_UP_COST_STEP:
+		failures.append("level-up cost did not rise after levelling (%d)" % _level_up_cost())
+	if rest_menu._blood_label.text != "BLOOD  0" or rest_menu._level_label.text != "SOUL LEVEL  2":
+		failures.append("checkpoint menu did not refresh after levelling ('%s' / '%s')" % [rest_menu._blood_label.text, rest_menu._level_label.text])
+	if not hud.progress_label.text.contains("LEVEL 2") or not hud.progress_label.text.contains("BLOOD 0"):
+		failures.append("HUD progress did not update after levelling ('%s')" % hud.progress_label.text)
+	if not hud.felled_label.text.contains("DEXTERITY"):
+		failures.append("level-up note did not name DEXTERITY ('%s')" % hud.felled_label.text)
+	rest_menu._request_level_up()
+	if _level != 2 or int(_stats.get("dex", 0)) != 11:
+		failures.append("offering succeeded without enough blood")
+	await _send_key(KEY_ESCAPE)
+	if _rest_menu_open or rest_menu.is_open():
+		failures.append("Esc did not close the checkpoint menu")
+	if player.input_locked or get_tree().paused:
+		failures.append("closing the checkpoint menu did not return control")
+	# Dying returns the hunter to the rested flame and resets every enemy.
+	player.set_control_enabled(true)
+	var away := desert.to_global(Vector3(DesertBuilder.SPAWN_LOCAL.x + 4.0, 1.0, DesertBuilder.SPAWN_LOCAL.z - 4.0))
+	player.teleport(away, 0.0, -0.1)
+	player.restore_full_health()
+	player.input_locked = false
+	await _wait_frames(4)
+	if not scorpions.is_empty() and is_instance_valid(scorpions[0]):
+		scorpions[0].hp = 13.0
+	if not player.take_damage(9999.0, player.global_position + Vector3(0, 0, 1)):
+		failures.append("test could not apply lethal damage to the hunter")
+	await _wait_frames(6)
+	var respawn_local := player.global_position - desert.global_position
+	if respawn_local.distance_to(Vector3(cp_local.x, respawn_local.y, cp_local.z + 1.6)) > 2.4:
+		failures.append("death did not return the hunter to the Vigil Flame (%s)" % str(respawn_local))
+	if scorpions.size() != DesertBuilder.SCORPION_SPOTS.size():
+		failures.append("death did not reset the scorpions (size=%d)" % scorpions.size())
+	for s in scorpions:
+		if not is_instance_valid(s) or not s.is_buried() or s.hp < DesertScorpion.MAX_HP - 0.01:
+			failures.append("death did not respawn scorpions fresh")
+			break
+	if _level != 2 or int(_stats.get("dex", 0)) != 11 or _blood != 0:
+		failures.append("death did not preserve the hunter's level/stats")
+	player.restore_full_health()
+
+	# ---- 6c. Absorb a respawned scorpion to bank blood for the save test ----
+	var prey: DesertScorpion = null
+	for s in scorpions:
+		if is_instance_valid(s) and s.global_position.distance_to(desert.get_scorpion_spot_world(1)) < 2.0:
+			prey = s
+			break
+	if prey == null:
+		failures.append("no respawned scorpion found at the second ambush spot")
+	else:
+		var spot1 := desert.get_scorpion_spot_world(1)
+		var near1 := spot1 + Vector3(0.0, 0.25, 6.2)
+		player.set_control_enabled(true)
+		player.set_mouse_captured(false)
+		player.teleport(near1, 0.0, -0.1)
+		player.restore_full_health()
+		player.input_locked = false
+		await _wait_frames(10)
+		prey.passive = true
+		if prey.is_buried() or not prey.is_alive():
+			failures.append("respawned scorpion did not emerge for the second harvest")
+		else:
+			prey.take_damage(prey.hp + 10.0, Vector3(0, 0, -1), 5)
+			await _wait_frames(3)
+			var ploc := prey.global_position - desert.global_position
+			var pstand := desert.to_global(Vector3(ploc.x + 1.3, desert.terrain_height(ploc.x + 1.3, ploc.z + 0.9) + 0.15, ploc.z + 0.9))
+			player.teleport(pstand, 0.0, -0.1)
+			player.input_locked = false
+			await _wait_frames(6)
+			Input.action_press("harvest")
+			var ht2 := 0.0
+			while is_instance_valid(prey) and ht2 < HARVEST_DURATION + 1.2 and _blood == 0:
+				await get_tree().physics_frame
+				ht2 += get_physics_process_delta_time()
+			Input.action_release("harvest")
+			if _blood != DesertScorpion.BLOOD_REWARD:
+				failures.append("second harvest did not bank blood (blood=%d)" % _blood)
+			var dt2 := 0.0
+			while is_instance_valid(prey) and dt2 < 6.0:
+				await get_tree().physics_frame
+				dt2 += get_physics_process_delta_time()
+			await _wait_frames(2)
+			if is_instance_valid(prey):
+				failures.append("second harvested husk did not dissolve")
+
+	# ---- 7. Wound another ambusher, discover the ruin, and save the desert ---
+	var wounded: DesertScorpion = null
+	for s in scorpions:
+		if is_instance_valid(s) and s.global_position.distance_to(desert.get_scorpion_spot_world(2)) < 2.0:
+			wounded = s
+			break
+	if wounded != null:
+		var spot2 := desert.get_scorpion_spot_world(2)
+		var near2 := spot2 + Vector3(0.0, 0.25, 6.2)
+		player.set_control_enabled(true)
+		player.set_mouse_captured(false)
+		player.teleport(near2, 0.0, -0.1)
+		player.safe_position = near2
+		player.input_locked = false
+		await _wait_frames(10)
+		if wounded.is_buried() or not wounded.is_alive():
+			failures.append("third scorpion did not emerge")
+		else:
+			wounded.passive = true
+			wounded.hp = 41.0
+	else:
+		failures.append("no scorpion found at the third ambush spot")
+
+	# Just short of the ruin's threshold nothing is discovered yet.
+	player.set_control_enabled(true)
+	player.set_mouse_captured(false)
+	var outside_ruin := desert.to_global(Vector3(DesertBuilder.RUIN_POS.x, desert.terrain_height(DesertBuilder.RUIN_POS.x, -31.5) + 0.15, -31.5))
+	player.teleport(outside_ruin, 0.0, -0.05)
+	player.safe_position = outside_ruin
+	await _wait_frames(8)
+	if _ruin_found:
+		failures.append("ruin registered before the hunter crossed its threshold")
+	if not hud.quest_title.text.contains("FIND THE RUIN"):
+		failures.append("quest changed before the ruin was reached ('%s')" % hud.quest_title.text)
+
+	# Stepping past the gate discovers the ruin and points to the stranger.
+	var inside_ruin := desert.to_global(Vector3(DesertBuilder.RUIN_POS.x, DesertBuilder.RUIN_FLOOR_Y + 0.12, -37.9))
+	player.teleport(inside_ruin, 0.0, -0.05)
+	player.safe_position = inside_ruin
+	await _wait_frames(6)
+	if not _ruin_found:
+		failures.append("crossing into the ruin did not mark it found")
+	if not hud.quest_title.text.contains("SPEAK TO THE STRANGER"):
+		failures.append("quest did not update to SPEAK TO THE STRANGER ('%s')" % hud.quest_title.text)
+	if not hud.felled_label.text.contains("THE RUIN IS FOUND"):
+		failures.append("ruin discovery note missing ('%s')" % hud.felled_label.text)
+
+	# Beside the stranger the interact prompt shows the bound key.
+	var npc_pos := desert.get_npc_world()
+	var save_pos := desert.to_global(Vector3(DesertBuilder.RUIN_POS.x, DesertBuilder.RUIN_FLOOR_Y + 0.12, -40.4))
+	player.teleport(save_pos, 0.0, -0.05)
+	player.safe_position = save_pos
+	player.hp = 66.0
+	player.health_changed.emit(player.hp, HunterPlayer.MAX_HP)
+	await _wait_frames(6)
+	if not hud._interact_show or not hud.interact_label.text.contains("SPEAK TO THE STRANGER"):
+		failures.append("interact prompt did not appear beside the stranger ('%s')" % hud.interact_label.text)
+	if not hud.interact_label.text.to_upper().contains(GameSettings.binding_hint_text("interact").to_upper()):
+		failures.append("interact prompt does not name the current interact binding ('%s')" % hud.interact_label.text)
+
+	menu.gameplay_active = true
+	_on_menu_save_requested(0)
+	if SaveSystem.slot_count() != 2:
+		failures.append("could not save the desert run (count=%d)" % SaveSystem.slot_count())
+	var desert_snap := SaveSystem.load_slot(2)
+	if desert_snap.is_empty():
+		failures.append("desert slot could not be read back")
+	else:
+		if int(desert_snap.get("chapter", -1)) != CHAPTER_DESERT:
+			failures.append("desert save did not record chapter II")
+		if not bool(desert_snap.get("ruin_found", false)):
+			failures.append("desert save did not record the discovered ruin")
+		if bool(desert_snap.get("npc_talked", true)):
+			failures.append("desert save claimed the stranger was already spoken to")
+		if (desert_snap.get("scorpions", []) as Array).size() != DesertBuilder.SCORPION_SPOTS.size() - 1:
+			failures.append("desert save did not record the %d living scorpions (%d)" % [DesertBuilder.SCORPION_SPOTS.size() - 1, (desert_snap.get("scorpions", []) as Array).size()])
+		if int(desert_snap.get("blood", -1)) != DesertScorpion.BLOOD_REWARD:
+			failures.append("desert save did not record banked blood (%s)" % str(desert_snap.get("blood", null)))
+		if int(desert_snap.get("level", 0)) != 2:
+			failures.append("desert save did not record the raised level (%s)" % str(desert_snap.get("level", null)))
+		var snap_stats: Variant = desert_snap.get("stats", null)
+		if not (snap_stats is Dictionary) or int((snap_stats as Dictionary).get("dex", 0)) != 11:
+			failures.append("desert save did not record the raised DEXTERITY stat (%s)" % str(snap_stats))
+		if not bool(desert_snap.get("checkpoint_rested", false)):
+			failures.append("desert save did not record the rested checkpoint")
+		if not str(SaveSystem.get_slot_info(2).get("summary", "")).contains("Pale Shore"):
+			failures.append("desert slot summary does not mention the Pale Shore ('%s')" % str(SaveSystem.get_slot_info(2).get("summary", "")))
+
+	# ---- 8. Round-trip: load the cathedral slot, then load the desert slot ---
+	_on_menu_load_requested(1)
+	if _chapter != CHAPTER_CATHEDRAL:
+		failures.append("loading the cathedral slot did not return to Chapter I")
+	if not world.visible or desert.is_active() or desert.visible:
+		failures.append("chapter visuals did not switch back to Chaythe on load")
+	if world.world_env.environment != _cathedral_env:
+		failures.append("cathedral environment was not restored on load")
+	if desert.world_env.environment != null:
+		failures.append("desert environment stayed active after loading Chapter I")
+	if player.fall_reclaim_y != HunterPlayer.FALL_RECLAIM_Y:
+		failures.append("desert fall threshold was not cleared on cathedral load")
+	if hud.quest_root.visible:
+		failures.append("desert quest tracker stayed visible in Chapter I")
+	if hud.ending_root.visible or not hud.interact_label.text == "" and hud._interact_show:
+		failures.append("story UI stayed visible after loading Chapter I")
+	if parasite.visible or player.model.cutscene_name != "":
+		failures.append("cutscene state leaked into the loaded cathedral run")
+	if scorpions.size() != DesertBuilder.SCORPION_SPOTS.size():
+		failures.append("desert load did not reset the dune scorpions")
+	for s in scorpions:
+		if not is_instance_valid(s) or not s.is_buried():
+			failures.append("a dune scorpion was not buried after loading Chapter I")
+			break
+	if ghouls.size() != 1 or player.targets.size() != 1:
+		failures.append("cathedral load did not restore the ghoul and its lock target")
+	if absf(player.hp - 72.0) > 0.01 or absf(player.global_position.z - 2.0) > 2.0:
+		failures.append("cathedral load did not restore the hunter (hp=%.1f pos=%s)" % [player.hp, str(player.global_position)])
+	if _ending_started or _cutscene_running:
+		failures.append("cathedral load left the story running")
+	if _blood != 0 or _level != 1 or int(_stats.get("dex", 0)) != 10 or _checkpoint_rested:
+		failures.append("cathedral load did not clear the Pale Shore progression")
+	if hud.progress_label.visible:
+		failures.append("Pale Shore level/blood HUD stayed visible in Chapter I")
+	await _wait_frames(4)
+
+	_on_menu_load_requested(2)
+	if _chapter != CHAPTER_DESERT:
+		failures.append("loading the desert slot did not return to the Pale Shore")
+	if not desert.is_active() or world.visible:
+		failures.append("Pale Shore visuals not restored on load")
+	if world.world_env.environment != null or desert.world_env.environment == null:
+		failures.append("environments not switched to the Pale Shore on load")
+	if not _ruin_found or not hud.quest_root.visible or not hud.quest_title.text.contains("SPEAK TO THE STRANGER"):
+		failures.append("desert load did not restore the ruin discovery / quest (found=%s title='%s')" % [str(_ruin_found), hud.quest_title.text])
+	if hud.ending_root.visible or _ending_started or _final_ending or player.input_locked:
+		failures.append("desert load did not resume play cleanly")
+	if player.fall_reclaim_y != DESERT_FALL_Y:
+		failures.append("desert load did not restore the desert fall threshold")
+	if absf(player.hp - 66.0) > 0.01 or player.global_position.distance_to(save_pos) > 0.8:
+		failures.append("desert load did not restore the hunter (hp=%.1f pos=%s)" % [player.hp, str(player.global_position)])
+	if _blood != DesertScorpion.BLOOD_REWARD or _level != 2 or int(_stats.get("dex", 0)) != 11 or not _checkpoint_rested:
+		failures.append("desert load did not restore progression (blood=%d level=%d dex=%d rested=%s)" % [_blood, _level, int(_stats.get("dex", 0)), str(_checkpoint_rested)])
+	if not hud.progress_label.visible or not hud.progress_label.text.contains("LEVEL 2") or not hud.progress_label.text.contains("BLOOD %d" % DesertScorpion.BLOOD_REWARD):
+		failures.append("desert load did not refresh the level/blood HUD ('%s')" % hud.progress_label.text)
+	if _desert_respawn_world().distance_to(desert.get_checkpoint_world()) > 0.05:
+		failures.append("desert load did not restore the Vigil Flame respawn point")
+	if scorpions.size() != DesertBuilder.SCORPION_SPOTS.size() - 1:
+		failures.append("desert load did not restore all %d living dune scorpions (size=%d)" % [DesertBuilder.SCORPION_SPOTS.size() - 1, scorpions.size()])
+	else:
+		var restored_emerged := 0
+		var restored_buried := 0
+		for s in scorpions:
+			if not is_instance_valid(s):
+				continue
+			if s.is_buried():
+				restored_buried += 1
+			else:
+				restored_emerged += 1
+				if absf(s.hp - 41.0) > 0.01:
+					failures.append("wounded scorpion health was not restored (%.1f)" % s.hp)
+		if restored_emerged != 1 or restored_buried != DesertBuilder.SCORPION_SPOTS.size() - 2:
+			failures.append("scorpion roster mismatch after load (emerged=%d buried=%d)" % [restored_emerged, restored_buried])
+	if player.targets.size() != scorpions.size():
+		failures.append("desert load did not point lock targets at the scorpions")
+	if audio._music_mode == "title":
+		failures.append("title music kept playing after loading the desert slot")
+
+	# ---- 9. The stranger in the ruin speaks of the vampire -------------------
+	await _wait_frames(5)
+	if not hud._interact_show or player.input_locked:
+		failures.append("interact prompt did not reappear beside the stranger after load")
+	await _send_key(KEY_E)
+	var wait_open := 0.0
+	while _dialogue_busy and wait_open < 1.0:
+		await get_tree().process_frame
+		wait_open += get_process_delta_time()
+	await _wait_frames(1)
+	if not _dialogue_active:
+		failures.append("pressing interact did not start the stranger's dialogue")
+	if not player.input_locked:
+		failures.append("hunter could move during dialogue")
+	if not hud.dialogue_root.visible or hud.dialogue_speaker.text != "THE STRANGER":
+		failures.append("dialogue panel did not open for the stranger")
+	if not (_dialogue_line is DialogueLine):
+		failures.append("dialogue did not come from a Dialogue Manager DialogueLine")
+	if _dialogue_line != null and _dialogue_line.character != "THE STRANGER":
+		failures.append("DialogueLine character mismatch ('%s')" % _dialogue_line.character)
+	if _final_ending or _ending_started:
+		failures.append("ending began before the last dialogue line")
+	var slots_talking := SaveSystem.slot_count()
+	_on_menu_save_requested(0)
+	if SaveSystem.slot_count() != slots_talking:
+		failures.append("save was allowed during the stranger's dialogue")
+	var mentions_vampire := false
+	var saw_continue_hint := false
+	var saw_end_hint := false
+	var spoken_lines := 0
+	var expected_lines := 5
+	while _dialogue_active and spoken_lines < 12:
+		spoken_lines += 1
+		var line_text := hud.dialogue_text.text.to_lower()
+		if line_text.contains("vampire"):
+			mentions_vampire = true
+		if spoken_lines == 1 and hud.dialogue_hint.text.contains("CONTINUE"):
+			saw_continue_hint = true
+		if spoken_lines == expected_lines and hud.dialogue_hint.text.contains("END"):
+			saw_end_hint = true
+		if spoken_lines < expected_lines and (_final_ending or _ending_started):
+			failures.append("ending began before the last dialogue line (%d/%d)" % [spoken_lines, expected_lines])
+			break
+		await _send_key(KEY_E)
+		var wait_next := 0.0
+		while _dialogue_active and _dialogue_busy and wait_next < 1.0:
+			await get_tree().process_frame
+			wait_next += get_process_delta_time()
+		await _wait_frames(1)
+	if spoken_lines != expected_lines:
+		failures.append("dialogue advanced through %d line(s), expected %d from the Dialogue Manager resource" % [spoken_lines, expected_lines])
+	if not mentions_vampire:
+		failures.append("the stranger never spoke of a vampire")
+	if not saw_continue_hint or not saw_end_hint:
+		failures.append("dialogue hints did not switch from CONTINUE to END (continue=%s end=%s)" % [str(saw_continue_hint), str(saw_end_hint)])
+	if _dialogue_active:
+		failures.append("dialogue did not close after the final line")
+	if not _npc_talked or not _final_ending or not _ending_started:
+		failures.append("final ending did not begin after the conversation (talked=%s final=%s started=%s)" % [str(_npc_talked), str(_final_ending), str(_ending_started)])
+	if hud.dialogue_root.visible:
+		failures.append("dialogue box stayed visible after the conversation")
+	if not hud.ending_root.visible or not hud.ending_title.text.contains("VAMPIRE"):
+		failures.append("final ending card did not show ('%s')" % hud.ending_title.text)
+	if not player.input_locked:
+		failures.append("hunter input was not locked at the final ending")
+	if hud.quest_root.visible:
+		failures.append("quest tracker stayed visible under the final ending")
+	if hud.ending_hint != null and not hud.ending_hint.visible:
+		failures.append("final ending restart hint is hidden")
+	if world.visible or not desert.is_active():
+		failures.append("final ending did not stay on the Pale Shore")
+	_on_menu_save_requested(0)
+	if SaveSystem.slot_count() != slots_talking:
+		failures.append("save was allowed during the final ending")
+	await _wait_frames(4)
+
+	_restore_test_save(had_save, backup)
+	if failures.is_empty():
+		print("[deserttest] PASS - no cutscene dialogue; cutscene poses + fade + chapter card; Pale Shore wake, quest, progress HUD and terrain; scorpion ambush, lock-on, HUD bar, no slain note; hold-RMB blood drain + husk dissolve + banked blood; Vigil Flame rest, menu level-up with D&D stats, respawn at flame with enemy reset; ruin threshold; Dialogue Manager dialogue (5 lines, CONTINUE/END) + vampire; cathedral/desert save + load incl. progression; final ending + save guards")
+		await _quit_clean(0)
+	else:
+		for f in failures:
+			printerr("[deserttest] FAIL - ", f)
+		await _quit_clean(1)
+
 
 # ---------------------------------------------------------------------------
 # Menu screenshot director (`-- --menushots=<dir>`). Renders the title screen
@@ -2464,6 +5052,16 @@ func _run_menushots(dir: String) -> void:
 	menu._title_load_btn.pressed.emit()
 	await _wait_frames(4)
 	await _save_shot(dir, "58_menu_load_slots")
+	# Mid-hold delete prompt + progress bar on the newest slot row (cancelled
+	# before completion so the temporary slots stay intact).
+	if not menu._slot_buttons.is_empty():
+		menu._grab(menu._slot_buttons[0])
+		menu._delete_key_down = true
+		await get_tree().create_timer(0.5).timeout
+		await _save_shot(dir, "59_menu_delete_hold")
+		menu._delete_key_down = false
+		menu._cancel_delete_hold()
+		await _wait_frames(2)
 
 	menu.close()
 	get_tree().paused = false

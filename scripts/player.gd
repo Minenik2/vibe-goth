@@ -76,6 +76,12 @@ var pitch := CAM_PITCH
 var spring_dist := 5.35
 var _target_spring := 5.35
 var input_locked := false
+## Scripted arrival walk: a world-space horizontal velocity driven by a
+## cinematic while input is locked. Zero during normal play.
+var cinematic_walk := Vector3.ZERO
+## Depth below which the hunter is reclaimed as "fallen". Chaythe's ravine
+## uses the default; the Pale Shore lowers it so its low dunes never count.
+var fall_reclaim_y := FALL_RECLAIM_Y
 var spawn_point := Vector3(0.0, 0.15, 18.0)
 var safe_position := Vector3(0.0, 0.15, 18.0)
 var _safe_timer := 0.0
@@ -91,7 +97,7 @@ var mouse_captured := false
 # --- Combat state ----------------------------------------------------------
 var hp := MAX_HP
 var targets: Array = []
-var lock_target: BridgeGhoul = null
+var lock_target: Node3D = null
 var fx_parent: Node3D
 
 var _attack_queued := false
@@ -198,6 +204,12 @@ func set_mouse_captured(capture: bool) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
+## Scripted walk for cinematics: sets a world-space horizontal velocity that
+## drives the hunter while input stays locked. Clear with Vector3.ZERO.
+func set_cinematic_walk(world_velocity: Vector3) -> void:
+	cinematic_walk = Vector3(world_velocity.x, 0.0, world_velocity.z)
+
+
 func set_control_enabled(enabled: bool) -> void:
 	input_locked = not enabled
 	if not enabled:
@@ -239,6 +251,36 @@ func stop_combat() -> void:
 	_cancel_actions()
 	_hurt_time = 0.0
 	_hurt_knock = Vector3.ZERO
+
+
+## Switches the hunter rig into a scripted story pose ("" restores normal play).
+func set_cutscene_pose(pose_name: String) -> void:
+	if not is_instance_valid(model):
+		return
+	_hurt_time = 0.0
+	_hurt_knock = Vector3.ZERO
+	combo_step = 0
+	combo_window = 0.0
+	_combo_buffer = false
+	_attack_hit_done = true
+	model.set_cutscene(pose_name)
+
+
+func clear_cutscene_pose() -> void:
+	if is_instance_valid(model):
+		model.set_cutscene("")
+
+
+## Fades the whole hunter (and anything parented to the hand) via material alpha.
+func set_model_fade(alpha: float) -> void:
+	if is_instance_valid(model):
+		model.set_fade(alpha)
+
+
+func set_hero_fill(color: Color, energy: float) -> void:
+	if is_instance_valid(hero_light):
+		hero_light.light_color = color
+		hero_light.light_energy = energy
 
 
 func restore_full_health() -> void:
@@ -337,8 +379,8 @@ func _validate_lock() -> void:
 		lock_target = null
 
 
-func _find_lock_target() -> BridgeGhoul:
-	var best: BridgeGhoul = null
+func _find_lock_target() -> Node3D:
+	var best: Node3D = null
 	var best_score := INF
 	var cam_fwd := Vector3(-sin(yaw), 0.0, -cos(yaw))
 	for t in targets:
@@ -578,9 +620,15 @@ func _physics_process(delta: float) -> void:
 		sprinting = false
 		_sprint_snap = false
 	else:
-		sprinting = Input.is_action_pressed("sprint") and has_input and not input_locked
-		var max_speed := LOCKED_MOVE_SPEED if locked else (RUN_SPEED if sprinting else WALK_SPEED)
-		var target_vel := move_dir * max_speed if (has_input and not input_locked) else Vector3.ZERO
+		var target_vel := Vector3.ZERO
+		if has_input and not input_locked:
+			sprinting = Input.is_action_pressed("sprint")
+			var max_speed := LOCKED_MOVE_SPEED if locked else (RUN_SPEED if sprinting else WALK_SPEED)
+			target_vel = move_dir * max_speed
+		elif input_locked and cinematic_walk.length_squared() > 0.0001:
+			# Arrival cinematic: the hunter strides into the valley at the
+			# velocity the camera director asks for; no player input is read.
+			target_vel = Vector3(cinematic_walk.x, 0.0, cinematic_walk.z)
 		if _sprint_snap and sprinting and not locked:
 			# Roll -> sprint is seamless: full run speed on the very first frame
 			# out of the roll, with the stride pose snapped in.
@@ -635,6 +683,10 @@ func _physics_process(delta: float) -> void:
 			elif has_input:
 				var target_angle := atan2(move_dir.x, move_dir.z)
 				model.rotation.y = lerp_angle(model.rotation.y, target_angle, 1.0 - exp(-13.0 * delta))
+	elif input_locked and cinematic_walk.length_squared() > 0.01 \
+			and model.attack_step == 0 and model.dodge_time < 0.0:
+		# Arrival walk faces the scripted path.
+		model.rotation.y = lerp_angle(model.rotation.y, atan2(cinematic_walk.x, cinematic_walk.z), 1.0 - exp(-9.0 * delta))
 
 	# ---- Animation (advances attack / dodge timelines) -----------------------
 	var horiz_speed := Vector2(velocity.x, velocity.z).length()
@@ -645,11 +697,15 @@ func _physics_process(delta: float) -> void:
 	_safe_timer -= delta
 	if _safe_timer <= 0.0:
 		_safe_timer = 0.3
-		if is_on_floor() and global_position.y > -0.4 and velocity.length() < 12.0:
+		# Chaythe keeps the old floor cutoff; the Pale Shore lowers the fall
+		# threshold, so any firm ground above its reclaim line (low dunes as
+		# well as the skyward ruins) counts as safe footing.
+		var min_safe_y := -0.4 if fall_reclaim_y <= FALL_RECLAIM_Y + 0.01 else fall_reclaim_y + 1.0
+		if is_on_floor() and global_position.y > min_safe_y and velocity.length() < 12.0:
 			safe_position = global_position
 	# The cursed water sits at y = -2.75 and the ravine bed (-4.6) is walkable,
 	# so the hunter is reclaimed by the water as soon as they sink to its surface.
-	if global_position.y < FALL_RECLAIM_Y and _fall_cooldown <= 0.0:
+	if global_position.y < fall_reclaim_y and _fall_cooldown <= 0.0:
 		respawn()
 
 	_update_camera_transform(delta)
@@ -755,6 +811,7 @@ func respawn() -> void:
 ## Used by the automated capture tool to frame specific shots.
 func teleport(pos: Vector3, look_yaw: float, look_pitch: float = -0.20) -> void:
 	_cancel_actions()
+	cinematic_walk = Vector3.ZERO
 	_hurt_time = 0.0
 	_hurt_knock = Vector3.ZERO
 	velocity = Vector3.ZERO

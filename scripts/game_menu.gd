@@ -7,7 +7,9 @@ extends CanvasLayer
 ## the pause menu holds Resume / Save Game / Load Game / Options / Exit. The
 ## save-slot panel is shared by both: in load mode a click restores that
 ## slot, in save mode the player can forge a fresh slot or overwrite an
-## existing one; the slot list scrolls when there are many saves.
+## existing one; the slot list scrolls when there are many saves. Holding X
+## on a focused or hovered slot (DELETE_HOLD_TIME seconds) deletes it; letting
+## go early cancels.
 ##
 ## The menu pauses the scene tree and runs itself with PROCESS_MODE_ALWAYS so
 ## it stays interactive; it emits signals and main.gd performs the game-side
@@ -19,6 +21,7 @@ signal exit_to_title_requested
 signal quit_requested
 signal save_requested(slot_id: int)
 signal load_requested(slot_id: int)
+signal slot_delete_requested(slot_id: int)
 signal psx_filter_changed(enabled: bool)
 signal bindings_changed
 
@@ -29,6 +32,9 @@ static var skip_title_once := false
 enum View { HIDDEN, TITLE, PAUSE }
 enum SlotMode { LOAD, SAVE }
 
+## How long X must be held over a slot row before it is deleted.
+const DELETE_HOLD_TIME := 1.0
+
 const C_IVORY := Color(0.94, 0.88, 0.80)
 const C_GOLD := Color(0.86, 0.70, 0.48)
 const C_ROSE := Color(0.76, 0.58, 0.57)
@@ -37,6 +43,9 @@ const C_CRIMSON := Color(0.86, 0.22, 0.22)
 var audio: GameAudio
 var enabled := true
 var gameplay_active := false
+## Set by main while the opening quote card / arrival cinematic runs so the
+## pause key skips that sequence instead of opening the pause menu.
+var pause_locked := false
 var view: int = View.HIDDEN
 var options_open := false
 var slots_open := false
@@ -74,6 +83,14 @@ var _slots_status_label: Label
 var _slots_back_btn: Button
 var _slots_return_control: Control
 var _slot_buttons: Array[Button] = []
+var _slot_delete_bars := {}
+var _slot_hover_id := 0
+var _slot_focus_id := 0
+var _delete_target := 0
+var _delete_hold := 0.0
+var _delete_key_down := false
+var _status_base_text := ""
+var _status_base_error := false
 var _sliders := {}
 var _value_labels := {}
 var _options_tab := "audio"
@@ -193,8 +210,19 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and (event as InputEventKey).echo:
 		return
+	# Holding X on a focused / hovered slot row deletes it (handled in _process).
+	if slots_open and view != View.HIDDEN and event is InputEventKey:
+		var key_ev := event as InputEventKey
+		if key_ev.keycode == KEY_X or key_ev.physical_keycode == KEY_X:
+			if key_ev.pressed:
+				_delete_key_down = true
+			else:
+				_delete_key_down = false
+				_cancel_delete_hold()
+			get_viewport().set_input_as_handled()
+			return
 	if event.is_action_pressed("pause_menu"):
-		if view == View.HIDDEN and gameplay_active:
+		if view == View.HIDDEN and gameplay_active and not pause_locked:
 			# Opening the pause menu from gameplay.
 			get_viewport().set_input_as_handled()
 			_play_hover()
@@ -249,6 +277,101 @@ func _close_options() -> void:
 		_grab(_title_options_btn)
 	elif view == View.PAUSE:
 		_grab(_pause_options_btn)
+
+
+## Advances the hold-to-delete meter while the Save Slots panel is open. Runs
+## even while the tree is paused (PROCESS_MODE_ALWAYS).
+func _process(delta: float) -> void:
+	if not enabled or not slots_open or view == View.HIDDEN or _rebind_action != "":
+		if _delete_hold > 0.0 or _delete_key_down or _delete_target != 0 or _slot_hover_id != 0 or _slot_focus_id != 0:
+			_reset_delete_tracking()
+			_refresh_delete_progress()
+		return
+	var target := _current_delete_target()
+	if target != _delete_target:
+		_delete_target = target
+		_delete_hold = 0.0
+		_refresh_delete_progress()
+	if not _delete_key_down or target <= 0:
+		if _delete_hold > 0.0:
+			_delete_hold = 0.0
+			_refresh_delete_progress()
+		return
+	_delete_hold = minf(_delete_hold + delta, DELETE_HOLD_TIME)
+	if _delete_hold >= DELETE_HOLD_TIME:
+		var done_id := target
+		_delete_hold = 0.0
+		_delete_target = 0
+		_delete_key_down = false
+		_refresh_delete_progress()
+		_play_confirm()
+		slot_delete_requested.emit(done_id)
+		return
+	_refresh_delete_progress()
+
+
+func _notification(what: int) -> void:
+	# Losing window focus swallows the key-up; drop any pending hold.
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		_delete_key_down = false
+		if _delete_hold > 0.0:
+			_delete_hold = 0.0
+			_refresh_delete_progress()
+
+
+func _current_delete_target() -> int:
+	if _slot_hover_id > 0:
+		return _slot_hover_id
+	return _slot_focus_id
+
+
+func _reset_delete_tracking() -> void:
+	_slot_hover_id = 0
+	_slot_focus_id = 0
+	_delete_target = 0
+	_delete_hold = 0.0
+	_delete_key_down = false
+
+
+func _cancel_delete_hold() -> void:
+	if _delete_hold <= 0.0:
+		return
+	_delete_hold = 0.0
+	_refresh_delete_progress()
+
+
+## Paints the crimson fill along the bottom of the target row and turns the
+## status line into a "keep holding" readout while X is held.
+func _refresh_delete_progress() -> void:
+	var ratio := clampf(_delete_hold / DELETE_HOLD_TIME, 0.0, 1.0)
+	for key in _slot_delete_bars.keys():
+		var bar: ColorRect = _slot_delete_bars[key]
+		if not is_instance_valid(bar):
+			continue
+		var show := int(key) == _delete_target and ratio > 0.0
+		bar.visible = show
+		if show:
+			var row := bar.get_parent() as Button
+			if row != null:
+				bar.size.x = maxf(row.size.x, row.custom_minimum_size.x) * ratio
+	if _slots_status_label == null:
+		return
+	if ratio > 0.0 and _delete_target > 0:
+		_slots_status_label.text = "Keep holding X to delete Slot %02d  ·  %d%%" % [_delete_target, roundi(ratio * 100.0)]
+		_slots_status_label.add_theme_color_override("font_color", C_CRIMSON)
+	else:
+		_render_status_label()
+
+
+func _render_status_label() -> void:
+	if _slots_status_label == null:
+		return
+	if _status_base_text == "":
+		_slots_status_label.text = "Hold X on a slot to delete it."
+		_slots_status_label.add_theme_color_override("font_color", Color(0.72, 0.64, 0.62, 0.86))
+	else:
+		_slots_status_label.text = _status_base_text
+		_slots_status_label.add_theme_color_override("font_color", C_CRIMSON if _status_base_error else C_GOLD)
 
 
 # ---------------------------------------------------------------------------
@@ -426,12 +549,13 @@ func refresh_save_state() -> void:
 		_pause_load_btn.disabled = not has_save
 
 
-## Shows a one-line status message under the slot list.
+## Shows a one-line status message under the slot list. An empty message
+## shows the hold-X-to-delete hint instead.
 func set_slot_status(text: String, is_error: bool = false) -> void:
-	if _slots_status_label == null:
-		return
-	_slots_status_label.text = text
-	_slots_status_label.add_theme_color_override("font_color", C_CRIMSON if is_error else C_GOLD)
+	_status_base_text = text
+	_status_base_error = is_error
+	if _delete_hold <= 0.0:
+		_render_status_label()
 
 
 ## Called by main.gd after a successful save: confirm which slot was written
@@ -448,6 +572,32 @@ func notify_saved(slot_id: int, summary: String) -> void:
 			_grab(_slots_new_btn)
 		elif not _slot_buttons.is_empty():
 			_grab(_slot_buttons[0])
+
+
+## Called by main.gd after a slot was deleted: confirm which slot went away,
+## refresh the controls and rebuild the list (if the panel is open), keeping
+## focus on the row that took the deleted slot's place.
+func notify_slot_deleted(slot_id: int) -> void:
+	var idx := -1
+	for i in range(_slot_buttons.size()):
+		if int(_slot_buttons[i].get_meta("slot_id", 0)) == slot_id:
+			idx = i
+			break
+	_reset_delete_tracking()
+	set_slot_status("Slot %02d deleted" % slot_id, false)
+	refresh_save_state()
+	if not slots_open:
+		return
+	_rebuild_slot_list()
+	if _slot_buttons.is_empty():
+		if slot_mode == SlotMode.SAVE and _slots_new_btn != null and not _slots_new_btn.disabled:
+			_grab(_slots_new_btn)
+		else:
+			_grab(_slots_back_btn)
+	else:
+		if idx < 0:
+			idx = 0
+		_grab(_slot_buttons[clampi(idx, 0, _slot_buttons.size() - 1)])
 
 
 func _title_continue_pressed() -> void:
@@ -475,6 +625,7 @@ func _open_slots(mode: int) -> void:
 	slot_mode = mode
 	slots_open = true
 	options_open = false
+	_reset_delete_tracking()
 	if view == View.TITLE:
 		_slots_return_control = _title_load_btn
 	elif mode == SlotMode.SAVE:
@@ -487,8 +638,7 @@ func _open_slots(mode: int) -> void:
 	else:
 		_slots_title.text = "LOAD GAME"
 		_slots_subtitle.text = "Choose a saved journey to take up once more."
-	if _slots_status_label != null:
-		_slots_status_label.text = ""
+	set_slot_status("")
 	_refresh_visibility()
 	_rebuild_slot_list()
 	if mode == SlotMode.SAVE and not _slots_new_btn.disabled:
@@ -503,6 +653,8 @@ func _close_slots() -> void:
 	if not slots_open:
 		return
 	slots_open = false
+	_reset_delete_tracking()
+	_refresh_delete_progress()
 	_refresh_visibility()
 	var target: Control = _slots_return_control
 	if target is Button and (target as Button).disabled:
@@ -521,6 +673,8 @@ func _close_slots() -> void:
 func _rebuild_slot_list() -> void:
 	if _slots_list == null:
 		return
+	_reset_delete_tracking()
+	_slot_delete_bars.clear()
 	for child in _slots_list.get_children():
 		_slots_list.remove_child(child)
 		child.queue_free()
@@ -549,8 +703,45 @@ func _rebuild_slot_list() -> void:
 			title_text = "OVERWRITE SLOT %02d" % sid
 		var b := _make_slot_button(title_text, time_text, summary_text, _slot_chosen.bind(sid))
 		b.set_meta("slot_id", sid)
+		b.mouse_entered.connect(_on_slot_mouse_entered.bind(sid))
+		b.mouse_exited.connect(_on_slot_mouse_exited.bind(sid))
+		b.focus_entered.connect(_on_slot_focus_entered.bind(sid))
+		b.focus_exited.connect(_on_slot_focus_exited.bind(sid))
+		var del_bar := ColorRect.new()
+		del_bar.name = "DeleteBar"
+		del_bar.color = C_CRIMSON
+		del_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		del_bar.anchor_left = 0.0
+		del_bar.anchor_right = 0.0
+		del_bar.anchor_top = 1.0
+		del_bar.anchor_bottom = 1.0
+		del_bar.offset_left = 0.0
+		del_bar.offset_right = 0.0
+		del_bar.offset_top = -4.0
+		del_bar.offset_bottom = 0.0
+		del_bar.visible = false
+		b.add_child(del_bar)
+		_slot_delete_bars[sid] = del_bar
 		_slots_list.add_child(b)
 		_slot_buttons.append(b)
+
+
+func _on_slot_mouse_entered(slot_id: int) -> void:
+	_slot_hover_id = slot_id
+
+
+func _on_slot_mouse_exited(slot_id: int) -> void:
+	if _slot_hover_id == slot_id:
+		_slot_hover_id = 0
+
+
+func _on_slot_focus_entered(slot_id: int) -> void:
+	_slot_focus_id = slot_id
+
+
+func _on_slot_focus_exited(slot_id: int) -> void:
+	if _slot_focus_id == slot_id:
+		_slot_focus_id = 0
 
 
 func _short_timestamp(text: String) -> String:

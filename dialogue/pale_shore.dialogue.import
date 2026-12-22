@@ -1,0 +1,16 @@
+[remap]
+
+importer="dialogue_manager"
+importer_version=18
+type="Resource"
+uid="uid://g08nc35yu6ly"
+path="res://.godot/imported/pale_shore.dialogue-2a114f65a8f9ecacdef3f61aaceec7e0.tres"
+
+[deps]
+
+source_file="res://dialogue/pale_shore.dialogue"
+dest_files=["res://.godot/imported/pale_shore.dialogue-2a114f65a8f9ecacdef3f61aaceec7e0.tres"]
+
+[params]
+
+defaults=true
