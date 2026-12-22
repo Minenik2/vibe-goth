@@ -153,9 +153,16 @@ var _startup_cine_cam: Camera3D = null
 var _startup_shot_dir := ""
 
 const GHOUL_SPAWN := Vector3(0.0, 0.07, -27.3)
-## How near a living ghoul the hunter must be for the bottom-centre lock-on
+## How near a living enemy the hunter must be for the bottom-centre lock-on
 ## prompt to appear (the ghoul itself notices the hunter at 12.5 m).
 const LOCK_HINT_RANGE := 14.0
+## The lock-on prompt is a one-time tutorial hint: it shows on the first enemy
+## encounter of a run for this many seconds, then never returns for later
+## encounters (or after locking on / leaving the enemy).
+const LOCK_HINT_DURATION := 5.0
+var _lock_hint_seen := false
+var _lock_hint_active := false
+var _lock_hint_left := 0.0
 
 
 func _ready() -> void:
@@ -531,7 +538,7 @@ func _process(delta: float) -> void:
 	if not _ending_started and not _cutscene_running and not _dialogue_active and not _startup_running:
 		_play_time += delta
 
-	_sync_combat_hud()
+	_sync_combat_hud(delta)
 	# The score swells into the combat theme while an enemy is engaging and
 	# sinks back into the exploration theme once the fight is over. The combat
 	# score is held through an enemy's death throes.
@@ -1842,7 +1849,7 @@ func _engaged_ghoul_for_bar() -> Node3D:
 	return best
 
 
-func _sync_combat_hud() -> void:
+func _sync_combat_hud(delta: float = 0.0) -> void:
 	if not is_instance_valid(hud) or not is_instance_valid(player):
 		return
 	hud.set_hunter_vitality(player.hp, HunterPlayer.MAX_HP)
@@ -1856,24 +1863,39 @@ func _sync_combat_hud() -> void:
 		hud.set_enemy_bar(bar_enemy.get_enemy_name(), bar_enemy.get_bar_ratio(), true)
 	else:
 		hud.set_enemy_bar("", 0.0, false)
-	_sync_lock_hint()
+	_sync_lock_hint(delta)
 
 
-## Bottom-centre lock-on prompt: shown while a living enemy is within
-## LOCK_HINT_RANGE, the hunter is in control and no lock-on is active. The
-## prompt names whatever input is currently bound to `lock_on`.
-func _sync_lock_hint() -> void:
+## Bottom-centre lock-on prompt: shown only on the first enemy encounter of a
+## run, while a living enemy is within LOCK_HINT_RANGE, the hunter is in
+## control and no lock-on is active. It stays up for LOCK_HINT_DURATION seconds
+## (or until the hunter locks on / leaves), then never appears again for later
+## encounters. The prompt names whatever input is currently bound to `lock_on`.
+func _sync_lock_hint(delta: float = 0.0) -> void:
 	if not is_instance_valid(hud) or not is_instance_valid(player):
 		return
-	var show_hint := false
-	if not _ending_started and not _cutscene_running and not _dialogue_active and not _final_ending \
-			and not player.input_locked and not player._lock_active() and not player.is_ultimate_active():
+	var can_show := not _ending_started and not _cutscene_running and not _dialogue_active \
+			and not _final_ending and not player.input_locked and not player._lock_active() \
+			and not player.is_ultimate_active()
+	var near_enemy := false
+	if can_show:
 		for g in _active_enemies():
 			if not is_instance_valid(g) or not g.is_alive():
 				continue
 			if player.global_position.distance_to(g.global_position) <= LOCK_HINT_RANGE:
-				show_hint = true
+				near_enemy = true
 				break
+	if not _lock_hint_seen:
+		if near_enemy:
+			# First encounter: arm the one-time tutorial prompt.
+			_lock_hint_seen = true
+			_lock_hint_active = true
+			_lock_hint_left = LOCK_HINT_DURATION
+	elif _lock_hint_active:
+		_lock_hint_left -= maxf(delta, 0.0)
+		if not can_show or not near_enemy or _lock_hint_left <= 0.0:
+			_lock_hint_active = false
+	var show_hint := _lock_hint_active and can_show and near_enemy
 	hud.set_lock_hint(show_hint, "%s to lock onto target" % GameSettings.binding_hint_text("lock_on"))
 
 
@@ -3141,6 +3163,11 @@ func _run_combattest() -> void:
 	if player.lock_target != null:
 		player.lock_target = null
 	player.stop_combat()
+	# The lock-on prompt is a one-time tutorial hint: once the first encounter
+	# has shown it, releasing lock / re-approaching must not bring it back.
+	await _wait_frames(4)
+	if hud._lock_hint_show:
+		failures.append("lock-on prompt came back after the first encounter")
 	player.restore_full_health()
 	ghoul.reset_enemy()
 	player.teleport(Vector3(0.0, bridge_y, -24.6), 0.0, -0.10)
@@ -5426,7 +5453,7 @@ func _run_deserttest() -> void:
 	await _wait_frames(8)
 	if not hud._interact_show or not hud.interact_label.text.contains("VIGIL FLAME"):
 		failures.append("checkpoint prompt missing beside the Vigil Flame ('%s')" % hud.interact_label.text)
-	await _send_key(KEY_E)
+	await _send_key(KEY_F)
 	if not _rest_menu_open or not rest_menu.is_open():
 		failures.append("interact at the Vigil Flame did not open the offering menu")
 	if not _checkpoint_rested:
@@ -5713,7 +5740,7 @@ func _run_deserttest() -> void:
 	await _wait_frames(5)
 	if not hud._interact_show or player.input_locked:
 		failures.append("interact prompt did not reappear beside the stranger after load")
-	await _send_key(KEY_E)
+	await _send_key(KEY_F)
 	var wait_open := 0.0
 	while _dialogue_busy and wait_open < 1.0:
 		await get_tree().process_frame
@@ -5752,7 +5779,7 @@ func _run_deserttest() -> void:
 		if spoken_lines < expected_lines and (_final_ending or _ending_started):
 			failures.append("ending began before the last dialogue line (%d/%d)" % [spoken_lines, expected_lines])
 			break
-		await _send_key(KEY_E)
+		await _send_key(KEY_F)
 		var wait_next := 0.0
 		while _dialogue_active and _dialogue_busy and wait_next < 1.0:
 			await get_tree().process_frame

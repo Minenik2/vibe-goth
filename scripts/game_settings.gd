@@ -26,7 +26,7 @@ const BINDINGS := [
 	{"id": "harvest", "label": "ABSORB BLOOD (HOLD)", "keys": [], "mouse": [MOUSE_BUTTON_RIGHT]},
 	{"id": "lock_on", "label": "LOCK ON", "keys": [], "mouse": [MOUSE_BUTTON_MIDDLE]},
 	{"id": "ultimate", "label": "VESPER'S WRATH (ULTIMATE)", "keys": [KEY_Q], "mouse": []},
-	{"id": "interact", "label": "INTERACT", "keys": [KEY_E], "mouse": []},
+	{"id": "interact", "label": "INTERACT", "keys": [KEY_F], "mouse": []},
 	{"id": "pause_menu", "label": "PAUSE MENU", "keys": [KEY_TAB], "mouse": []},
 	{"id": "character_menu", "label": "CHARACTER MENU", "keys": [KEY_C], "mouse": []},
 	{"id": "toggle_filter", "label": "TOGGLE PSX FILTER", "keys": [KEY_F2], "mouse": []},

@@ -204,7 +204,7 @@ func _build() -> void:
 	_leave_btn.pressed.connect(_request_close)
 	buttons.add_child(_leave_btn)
 
-	_hint_label = _label("W / S  ·  CHOOSE        ENTER / E  ·  OFFER        ESC / TAB  ·  RISE", f_caps, 10, Color(0.72, 0.64, 0.60, 0.9), 3, HORIZONTAL_ALIGNMENT_CENTER)
+	_hint_label = _label("W / S  ·  CHOOSE        ENTER / F  ·  OFFER        ESC / TAB  ·  RISE", f_caps, 10, Color(0.72, 0.64, 0.60, 0.9), 3, HORIZONTAL_ALIGNMENT_CENTER)
 	v.add_child(_hint_label)
 
 
@@ -334,6 +334,6 @@ func _input(event: InputEvent) -> void:
 			KEY_DOWN, KEY_S:
 				get_viewport().set_input_as_handled()
 				_select((_selected + 1) % _rows.size())
-			KEY_ENTER, KEY_KP_ENTER, KEY_E, KEY_SPACE:
+			KEY_ENTER, KEY_KP_ENTER, KEY_F, KEY_SPACE:
 				get_viewport().set_input_as_handled()
 				_request_level_up()

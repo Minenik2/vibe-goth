@@ -82,14 +82,16 @@ var _lock_hint_show := false
 var _lock_hint_text := ""
 
 # Combat HUD
+const VitalityFrameScript := preload("res://scripts/vitality_frame.gd")
 var combat_overlay: CombatOverlay
 var vitality_root: Control
-var vitality_bar: ProgressBar
+var vitality_frame
 var vitality_value: Label
-var vitality_fill: StyleBoxFlat
 var progress_label: Label
 var _vitality_shown := 100.0
 var _vitality_target := 100.0
+var _vitality_hp := 100.0
+var _vitality_max := 100.0
 var harvest_panel: PanelContainer
 var harvest_label: Label
 var harvest_bar: ProgressBar
@@ -237,49 +239,40 @@ func _build_combat_overlay() -> void:
 
 
 func _build_health() -> void:
-	# Top-left, where the old title block sat.
+	# Top-left ornate reliquary frame: a circular blood orb holding the
+	# vitality number on the left, joined to a long filigree-framed health bar.
 	vitality_root = Control.new()
 	vitality_root.name = "Vitality"
 	vitality_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vitality_root.anchor_left = 0.0
 	vitality_root.anchor_top = 0.0
-	vitality_root.offset_left = 46
-	vitality_root.offset_top = 36
-	vitality_root.offset_right = 400
-	vitality_root.offset_bottom = 66
+	vitality_root.offset_left = 30
+	vitality_root.offset_top = 18
+	vitality_root.offset_right = 30 + int(VitalityFrameScript.FRAME_SIZE.x)
+	vitality_root.offset_bottom = 18 + int(VitalityFrameScript.FRAME_SIZE.y)
 	add_child(vitality_root)
-	var tag := _label("VITALITY", _spaced(f_caps, 2), 11, C_GOLD, 3)
-	tag.position = Vector2(0, 2)
-	tag.size = Vector2(90, 18)
+	vitality_frame = VitalityFrameScript.new()
+	vitality_frame.name = "VitalityFrame"
+	vitality_frame.f_title = f_title
+	vitality_frame.f_caps = _spaced(f_caps, 2)
+	vitality_frame.position = Vector2.ZERO
+	vitality_frame.size = VitalityFrameScript.FRAME_SIZE
+	vitality_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vitality_root.add_child(vitality_frame)
+	var tag := _label("VITALITY", _spaced(f_caps, 2), 10, C_GOLD, 3, HORIZONTAL_ALIGNMENT_RIGHT)
+	tag.position = Vector2(196, 17)
+	tag.size = Vector2(132, 15)
 	vitality_root.add_child(tag)
-	vitality_bar = ProgressBar.new()
-	vitality_bar.name = "VitalityBar"
-	vitality_bar.position = Vector2(86, 4)
-	vitality_bar.size = Vector2(196, 12)
-	vitality_bar.min_value = 0.0
-	vitality_bar.max_value = 100.0
-	vitality_bar.value = 100.0
-	vitality_bar.show_percentage = false
-	vitality_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vitality_bar.add_theme_stylebox_override("background", _bar_style(Color(0.04, 0.025, 0.05, 0.82), Color(0.62, 0.46, 0.34, 0.55)))
-	vitality_fill = StyleBoxFlat.new()
-	vitality_fill.bg_color = Color(0.72, 0.15, 0.17, 0.96)
-	vitality_fill.border_color = Color(1.0, 0.56, 0.46, 0.40)
-	vitality_fill.border_width_top = 1
-	vitality_fill.border_width_left = 1
-	vitality_fill.border_width_right = 1
-	vitality_fill.set_corner_radius_all(1)
-	vitality_bar.add_theme_stylebox_override("fill", vitality_fill)
-	vitality_root.add_child(vitality_bar)
-	vitality_value = _label("100", f_caps, 13, C_IVORY, 3, HORIZONTAL_ALIGNMENT_RIGHT)
-	vitality_value.position = Vector2(292, 1)
-	vitality_value.size = Vector2(52, 18)
+	vitality_value = _label("100", f_title, 17, C_IVORY, 5, HORIZONTAL_ALIGNMENT_CENTER)
+	vitality_value.position = Vector2(16, 40)
+	vitality_value.size = Vector2(76, 24)
+	vitality_value.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	vitality_root.add_child(vitality_value)
 	# The Pale Shore's hunter progression: soul level and banked blood.
-	progress_label = _label("LEVEL 1   ·   BLOOD 0", _spaced(f_caps, 2), 11, Color(0.82, 0.68, 0.52, 0.95), 3)
+	progress_label = _label("LEVEL 1   ·   BLOOD 0", _spaced(f_caps, 1), 11, Color(0.95, 0.84, 0.68, 0.98), 4, HORIZONTAL_ALIGNMENT_RIGHT)
 	progress_label.name = "Progress"
-	progress_label.position = Vector2(86, 23)
-	progress_label.size = Vector2(300, 18)
+	progress_label.position = Vector2(158, 79)
+	progress_label.size = Vector2(170, 16)
 	progress_label.visible = false
 	vitality_root.add_child(progress_label)
 
@@ -848,11 +841,11 @@ func _process(delta: float) -> void:
 	if is_instance_valid(enemy_root):
 		_enemy_bar_alpha = move_toward(_enemy_bar_alpha, 1.0 if _enemy_bar_show else 0.0, delta * 3.2)
 		enemy_root.modulate.a = _enemy_bar_alpha
-	if vitality_bar != null:
+	if vitality_frame != null:
 		_vitality_shown = lerpf(_vitality_shown, _vitality_target, 1.0 - exp(-delta * 9.0))
 		if absf(_vitality_shown - _vitality_target) < 0.05:
 			_vitality_shown = _vitality_target
-		vitality_bar.value = _vitality_shown
+		vitality_frame.set_state(_vitality_shown / 100.0, _vitality_hp, _vitality_max)
 
 
 func set_relic_tracker_visible(shown: bool) -> void:
@@ -867,12 +860,13 @@ func set_relic_count(collected: int, total: int) -> void:
 
 
 func set_hunter_vitality(hp_now: float, max_hp: float) -> void:
-	_vitality_target = clampf(hp_now / maxf(max_hp, 1.0), 0.0, 1.0) * 100.0
+	_vitality_hp = maxf(hp_now, 0.0)
+	_vitality_max = maxf(max_hp, 1.0)
+	_vitality_target = clampf(_vitality_hp / _vitality_max, 0.0, 1.0) * 100.0
 	if vitality_value != null:
-		vitality_value.text = str(int(ceil(maxf(hp_now, 0.0))))
-	if vitality_fill != null:
-		var low := _vitality_target <= 30.0
-		vitality_fill.bg_color = Color(0.92, 0.24, 0.18, 0.98) if low else Color(0.72, 0.15, 0.17, 0.96)
+		vitality_value.text = str(int(ceil(_vitality_hp)))
+	if vitality_frame != null:
+		vitality_frame.set_state(_vitality_shown / 100.0, _vitality_hp, _vitality_max)
 
 
 func set_enemy_bar(title: String, ratio: float, show_bar: bool) -> void:
@@ -889,8 +883,8 @@ func set_ultimate(energy_ratio: float, ready: bool, cooldown_seconds: float, key
 		ultimate_gauge.set_state(energy_ratio, ready, cooldown_seconds, key_text, active)
 
 
-## Bottom-centre lock-on prompt shown while a living ghoul is nearby and the
-## hunter has not locked on yet.
+## Bottom-centre lock-on prompt. Main only raises it on the first enemy
+## encounter of a run (a one-time tutorial hint) while no lock-on is active.
 func set_lock_hint(shown: bool, text: String = "") -> void:
 	if text != "":
 		_lock_hint_text = text

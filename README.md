@@ -44,13 +44,13 @@ addon). The only bundled media are the hand-made score and sword/impact/footstep
 | **C** / **Esc** / **Tab** (character menu) | Close the character menu and resume the hunt |
 | **Esc** or **F1** | Release / recapture the mouse cursor |
 | **Left mouse** (cursor released) | Recapture the mouse |
-| **E** | Interact: speak with the stranger in the ruin, advance dialogue, or rest at the Vigil Flame |
+| **F** | Interact: speak with the stranger in the ruin, advance dialogue, or rest at the Vigil Flame |
 | **Right mouse** (hold) | Absorb blood from a fallen enemy's husk (stand beside it and hold for ~1.35 s) |
 | **F2** | Toggle the PS2-style pixelation / posterization filter (world and character-menu stage) |
 | **R** | Begin again (after the final ending) |
 
 At the Vigil Flame's **OFFER BLOOD** screen: **W / S**, arrow keys or the mouse select an
-attribute, **Enter** or **E** (or the **OFFER BLOOD** button) spends blood to raise it, and
+attribute, **Enter** or **F** (or the **OFFER BLOOD** button) spends blood to raise it, and
 **Esc** or **Tab** (or **RISE**) closes the screen.
 
 These are the default bindings. Every action except **Mouse** look, **Mouse wheel** zoom,
@@ -72,7 +72,7 @@ continuous ~7 second take that opens high over the southern rim with the blood m
 spires and the graveyard spread out ahead, drifts down to the processional way and follows the
 hunter as he walks north between the braziers into the outskirts of Chaythe, finally settling
 exactly onto the over-the-shoulder gameplay camera at the spawn point before the HUD and control are
-handed back. The opening is skippable in two stages — **Enter**, **Space**, **Esc**, **E** or any
+handed back. The opening is skippable in two stages — **Enter**, **Space**, **Esc**, **F** or any
 press during the quote cuts the card short into the cinematic, and a press during the cinematic
 ends it immediately at the spawn point. Restarting after the ending (*Begin again*) replays the
 same quote and arrival; loading a save skips both straight into the saved world. Pressing **Tab**
@@ -235,7 +235,7 @@ dark horse and its cloaked rider dot the dunes. The chapter card fades in and th
 reads **FIND THE RUIN**.
 
 - **The Vigil Flame** shrine stands at the crossroads of the shore, ringed by a stepped
-  plinth, a coiled sword and a crimson-gold flame. Walk up and press **E** to rest: vitality is
+  plinth, a coiled sword and a crimson-gold flame. Walk up and press **F** to rest: vitality is
   restored, the flame becomes your respawn point, every scorpion on the shore returns fresh and
   buried to its ambush post, and the **OFFER BLOOD** screen opens.
 - **D&D-style leveling**: the HUD shows *LEVEL n · BLOOD n*. Each slain scorpion leaves its husk
@@ -259,7 +259,7 @@ reads **FIND THE RUIN**.
   shore spawn — with the scorpions reset.)
 - Follow the pilgrim road to the ruined stone sanctuary at the foot of the ark. Stepping inside
   marks the ruin as found and updates the quest to **SPEAK TO THE STRANGER**.
-- Beside the lantern in the ruin stands a cloaked stranger. Press **E** (or your bound
+- Beside the lantern in the ruin stands a cloaked stranger. Press **F** (or your bound
   `interact` key) when the prompt appears to talk. His conversation is authored in
   **Dialogue Manager** (`dialogue/pale_shore.dialogue`, cue `pale_shore`): `main.gd` fetches
   each `DialogueLine` from the addon, the prompt switches from **CONTINUE** to **END** on the
@@ -309,9 +309,11 @@ it down before it wears you out. Its death is what parts the cathedral doors.
 ### Lock-on
 
 Press **middle mouse** to lock on to the nearest enemy in front of the hunter (up to 28 m).
-As you approach a living ghoul, a prompt appears at the bottom centre of the screen — by
-default *"middle mouse button to lock onto target"* — naming whatever input is currently bound
-to lock-on. It fades away once you lock on (or when the ghoul is dead or out of range).
+The first time you approach a living enemy, a prompt appears at the bottom centre of the screen
+— by default *"middle mouse button to lock onto target"* — naming whatever input is currently
+bound to lock-on. It stays up for a few seconds (or until you lock on / back away), then it is
+gone for good: **the lock-on tooltip only appears once per run**, never again on later enemy
+encounters.
 The camera swings over the right shoulder so the ghoul sits near the centre of the screen
 with a slowly turning crimson reticle drawn on it; mouse look is suspended, the hunter
 strafes while still facing the target, and every attack lunges straight at it.
@@ -375,7 +377,10 @@ five-hit string fells it from full. Hits 1–3 flinch the ghoul (brief stagger a
 but they never cancel a blow it has already started); hit 4 staggers it longer; hit 5
 flings it back and staggers it for almost a second. Every strike pops an escalating,
 colour-coded damage number over the ghoul and drains the top-centre enemy bar; the hunter's
-own vitality sits in the top-left corner.
+own vitality sits in the top-left corner inside an ornate silver reliquary frame — a round
+blood-orb medallion with the current vitality number, joined to a long filigree-framed crimson
+bar with engraved bead rails, feather fronds and scrollwork (drawn procedurally in
+`scripts/vitality_frame.gd`).
 
 ### Dodge
 
@@ -593,7 +598,7 @@ scripts/
                        Master/Sound/Music bus volumes saved to user://audio_settings.cfg
   collectible.gd       CrimsonRelic (parked relic hunt, kept for future use): crystals,
                        rune ring, beacon, motes, pickup FX
-  hud.gd               Top-left hunter vitality bar and LEVEL/BLOOD progress label,
+  hud.gd               Top-left hunter vitality reliquary and LEVEL/BLOOD progress label,
                        bottom-right ultimate gauge (UltimateGauge), bottom-centre lock-on
                        prompt (reflects the lock_on binding), gate
                        banner, intro fade and Genesis 9:5 quote card (deferred while the title
@@ -604,6 +609,9 @@ scripts/
                        relic tracker and relic-claim toast are still built
                        but the tracker stays hidden while the hunt is parked
   relic_pips.gd        Custom-drawn diamond progress widget (parked with the relic hunt)
+  vitality_frame.gd    VitalityFrame: custom-drawn ornate gothic top-left vitality display —
+                       silver medallion blood orb holding the vitality number, framed crimson
+                       bar, bead rails, feather fronds, scrolls and gems
   ultimate_gauge.gd    UltimateGauge: custom-drawn circular bottom-right ultimate dial with
                        charge arc, ornate rings, Vesper star, cooldown seconds and key badge
   ps2_post.gd          PS2 presentation pass: virtual pixel grid + posterization
@@ -674,7 +682,8 @@ godot.exe --headless --path . -- --selftest
 godot.exe --headless --path . -- --walktest
 
 # Combat test: checks the HUD layout (no title block or hint panel, vitality
-# top-left, lock-on prompt shown near the ghoul and hidden while locked on),
+# top-left, lock-on prompt shown near the ghoul, hidden while locked on and
+# never returning on the next encounter),
 # locks onto the bridge ghoul and checks the raised camera convergence, a ghoul
 # hit on the hunter, that the ghoul can follow the hunter off the bridge, dodge
 # i-frames negating a blow, Shift held through a roll snapping straight into a
