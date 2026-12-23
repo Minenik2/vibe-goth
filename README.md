@@ -152,14 +152,15 @@ like *Zenless Zone Zero*: the new page fades in with a brief gold flash, the sta
   3. **ULTIMATE UPGRADE** – upgrades Vesper's Wrath (wider reach, greater ruin) (`1 / 3`).
   4. **LAST SHOT** – *"Firing your last shot deals 10% additional damage."* (`1 / 1`).
 
-  The arc decoration takes cues from gothic rose-window etching: a dark crescent plate split
-  into alternating rose-window fan panes, a colonnade of pointed arches along the inner gallery,
-  a bold spiked outer rim of alternating gothic crockets, small inner thorn teeth, rosette
-  pendants, and wrought-iron filigree spiral scrolls, barbed spurs and spear-leaves sweeping
-  from both ends. Each medallion is an ivory-and-silver disc set in a dark gear-toothed ring
-  with face-rim tracery and a procedural ink emblem (blade, revolver, wrath burst, last round),
-  name and rank caption on a dark plaque; hovering lights it up, and **W** / **S** moves the
-  highlight without opening anything. **Clicking a medallion is the only thing that expands the
+  The arc is drawn as a pair of **black-ink wings**: layered rows of tapered feather blades
+  (long trailing primaries, secondaries and short coverts) sweep along each half of the
+  crescent, with long feather blades fanning past both wing tips. The wings meet at the bottom
+  centre around a ragged **ink splatter** (dripping spikes, droplets and streaks) pierced by a
+  small ornate gothic **sword** (swept quillons, diamond pommel, dark blade) pointing down
+  between them. Each medallion is an ivory-and-silver disc set in a dark ring of alternating
+  spikes with a procedural ink emblem (blade, revolver, wrath burst, last round), name and
+  rank caption on a dark plaque; hovering lights it up, and **W** / **S** moves the highlight
+  without opening anything. **Clicking a medallion is the only thing that expands the
   UI**: the arc slides left (and the camera eases the hunter left with it) while a gothic
   **detail panel slides in on the right** with the talent name, category, **Lv.** readout,
   **ABOUT** / **DETAILS** tabs, lore text, rank-effect lines, blood cost, level requirement and
@@ -554,13 +555,13 @@ Combat constants live at the top of their scripts:
   `_apply_showcase`: `character`, `weapon`, `gear`, `talents`; `""` returns to normal play
   animation).
 - `scripts/talent_arc.gd` – `TalentArc` full-screen procedural constellation for the Talents
-  page: four circular medallions in gear-toothed rings on a crescent fan (`MAIN_ANGLES_DEG`,
-  ivory faces, silver rims, ink blade / revolver / wrath-burst / last-round emblems), a
-  rose-window fan band with pointed gothic arcade, spiked outer crockets and inner thorns,
-  rosette pendants, wrought-iron scroll and barbed-spur flourishes at the ends, decorative
-  chains of small star-nodes, rank captions on dark plaques that swap to compact pills when
-  expanded, hover glow, click/hover hit-testing (`get_node_center`, `node_at`) and `set_expand`
-  to slide left for the detail panel.
+  page: four circular medallions in spiked rings on a crescent fan (`MAIN_ANGLES_DEG`, ivory
+  faces, silver rims, ink blade / revolver / wrath-burst / last-round emblems), drawn as a pair
+  of layered ink wings (`_draw_wing_feathers`, `_draw_wing_tip_blades`) meeting at an ink
+  splatter (`_draw_ink_splatter`) around a central gothic sword (`_draw_center_sword`), rank
+  captions on dark plaques that swap to compact pills when expanded, hover glow, click/hover
+  hit-testing (`get_node_center`, `node_at`) and `set_expand` to slide left for the detail
+  panel.
 - `scripts/save_system.gd` — `SaveSystem`: `SAVE_PATH`, `SAVE_VERSION`, `MAX_SLOTS` and the
   multi-slot helpers (`list_slots`, `latest_slot_id`, `get_slot_info`, `load_slot`,
   `create_slot`, `save_slot`, `delete_slot`, `delete_all`, `has_save`); `main.gd` builds and
@@ -641,8 +642,8 @@ scripts/
                        CHARACTER / WEAPON / GEAR / TALENTS tabs with per-tab camera rigs,
                        showcase poses, D&D attribute stats, five-hit chain, attire and the
                        Talents overlay (full-screen arc + on-click slide-in detail panel)
-  talent_arc.gd        TalentArc: procedural gothic rose-window crescent constellation of four
-                       spiked/gear-ringed skill medallions, scrollwork and star-node chains
+  talent_arc.gd        TalentArc: procedural ink-wing crescent of four spiked-ring skill
+                       medallions, layered feathers, central gothic sword and ink splatter
   blood_harvest_fx.gd  BloodHarvestFX: crimson droplets and glow streaming from a fallen
                        husk into the hunter's left hand during absorption
   scorpion.gd          DesertScorpion: procedural chitin armoured ambusher (pincers, legs,
