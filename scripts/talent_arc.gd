@@ -36,11 +36,16 @@ var expand_amount := 0.0
 
 var _hover_index := -1
 var _t := 0.0
+var _caption_style: StyleBoxFlat
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	set_process(true)
+	_caption_style = StyleBoxFlat.new()
+	_caption_style.bg_color = Color(0.028, 0.024, 0.062, 0.62)
+	_caption_style.set_border_width_all(1)
+	_caption_style.set_corner_radius_all(10)
 
 
 func set_talent_data(data: Array, title_font: Font, caps_font: Font, caps_small_font: Font, body_i_font: Font) -> void:
@@ -117,7 +122,7 @@ func get_node_center(index: int) -> Vector2:
 
 
 func node_at(local_pos: Vector2) -> int:
-	var hit_r := _node_radius() + 12.0
+	var hit_r := _node_radius() + 18.0
 	for i in range(mini(talent_data.size(), MAIN_ANGLES_DEG.size())):
 		if local_pos.distance_to(get_node_center(i)) <= hit_r:
 			return i
@@ -154,72 +159,58 @@ func _draw() -> void:
 	var c := _arc_center()
 	var r := _arc_radius()
 	var nr := _node_radius()
-	var a0 := deg_to_rad(156.0)
-	var a1 := deg_to_rad(24.0)
+	var a0 := deg_to_rad(158.0)
+	var a1 := deg_to_rad(22.0)
 	var pulse := 0.5 + 0.5 * sin(_t * 2.6)
 	var selected_accent := C_GOLD
 	if selected_index >= 0 and selected_index < talent_data.size():
 		selected_accent = talent_data[selected_index].get("accent", C_GOLD)
+	var ink_line := Color(0.88, 0.84, 0.93, 0.60)
+	var gold_line := Color(0.86, 0.74, 0.52, 0.52)
+	var deep := Color(0.045, 0.040, 0.105, 0.95)
 
 	# ---- Soft outer aura behind the crescent --------------------------------
-	for layer in range(4):
-		var rr := r + 76.0 - float(layer) * 20.0
-		draw_arc(c, rr, a0, a1, 64, Color(0.36, 0.38, 0.72, 0.045 + 0.015 * float(layer)), 34.0, true)
+	for layer in range(5):
+		var rr := r + 108.0 - float(layer) * 16.0
+		draw_arc(c, rr, a0 - 0.03, a1 + 0.03, 72, Color(0.36, 0.38, 0.72, 0.030 + 0.012 * float(layer)), 22.0, true)
 
-	# ---- Ornate fan band with a scalloped inner edge -------------------------
-	var band := PackedVector2Array()
-	var seg := 56
-	for i in range(seg + 1):
-		var t := float(i) / float(seg)
-		var a := lerpf(a0, a1, t)
-		band.append(c + Vector2(cos(a), sin(a)) * (r + 60.0))
-	for i in range(seg + 1):
-		var t2 := 1.0 - float(i) / float(seg)
-		var a2 := lerpf(a0, a1, t2)
-		var wave := 0.5 + 0.5 * sin(t2 * PI * 14.0)
-		var rad := r - 66.0 - 22.0 * wave
-		band.append(c + Vector2(cos(a2), sin(a2)) * rad)
-	draw_colored_polygon(band, Color(0.050, 0.050, 0.125, 0.74))
+	# ---- Main crescent plate: dark gothic ink field --------------------------
+	draw_colored_polygon(_band_poly(c, r - 98.0, r + 66.0, a0, a1, 64), Color(0.050, 0.048, 0.120, 0.76))
+	draw_colored_polygon(_band_poly(c, r - 48.0, r + 54.0, a0, a1, 64), Color(0.078, 0.074, 0.172, 0.56))
+	draw_colored_polygon(_band_poly(c, r - 90.0, r - 50.0, a0, a1, 64), Color(0.038, 0.035, 0.095, 0.84))
 
-	# Inner darker fan core.
-	var core := PackedVector2Array()
-	for i in range(seg + 1):
-		var t3 := float(i) / float(seg)
-		var a3 := lerpf(deg_to_rad(148.0), deg_to_rad(32.0), t3)
-		core.append(c + Vector2(cos(a3), sin(a3)) * (r + 38.0))
-	for i in range(seg + 1):
-		var t4 := 1.0 - float(i) / float(seg)
-		var a4 := lerpf(deg_to_rad(148.0), deg_to_rad(32.0), t4)
-		core.append(c + Vector2(cos(a4), sin(a4)) * (r - 44.0))
-	draw_colored_polygon(core, Color(0.075, 0.072, 0.165, 0.55))
+	# ---- Rose-window fan panes radiating through the band --------------------
+	_draw_fan_panes(c, r, a0, a1, r - 46.0, r + 54.0)
 
-	# Celestial rails and ticks.
-	draw_arc(c, r + 60.0, a0, a1, 64, Color(0.68, 0.68, 0.88, 0.34), 1.6, true)
-	draw_arc(c, r + 50.0, a0, a1, 64, Color(0.88, 0.80, 0.62, 0.28), 1.2, true)
-	draw_arc(c, r + 5.0, a0, a1, 64, Color(0.62, 0.62, 0.84, 0.18), 1.2, true)
-	draw_arc(c, r - 44.0, deg_to_rad(148.0), deg_to_rad(32.0), 64, Color(0.70, 0.68, 0.88, 0.26), 1.3, true)
-	draw_arc(c, r - 74.0, deg_to_rad(140.0), deg_to_rad(40.0), 64, Color(0.60, 0.58, 0.78, 0.18), 1.0, true)
-	for k in range(38):
-		var ta := lerpf(a0 + 0.06, a1 - 0.06, float(k) / 37.0)
-		var dirv := Vector2(cos(ta), sin(ta))
-		var r_in := r + 50.0
-		var r_out := r + (60.0 if k % 3 == 0 else 55.0)
-		draw_line(c + dirv * r_in, c + dirv * r_out, Color(0.80, 0.78, 0.95, 0.30), 1.0, true)
-		if k % 4 == 2:
-			var dp := c + dirv * (r - 55.0)
-			_diamond(dp, 2.6, Color(0.78, 0.74, 0.90, 0.40))
+	# ---- Gothic arcade along the inner gallery -------------------------------
+	_draw_gothic_arcade(c, r, a0, a1)
+
+	# ---- Inner spiked crescent silhouette (thorns facing the hollow) --------
+	_draw_inner_thorns(c, r, a0, a1, deep, ink_line)
+
+	# ---- Spiked outer crescent rim (gothic crockets) -------------------------
+	_draw_spiked_rim(c, r, a0, a1, deep, ink_line)
+
+	# ---- Filigree scrolls and barbed spurs at both arc ends ------------------
+	_draw_end_flourish(c, r, -1, ink_line, gold_line)
+	_draw_end_flourish(c, r, 1, ink_line, gold_line)
+
+	# ---- Rosette pendants along the inner gallery ----------------------------
+	for ang_deg in [129.0, 90.0, 51.0]:
+		var rp := _at(c, deg_to_rad(float(ang_deg)), r - 70.0)
+		_draw_rosette(rp, 12.5, 8, ink_line, Color(0.90, 0.86, 0.80, 0.88), gold_line)
 
 	# ---- Constellation chains of small nodes --------------------------------
-	_draw_small_chain(c, r, [135.0, 129.5, 124.0], 0.745, 12.0, selected_accent, false)
-	_draw_small_chain(c, r, [123.5, 118.5, 113.5], 0.60, 9.0, selected_accent, true)
-	_draw_small_chain(c, r, [45.0, 50.5, 56.0], 0.745, 12.0, selected_accent, false)
-	_draw_small_chain(c, r, [56.5, 61.5, 66.5], 0.60, 9.0, selected_accent, true)
-	_draw_small_chain(c, r, [90.0, 90.0, 90.0], 0.78, 11.0, selected_accent, false, [0.0, -48.0, -96.0])
+	_draw_small_chain(c, r, [135.0, 129.5, 124.0], 0.745, 11.0, selected_accent, false)
+	_draw_small_chain(c, r, [123.5, 118.5, 113.5], 0.60, 8.5, selected_accent, true)
+	_draw_small_chain(c, r, [45.0, 50.5, 56.0], 0.745, 11.0, selected_accent, false)
+	_draw_small_chain(c, r, [56.5, 61.5, 66.5], 0.60, 8.5, selected_accent, true)
+	_draw_small_chain(c, r, [90.0, 90.0, 90.0], 0.78, 10.5, selected_accent, false, [0.0, -48.0, -96.0])
 	# Fine rays from the central chain toward the arc hollow.
 	for k in range(9):
 		var ra := lerpf(deg_to_rad(108.0), deg_to_rad(72.0), float(k) / 8.0)
-		var p0 := c + Vector2(cos(ra), sin(ra)) * (r * 0.24)
-		var p1 := c + Vector2(cos(ra), sin(ra)) * (r * 0.36)
+		var p0 := _at(c, ra, r * 0.24)
+		var p1 := _at(c, ra, r * 0.36)
 		draw_line(p0, p1, Color(0.72, 0.72, 0.90, 0.14), 1.0, true)
 
 	# ---- Main talent medallions ---------------------------------------------
@@ -231,11 +222,179 @@ func _draw() -> void:
 		var hovered := i == _hover_index
 		_draw_medallion(p, nr, str(info.get("emblem", "blade")), accent, selected, hovered, pulse, info)
 
-	# Subtle lower vignette keeps labels legible over the 3D stage.
 	for i in range(mini(talent_data.size(), MAIN_ANGLES_DEG.size())):
 		var p2 := get_node_center(i)
 		var accent2: Color = talent_data[i].get("accent", C_GOLD)
 		_draw_node_caption(i, p2, nr, accent2)
+
+
+func _at(c: Vector2, ang: float, rad: float) -> Vector2:
+	return c + Vector2(cos(ang), sin(ang)) * rad
+
+
+func _band_poly(c: Vector2, r_in: float, r_out: float, a_start: float, a_end: float, seg: int = 48) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for i in range(seg + 1):
+		var a := lerpf(a_start, a_end, float(i) / float(seg))
+		pts.append(_at(c, a, r_out))
+	for i in range(seg + 1):
+		var a2 := lerpf(a_end, a_start, float(i) / float(seg))
+		pts.append(_at(c, a2, r_in))
+	return pts
+
+
+func _draw_fan_panes(c: Vector2, r: float, a0: float, a1: float, r_in: float, r_out: float) -> void:
+	# Alternating stained-glass wedges like the spokes of a rose window.
+	var panes := 28
+	for k in range(panes):
+		var aa := lerpf(a0, a1, float(k) / float(panes))
+		var ab := lerpf(a0, a1, float(k + 1) / float(panes))
+		if k % 2 == 0:
+			draw_colored_polygon(_band_poly(c, r_in, r_out, aa, ab, 3), Color(0.78, 0.74, 0.92, 0.045))
+		else:
+			draw_colored_polygon(_band_poly(c, r_in, r_out, aa, ab, 3), Color(0.02, 0.018, 0.06, 0.13))
+	for k in range(panes + 1):
+		var ang := lerpf(a0, a1, float(k) / float(panes))
+		var major := k % 4 == 0
+		var line_col := Color(0.84, 0.80, 0.94, 0.34) if major else Color(0.74, 0.70, 0.90, 0.16)
+		draw_line(_at(c, ang, r_in), _at(c, ang, r_out), line_col, 1.5 if major else 1.0, true)
+		if major and k > 0 and k < panes:
+			_diamond(_at(c, ang, r_out - 12.0), 3.0, Color(0.94, 0.86, 0.70, 0.55))
+			_diamond(_at(c, ang, r_in + 12.0), 2.4, Color(0.82, 0.76, 0.92, 0.38))
+	# Concentric tracery rails framing the panes.
+	draw_arc(c, r_out, a0, a1, 64, Color(0.86, 0.82, 0.95, 0.42), 1.5, true)
+	draw_arc(c, r_out - 1.0, a0, a1, 64, Color(0.30, 0.28, 0.50, 0.55), 1.0, true)
+	draw_arc(c, r_in, a0, a1, 64, Color(0.80, 0.76, 0.94, 0.36), 1.2, true)
+
+
+func _draw_gothic_arcade(c: Vector2, r: float, a0: float, a1: float) -> void:
+	# A colonnade of pointed gothic arches along the inner gallery.
+	var count := 22
+	var r_base := r - 46.0
+	var r_top := r - 86.0
+	var arch_col := Color(0.86, 0.82, 0.95, 0.42)
+	for k in range(count):
+		var aa := lerpf(a0 + 0.06, a1 - 0.06, float(k) / float(count))
+		var ab := lerpf(a0 + 0.06, a1 - 0.06, float(k + 1) / float(count))
+		var am := (aa + ab) * 0.5
+		var tip := _at(c, am, r_top - 8.0)
+		var pts := PackedVector2Array([
+			_at(c, aa, r_base),
+			_at(c, lerpf(aa, am, 0.55), r_top + 4.0),
+			_at(c, lerpf(aa, am, 0.88), r_top - 2.0),
+			tip,
+			_at(c, lerpf(am, ab, 0.12), r_top - 2.0),
+			_at(c, lerpf(am, ab, 0.45), r_top + 4.0),
+			_at(c, ab, r_base),
+		])
+		draw_polyline(pts, arch_col, 1.4, true)
+		if k % 2 == 0:
+			_diamond(_at(c, am, r_top + 17.0), 2.6, Color(0.92, 0.84, 0.68, 0.50))
+
+
+func _draw_inner_thorns(c: Vector2, r: float, a0: float, a1: float, deep: Color, line_col: Color) -> void:
+	# Small dark thorn teeth projecting from the inner rim toward the hunter.
+	var base_r := r - 96.0
+	var count := 17
+	for k in range(count):
+		var t := (float(k) + 0.5) / float(count)
+		var ang := lerpf(a0 + 0.05, a1 - 0.05, t)
+		var long_thorn := k % 2 == 0
+		var length := 16.0 if long_thorn else 9.0
+		var half := deg_to_rad(0.9 if long_thorn else 0.65)
+		var p_l := _at(c, ang - half, base_r + 2.0)
+		var p_r := _at(c, ang + half, base_r + 2.0)
+		var tip := _at(c, ang, base_r - length)
+		draw_colored_polygon(PackedVector2Array([p_l, tip, p_r]), deep)
+		draw_polyline(PackedVector2Array([p_l, tip, p_r]), Color(line_col.r, line_col.g, line_col.b, 0.34), 1.0, true)
+
+
+func _draw_spiked_rim(c: Vector2, r: float, a0: float, a1: float, deep: Color, line_col: Color) -> void:
+	# Bold dark crescent rim crowned with alternating gothic crockets.
+	var base_r := r + 62.0
+	draw_colored_polygon(_band_poly(c, base_r - 8.0, base_r + 3.0, a0, a1, 64), deep)
+	draw_arc(c, base_r + 3.0, a0, a1, 64, Color(line_col.r, line_col.g, line_col.b, 0.42), 1.3, true)
+	draw_arc(c, base_r - 8.0, a0, a1, 64, Color(0.80, 0.76, 0.92, 0.24), 1.0, true)
+	var count := 19
+	for k in range(count):
+		var t := (float(k) + 0.5) / float(count)
+		var ang := lerpf(a0 + 0.035, a1 - 0.035, t)
+		var long_spike := k % 2 == 0
+		var length := 38.0 if long_spike else 21.0
+		var half := deg_to_rad(1.30 if long_spike else 1.0)
+		var p_l := _at(c, ang - half, base_r + 2.0)
+		var p_r := _at(c, ang + half, base_r + 2.0)
+		var mid_l := _at(c, ang - half * 1.45, base_r + length * 0.44)
+		var mid_r := _at(c, ang + half * 1.45, base_r + length * 0.44)
+		var tip := _at(c, ang, base_r + length)
+		draw_colored_polygon(PackedVector2Array([p_l, mid_l, tip, mid_r, p_r]), deep)
+		draw_polyline(PackedVector2Array([p_l, mid_l, tip, mid_r, p_r]),
+			Color(line_col.r, line_col.g, line_col.b, 0.60 if long_spike else 0.42), 1.2, true)
+		if long_spike:
+			_diamond(_at(c, ang, base_r + 6.0), 3.0, Color(0.90, 0.82, 0.68, 0.50))
+
+
+func _draw_scroll(origin: Vector2, scale: float, start_ang: float, turn_dir: float, line_col: Color, accent: Color) -> void:
+	var pts := PackedVector2Array()
+	var steps := 36
+	for i in range(steps + 1):
+		var t := float(i) / float(steps)
+		var ang := start_ang + turn_dir * t * TAU * 1.45
+		var rad := scale * (0.16 + 2.4 * pow(1.0 - t, 1.25))
+		pts.append(origin + Vector2(cos(ang), sin(ang)) * rad)
+	draw_polyline(pts, Color(0.02, 0.015, 0.045, 0.80), 5.4, true)
+	draw_polyline(pts, line_col, 2.1, true)
+	draw_polyline(pts, Color(accent.r, accent.g, accent.b, 0.40), 0.9, true)
+
+
+func _draw_end_flourish(c: Vector2, r: float, side: int, line_col: Color, accent: Color) -> void:
+	# Wrought-iron curls, a barbed spur and a spear-leaf at an arc end.
+	var base_ang := deg_to_rad(158.0) if side < 0 else deg_to_rad(22.0)
+	var dir_in := float(side)
+	var start := _at(c, base_ang + dir_in * 0.06, r + 52.0)
+	var end := _at(c, base_ang - dir_in * 0.12, r + 94.0)
+	var ctrl := _at(c, base_ang - dir_in * 0.02, r + 88.0)
+	var stem := PackedVector2Array()
+	for i in range(15):
+		var t := float(i) / 14.0
+		stem.append(start.lerp(ctrl, t).lerp(ctrl.lerp(end, t), t))
+	draw_polyline(stem, Color(0.02, 0.015, 0.045, 0.80), 5.0, true)
+	draw_polyline(stem, line_col, 2.0, true)
+	# Little barbs / leaves curling off the spur.
+	for k in range(3):
+		var idx := 4 + k * 3
+		var bpos := stem[idx]
+		var bdir := (stem[idx + 1] - stem[idx - 1]).normalized()
+		var nrm := Vector2(-bdir.y, bdir.x) * dir_in
+		var leaf_tip := bpos + bdir * 10.0 + nrm * 13.0
+		var leaf := PackedVector2Array([bpos - bdir * 5.0, leaf_tip, bpos + bdir * 5.0])
+		draw_colored_polygon(leaf, Color(0.05, 0.045, 0.11, 0.92))
+		draw_polyline(PackedVector2Array([leaf[0], leaf[1], leaf[2]]), Color(line_col.r, line_col.g, line_col.b, 0.58), 1.2, true)
+	# Spiral filigree curls at the root of the rim.
+	var curl_a := _at(c, base_ang + dir_in * 0.05, r + 24.0)
+	_draw_scroll(curl_a, 10.5, base_ang + dir_in * PI * 0.5, dir_in * 1.0, line_col, accent)
+	var curl_b := _at(c, base_ang - dir_in * 0.08, r - 30.0)
+	_draw_scroll(curl_b, 7.5, base_ang - dir_in * PI * 0.5, -dir_in * 1.0, line_col, accent)
+	# Long spear-leaf tucked into the outer rim.
+	var leaf_a := _at(c, base_ang + dir_in * 0.06, r + 68.0)
+	var leaf_tip2 := _at(c, base_ang - dir_in * 0.24, r + 96.0)
+	var leaf_b := _at(c, base_ang - dir_in * 0.04, r + 66.0)
+	draw_colored_polygon(PackedVector2Array([leaf_a, leaf_tip2, leaf_b]), Color(0.045, 0.04, 0.105, 0.95))
+	draw_polyline(PackedVector2Array([leaf_a, leaf_tip2, leaf_b]), Color(line_col.r, line_col.g, line_col.b, 0.62), 1.3, true)
+
+
+func _draw_rosette(p: Vector2, rad: float, petals: int, line_col: Color, fill_col: Color, accent: Color) -> void:
+	draw_circle(p + Vector2(1.0, 1.5), rad + 2.4, Color(0.0, 0.0, 0.0, 0.50))
+	draw_circle(p, rad + 1.6, Color(0.045, 0.040, 0.105, 0.96))
+	draw_arc(p, rad + 1.2, 0.0, TAU, 28, line_col, 1.3, true)
+	for k in range(petals):
+		var a := float(k) * TAU / float(petals) + 0.2
+		var dirv := Vector2(cos(a), sin(a))
+		var pp := p + dirv * (rad * 0.58)
+		draw_circle(pp, rad * 0.25, fill_col)
+		draw_arc(pp, rad * 0.25, 0.0, TAU, 12, Color(line_col.r, line_col.g, line_col.b, 0.70), 1.0, true)
+	draw_circle(p, rad * 0.28, fill_col)
+	draw_circle(p, rad * 0.13, accent)
 
 
 func _draw_small_chain(c: Vector2, r: float, angles_deg: Array, radius_frac: float, node_r: float, accent: Color, dark_set: bool, radii_offsets: Array = [0.0, 0.0, 0.0]) -> void:
@@ -261,11 +420,33 @@ func _draw_small_chain(c: Vector2, r: float, angles_deg: Array, radius_frac: flo
 			draw_circle(p, maxf(node_r * 0.24, 1.4), Color(accent.r, accent.g, accent.b, 0.85))
 
 
+func _draw_medallion_gear(p: Vector2, r: float, lit: float, accent: Color) -> void:
+	# Dark gear-wheel ring with alternating teeth, echoing the rose-window
+	# wheels in the ornament reference.
+	draw_circle(p, r + 8.0, Color(0.035, 0.030, 0.085, 0.96))
+	var teeth := 24
+	for k in range(teeth):
+		var a := float(k) * TAU / float(teeth)
+		var w := TAU / float(teeth) * 0.30
+		var r0 := r + 7.0
+		var r1 := r + (15.5 if k % 2 == 0 else 12.0)
+		var d0 := Vector2(cos(a - w), sin(a - w))
+		var d1 := Vector2(cos(a - w * 0.72), sin(a - w * 0.72))
+		var d2 := Vector2(cos(a + w * 0.72), sin(a + w * 0.72))
+		var d3 := Vector2(cos(a + w), sin(a + w))
+		var poly := PackedVector2Array([p + d0 * r0, p + d1 * r1, p + d2 * r1, p + d3 * r0])
+		draw_colored_polygon(poly, Color(0.045, 0.040, 0.10, 0.96).lerp(Color(0.10, 0.085, 0.16, 0.97), 0.55 * lit))
+		var edge := Color(0.82, 0.78, 0.92, 0.48).lerp(Color(1.0, 0.90, 0.68, 0.78), 0.6 * lit)
+		draw_line(poly[0], poly[1], edge, 1.0, true)
+		draw_line(poly[2], poly[3], edge, 1.0, true)
+
+
 func _draw_medallion(p: Vector2, r: float, kind: String, accent: Color, selected: bool, hovered: bool, pulse: float, info: Dictionary) -> void:
 	var lit := 1.0 if selected else (0.55 if hovered else 0.0)
 	# Halo and selection ring.
 	if selected or hovered:
-		draw_circle(p, r + 18.0 + 4.0 * pulse * lit, Color(accent.r, accent.g, accent.b, 0.10 + 0.13 * lit + 0.05 * pulse))
+		draw_circle(p, r + 22.0 + 4.0 * pulse * lit, Color(accent.r, accent.g, accent.b, 0.10 + 0.13 * lit + 0.05 * pulse))
+	_draw_medallion_gear(p, r, lit, accent)
 	draw_circle(p + Vector2(1.5, 2.5), r + 5.0, Color(0.0, 0.0, 0.0, 0.52))
 	# Dark outer bezel.
 	draw_circle(p, r + 2.5, Color(0.045, 0.040, 0.10, 0.98))
@@ -291,6 +472,11 @@ func _draw_medallion(p: Vector2, r: float, kind: String, accent: Color, selected
 	draw_circle(p + Vector2(-2.0, -2.5), face_r - 2.2, Color(0.93, 0.92, 0.90, 0.98))
 	draw_circle(p + Vector2(-4.0, -5.0), face_r * 0.52, Color(1.0, 0.99, 0.96, 0.34))
 	draw_arc(p, face_r, 0.0, TAU, 48, Color(0.58, 0.56, 0.68, 0.65), 1.2, true)
+	# Rose-window tracery ticks around the face rim.
+	for k in range(12):
+		var ta := float(k) * TAU / 12.0
+		var tv := Vector2(cos(ta), sin(ta))
+		draw_line(p + tv * (face_r - 9.0), p + tv * (face_r - 2.5), Color(0.42, 0.40, 0.56, 0.42), 1.1, true)
 	# Ink emblem.
 	_draw_emblem(kind, p, lerpf(1.28, 1.12, expand_amount), accent, lit)
 	# Selected / hovered bright ring.
@@ -322,18 +508,25 @@ func _draw_node_caption(index: int, p: Vector2, r: float, accent: Color) -> void
 		var rank_size := 24
 		var col_name := C_IVORY.lerp(Color(1.0, 0.95, 0.84), 0.45 if selected else 0.0)
 		var col_rank := Color(0.96, 0.94, 0.88, 0.96).lerp(Color(1.0, 0.88, 0.56), 0.5 if selected else 0.0)
+		var name_w := f_caps_small.get_string_size(line1, HORIZONTAL_ALIGNMENT_LEFT, -1, name_size).x if f_caps_small != null else 0.0
+		var rank_w := f_title.get_string_size(line2, HORIZONTAL_ALIGNMENT_LEFT, -1, rank_size).x if f_title != null else 0.0
+		var block_w := maxf(maxf(name_w, rank_w), 74.0) + 20.0
+		var block_h := 74.0
 		if index == 0:
 			# Left outer node: label to its left, right-aligned.
 			var rx := p.x - r - 30.0
+			_draw_caption_backing(Rect2(rx + 10.0 - block_w, p.y - 28.0, block_w, block_h), accent)
 			_draw_text_right(f_caps_small, line1, Vector2(rx, p.y - 4.0), name_size, col_name)
 			_draw_text_right(f_title, line2, Vector2(rx, p.y + 27.0), rank_size, col_rank)
 		elif index == 3:
 			# Right outer node: label to its right, left-aligned.
 			var lx := p.x + r + 30.0
+			_draw_caption_backing(Rect2(lx - 10.0, p.y - 28.0, block_w, block_h), accent)
 			_draw_text_left(f_caps_small, line1, Vector2(lx, p.y - 4.0), name_size, col_name)
 			_draw_text_left(f_title, line2, Vector2(lx, p.y + 27.0), rank_size, col_rank)
 		else:
 			# Inner nodes: centered beneath the medallion.
+			_draw_caption_backing(Rect2(p.x - block_w * 0.5, p.y + r + 9.0, block_w, block_h), accent)
 			_draw_text_center(f_caps_small, line1, Vector2(p.x, p.y + r + 30.0), name_size, col_name)
 			_draw_text_center(f_title, line2, Vector2(p.x, p.y + r + 60.0), rank_size, col_rank)
 		# Thin accent rule under the rank, echoing the reference labels.
@@ -362,6 +555,13 @@ func _draw_node_caption(index: int, p: Vector2, r: float, accent: Color) -> void
 		sb.set_corner_radius_all(12)
 		draw_style_box(sb, Rect2(pill_pos, pill_size))
 		_draw_text_center(f_caps, pill_text, Vector2(p.x if index == 1 or index == 2 else (pill_pos.x + pill_size.x * 0.5), pill_pos.y + 16.0), 12, Color(0.10, 0.09, 0.17, 0.95))
+
+
+func _draw_caption_backing(rect: Rect2, accent: Color) -> void:
+	if _caption_style == null:
+		return
+	_caption_style.border_color = Color(accent.r, accent.g, accent.b, 0.28)
+	draw_style_box(_caption_style, rect)
 
 
 # ---------------------------------------------------------------------------

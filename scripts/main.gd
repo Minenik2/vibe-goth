@@ -2758,7 +2758,8 @@ func _capture_ultimate_shots(dir: String) -> void:
 ## Screenshots of the character menu's four pages: 60_character, 61_weapon,
 ## 62_gear and 63_talents, each after its stage camera and stance settle, plus
 ## 64_talents_detail / 65_talents_details with the passive medallion's panel
-## expanded and switched to the DETAILS tab.
+## expanded and switched to the DETAILS tab, and 66_talents_strike_about /
+## 67_talents_strike_details with Hunter's Strike expanded on each tab.
 func _capture_character_menu_shots(dir: String) -> void:
 	if not is_instance_valid(character_menu):
 		return
@@ -2793,6 +2794,14 @@ func _capture_character_menu_shots(dir: String) -> void:
 	character_menu._set_detail_tab("details")
 	await get_tree().create_timer(0.25).timeout
 	await _save_shot(dir, "65_talents_details")
+	# Hunter's Strike expanded: ABOUT (succession explanation) and DETAILS
+	# (the five strike damage percentages).
+	character_menu._on_talent_node_clicked(0)
+	await get_tree().create_timer(0.85).timeout
+	await _save_shot(dir, "66_talents_strike_about")
+	character_menu._set_detail_tab("details")
+	await get_tree().create_timer(0.25).timeout
+	await _save_shot(dir, "67_talents_strike_details")
 	character_menu.close(true)
 	get_tree().paused = false
 	_level = saved_level
@@ -3796,6 +3805,8 @@ func _run_charactertest() -> void:
 			failures.append("soul level label does not show the live level 3")
 		if character_menu._blood_big_label == null or character_menu._blood_big_label.text != "95":
 			failures.append("banked blood label does not show 95")
+		if character_menu._level_chip_label == null or character_menu._level_chip_label.text != "Lv. 3":
+			failures.append("level chip reads '%s' instead of Lv. 3" % (character_menu._level_chip_label.text if character_menu._level_chip_label != null else "<null>"))
 		if not character_menu._cost_line.text.contains("85"):
 			failures.append("next offering cost is not 85 at level 3 ('%s')" % character_menu._cost_line.text)
 		if character_menu._vitality_label.text != "63 / 100":
@@ -3817,14 +3828,14 @@ func _run_charactertest() -> void:
 		else:
 			var expect_ids := ["basic", "skill", "ultimate", "passive"]
 			var expect_badges := ["LEFT CLICK", "E", "Q", "PASSIVE"]
-			var expect_names := ["Basic Attack", "Skill Upgrade", "Ultimate Upgrade", "Last Shot"]
+			var expect_names := ["Hunter's Strike", "Skill Upgrade", "Ultimate Upgrade", "Last Shot"]
 			for i in range(4):
 				var info: Dictionary = CharacterMenu.TALENTS[i]
 				if str(info["id"]) != expect_ids[i] or str(info["badge"]) != expect_badges[i] or str(info["name"]) != expect_names[i]:
 					failures.append("talent %d reads '%s' / '%s' / '%s' instead of '%s' / '%s' / '%s'" % [i, str(info["id"]), str(info["badge"]), str(info["name"]), expect_ids[i], expect_badges[i], expect_names[i]])
 			var basic_desc := str(CharacterMenu.TALENTS[0]["desc"])
-			if not basic_desc.contains("1–5") or not basic_desc.to_lower().contains("left-click"):
-				failures.append("basic attack talent does not mention the 1–5 left-click attacks ('%s')" % basic_desc)
+			if basic_desc != "Hitting in succession builds up different strikes, up to 5.":
+				failures.append("Hunter's Strike ABOUT text reads '%s' instead of the succession-of-5 explanation" % basic_desc)
 			var passive_desc := str(CharacterMenu.TALENTS[3]["desc"])
 			if passive_desc != "Firing your last shot deals 10% additional damage.":
 				failures.append("passive talent reads '%s' instead of the last-shot 10%% bonus" % passive_desc)
@@ -3971,7 +3982,7 @@ func _run_charactertest() -> void:
 					failures.append("second S on Talents did not move to the E skill medallion (selected %d)" % character_menu._selected_talent)
 				await _send_key(KEY_W)
 				if character_menu._selected_talent != 0:
-					failures.append("W on Talents did not return to the basic attack medallion (selected %d)" % character_menu._selected_talent)
+					failures.append("W on Talents did not return to the Hunter's Strike medallion (selected %d)" % character_menu._selected_talent)
 				# Clicking the passive medallion (index 3) expands the detail panel.
 				var node_click := InputEventMouseButton.new()
 				node_click.button_index = MOUSE_BUTTON_LEFT
@@ -4013,6 +4024,30 @@ func _run_charactertest() -> void:
 					failures.append("talent detail panel / arc did not collapse back (alpha %.2f, expand %.2f)" % [character_menu._detail_holder.modulate.a, arc.expand_amount])
 				if character_menu._selected_talent != -1 or arc.selected_index != -1:
 					failures.append("collapsing the detail did not clear the medallion selection")
+				# Hunter's Strike: ABOUT only explains the five-strike succession,
+				# DETAILS only lists the five DMG percentages.
+				var basic_click := InputEventMouseButton.new()
+				basic_click.button_index = MOUSE_BUTTON_LEFT
+				basic_click.pressed = true
+				basic_click.position = arc.get_node_center(0)
+				arc._gui_input(basic_click)
+				await _wait_frames(1)
+				if character_menu._selected_talent != 0 or not character_menu._detail_open or character_menu._detail_title.text != "Hunter's Strike" or character_menu._detail_kind.text != "LEFT CLICK":
+					failures.append("clicking the Hunter's Strike medallion did not open its details (selected %d, title '%s', kind '%s')" % [character_menu._selected_talent, character_menu._detail_title.text, character_menu._detail_kind.text])
+				if character_menu._detail_about_desc.text != "Hitting in succession builds up different strikes, up to 5.":
+					failures.append("Hunter's Strike ABOUT description reads '%s'" % character_menu._detail_about_desc.text)
+				if character_menu._detail_about_header.visible or character_menu._detail_about_body.visible or character_menu._detail_about_rule.visible:
+					failures.append("Hunter's Strike ABOUT still shows extra header / lore text")
+				if not character_menu._detail_flavor.visible or not character_menu._detail_flavor.text.contains("One cut is a warning. Five is the verdict."):
+					failures.append("Hunter's Strike ABOUT flavor line reads '%s'" % character_menu._detail_flavor.text)
+				character_menu._detail_tab_buttons[1].pressed.emit()
+				await _wait_frames(1)
+				if character_menu._detail_details_header.visible or character_menu._detail_blood_line.visible or character_menu._detail_details_rule.visible:
+					failures.append("Hunter's Strike DETAILS still shows the rank-effects heading or rank footer")
+				var expect_dmg := ["1st strike  DMG 12.50%", "2nd strike  DMG 15.18%", "3rd strike  DMG 18.75%", "4th strike  DMG 23.21%", "5th strike  DMG 30.36%"]
+				for li in range(5):
+					if character_menu._detail_lines[li].text != expect_dmg[li] or not character_menu._detail_lines[li].visible:
+						failures.append("Hunter's Strike DETAILS line %d reads '%s' instead of '%s'" % [li, character_menu._detail_lines[li].text, expect_dmg[li]])
 				# Clicking a different medallion while open swaps the details, and
 				# clicking empty stage space collapses the panel again.
 				arc._gui_input(node_click)
@@ -4117,7 +4152,7 @@ func _run_charactertest() -> void:
 	_restore_file_bytes(SaveSystem.SAVE_PATH, save_backup)
 	_restore_file_bytes(GameSettings.SETTINGS_PATH, settings_backup)
 	if failures.is_empty():
-		print("[charactertest] PASS - C opens the character menu over a paused world; Character shows live level, blood, offering cost, vitality and D&D attributes with modifiers; the stage mirrors the PS2Post PSX filter (shader, tuning, F2 live toggle) on its own viewport while the menu stays crisp; D / buttons / 1-4 / A / arrows switch tabs and the 3D stage changes stance, sword visibility and eases to a new camera rig; Talents clears the left column, centres the zoomed-out camera above the hunter and curves the four talent medallions (basic attack, E skill, Q ultimate, last-shot passive) beneath him, with the detail panel opening only on click, swapping ABOUT / DETAILS, collapsing on re-click or background click, and W / S moving only the highlight; Esc and C close cleanly; title and pause screens block it")
+		print("[charactertest] PASS - C opens the character menu over a paused world; Character shows live level, blood, offering cost, vitality and D&D attributes with modifiers; the stage mirrors the PS2Post PSX filter (shader, tuning, F2 live toggle) on its own viewport while the menu stays crisp; D / buttons / 1-4 / A / arrows switch tabs and the 3D stage changes stance, sword visibility and eases to a new camera rig; Talents clears the left column, centres the zoomed-out camera above the hunter and curves the four ornate talent medallions (Hunter's Strike, E skill, Q ultimate, last-shot passive) beneath him, with the detail panel showing Lv. and opening only on click, swapping ABOUT / DETAILS (Hunter's Strike explains the up-to-5 succession and lists only the five strike DMG percentages), collapsing on re-click or background click, and W / S moving only the highlight; Esc and C close cleanly; title and pause screens block it")
 		await _quit_clean(0)
 	else:
 		for f in failures:

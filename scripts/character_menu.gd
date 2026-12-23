@@ -64,24 +64,24 @@ const GEAR_ITEMS := [
 ]
 
 ## The four talents shown around the curved constellation on the TALENTS page,
-## left to right: basic attacks, E skill, Q ultimate and the passive. The same
+## left to right: Hunter's Strike, E skill, Q ultimate and the passive. The same
 ## records feed the medallions and the expanded detail panel.
 const TALENTS := [
 	{
-		"id": "basic", "badge": "LEFT CLICK", "name": "Basic Attack", "emblem": "blade",
-		"kind": "Basic Attack", "rank": 1, "max_rank": 5, "cost": 250, "requires": 2,
-		"desc": "Increases basic attack damage across the 1–5 left-click attacks.",
-		"about_header": "Basic Attack",
-		"about_header2": "Vesper's Verdict",
-		"about_body": "Each rank sharpens every strike in the five-hit chain, from the opening cut to the closing smash. All five left-click attacks grow heavier together.",
+		"id": "basic", "badge": "LEFT CLICK", "name": "Hunter's Strike", "emblem": "blade",
+		"kind": "Left Click", "rank": 1, "max_rank": 5, "cost": 250, "requires": 2,
+		"desc": "Hitting in succession builds up different strikes, up to 5.",
+		"about_header": "",
+		"about_header2": "",
+		"about_body": "",
 		"details": [
-			"Rank 1  ·  +4% damage on hits 1 – 5.",
-			"Rank 2  ·  +8% damage on hits 1 – 5.",
-			"Rank 3  ·  +12% damage on hits 1 – 5.",
-			"Rank 4  ·  +16% damage on hits 1 – 5.",
-			"Rank 5  ·  +20% damage on hits 1 – 5.",
+			"1st strike  DMG 12.50%",
+			"2nd strike  DMG 15.18%",
+			"3rd strike  DMG 18.75%",
+			"4th strike  DMG 23.21%",
+			"5th strike  DMG 30.36%",
 		],
-		"flavor": "Steel remembers every hand that has swung it.",
+		"flavor": "One cut is a warning. Five is the verdict.",
 		"accent": Color(0.86, 0.70, 0.48),
 	},
 	{
@@ -188,7 +188,9 @@ var _detail_about_header: Label
 var _detail_about_desc: Label
 var _detail_about_header2: Label
 var _detail_about_body: Label
+var _detail_about_rule: ColorRect
 var _detail_details_header: Label
+var _detail_details_rule: ColorRect
 var _detail_lines: Array[Label] = []
 var _detail_flavor: Label
 var _detail_cost_blood: Label
@@ -310,7 +312,7 @@ func refresh(level: int, blood: int, stats: Dictionary, cost: int, hp: float = 1
 	_hp = hp
 	_max_hp = maxf(1.0, max_hp)
 
-	_level_chip_label.text = "SOUL LEVEL  %d" % _level
+	_level_chip_label.text = "Lv. %d" % _level
 	_blood_chip_label.text = "BLOOD  %d" % _blood
 
 	_level_big_label.text = str(_level)
@@ -361,6 +363,8 @@ func select_tab(index: int, immediate: bool = false) -> void:
 	if index == _active_tab and not immediate:
 		return
 	_active_tab = index
+	if _level_chip_label != null:
+		_level_chip_label.text = "Lv. %d" % _level
 	_style_tabs()
 	for i in range(_tab_roots.size()):
 		_tab_roots[i].visible = i == index
@@ -956,7 +960,7 @@ func _build() -> void:
 	var level_chip := PanelContainer.new()
 	level_chip.add_theme_stylebox_override("panel", _flat(Color(0.055, 0.036, 0.045, 0.86), Color(0.86, 0.70, 0.48, 0.45), 1, 2, 14, 5))
 	chips.add_child(level_chip)
-	_level_chip_label = _label("SOUL LEVEL  1", f_caps_med, 11, C_GOLD, 3, HORIZONTAL_ALIGNMENT_CENTER)
+	_level_chip_label = _label("Lv. 1", f_caps_med, 11, C_GOLD, 3, HORIZONTAL_ALIGNMENT_CENTER)
 	level_chip.add_child(_level_chip_label)
 	var blood_chip := PanelContainer.new()
 	blood_chip.add_theme_stylebox_override("panel", _flat(Color(0.070, 0.032, 0.038, 0.86), Color(0.86, 0.40, 0.38, 0.45), 1, 2, 14, 5))
@@ -1065,7 +1069,7 @@ func _build_character_page() -> VBoxContainer:
 	lvl_v.add_theme_constant_override("separation", -6)
 	lvl_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card_h.add_child(lvl_v)
-	lvl_v.add_child(_label("SOUL LEVEL", f_caps_med, 11, C_GOLD, 3))
+	lvl_v.add_child(_label("Lv.", f_caps_med, 11, C_GOLD, 3))
 	_level_big_label = _label("1", f_title, 58, C_IVORY, 6)
 	_level_big_label.name = "LevelValue"
 	_level_big_label.add_theme_color_override("font_shadow_color", Color(0.45, 0.05, 0.08, 0.55))
@@ -1436,7 +1440,7 @@ func _build_talent_detail() -> void:
 	level_v.add_theme_constant_override("separation", -2)
 	level_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	head.add_child(level_v)
-	level_v.add_child(_label("SOUL LEVEL", f_caps_small, 9, C_MUTED, 3, HORIZONTAL_ALIGNMENT_RIGHT))
+	level_v.add_child(_label("Lv.", f_caps_med, 11, C_MUTED, 3, HORIZONTAL_ALIGNMENT_RIGHT))
 	_detail_level = _label("1", f_title, 26, C_GOLD, 4, HORIZONTAL_ALIGNMENT_RIGHT)
 	_detail_level.name = "TalentDetailLevel"
 	level_v.add_child(_detail_level)
@@ -1484,11 +1488,11 @@ func _build_talent_detail() -> void:
 	_detail_flavor.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_detail_flavor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_detail_about_box.add_child(_detail_flavor)
-	var rule2 := ColorRect.new()
-	rule2.color = Color(0.80, 0.58, 0.38, 0.24)
-	rule2.custom_minimum_size = Vector2(0, 1)
-	rule2.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_detail_about_box.add_child(rule2)
+	_detail_about_rule = ColorRect.new()
+	_detail_about_rule.color = Color(0.80, 0.58, 0.38, 0.24)
+	_detail_about_rule.custom_minimum_size = Vector2(0, 1)
+	_detail_about_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_detail_about_box.add_child(_detail_about_rule)
 	_detail_about_header2 = _label("", f_caps_med, 12, C_GOLD, 3)
 	_detail_about_header2.name = "AboutHeader2"
 	_detail_about_box.add_child(_detail_about_header2)
@@ -1515,11 +1519,11 @@ func _build_talent_detail() -> void:
 		line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_detail_details_box.add_child(line)
 		_detail_lines.append(line)
-	var rule3 := ColorRect.new()
-	rule3.color = Color(0.80, 0.58, 0.38, 0.24)
-	rule3.custom_minimum_size = Vector2(0, 1)
-	rule3.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_detail_details_box.add_child(rule3)
+	_detail_details_rule = ColorRect.new()
+	_detail_details_rule.color = Color(0.80, 0.58, 0.38, 0.24)
+	_detail_details_rule.custom_minimum_size = Vector2(0, 1)
+	_detail_details_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_detail_details_box.add_child(_detail_details_rule)
 	_detail_blood_line = _label("", f_caps_small, 10, C_MUTED, 3)
 	_detail_blood_line.name = "DetailRankLine"
 	_detail_details_box.add_child(_detail_blood_line)
@@ -1613,33 +1617,52 @@ func _refresh_talent_detail_costs() -> void:
 		_detail_title.text = str(info["name"])
 	if _detail_kind != null:
 		_detail_kind.text = str(info["kind"]).to_upper()
+	var about_header := str(info["about_header"])
+	var about_header2 := str(info["about_header2"])
+	var about_body := str(info["about_body"])
+	var flavor := str(info["flavor"])
 	if _detail_about_header != null:
-		_detail_about_header.text = str(info["about_header"]).to_upper()
+		_detail_about_header.text = about_header.to_upper()
+		_detail_about_header.visible = about_header != ""
 	if _detail_about_desc != null:
 		_detail_about_desc.text = str(info["desc"])
 	if _detail_flavor != null:
-		_detail_flavor.text = "“%s”" % str(info["flavor"])
+		_detail_flavor.text = "“%s”" % flavor
+		_detail_flavor.visible = flavor != ""
 	if _detail_about_header2 != null:
-		_detail_about_header2.text = str(info["about_header2"]).to_upper()
+		_detail_about_header2.text = about_header2.to_upper()
+		_detail_about_header2.visible = about_header2 != ""
 	if _detail_about_body != null:
-		_detail_about_body.text = str(info["about_body"])
+		_detail_about_body.text = about_body
+		_detail_about_body.visible = about_body != ""
+	if _detail_about_rule != null:
+		_detail_about_rule.visible = about_header2 != "" or about_body != ""
+	var is_basic := str(info["id"]) == "basic"
 	if _detail_details_header != null:
 		_detail_details_header.text = "RANK EFFECTS  ·  %d / %d" % [int(info["rank"]), int(info["max_rank"])]
+		# Hunter's Strike's DETAILS tab lists only the five strike damage
+		# percentages, so the rank-effects heading and footer are hidden.
+		_detail_details_header.visible = not is_basic
 	var lines: Array = info["details"]
+	if is_basic:
+		lines = _hunter_strike_detail_lines()
 	for i in range(_detail_lines.size()):
 		var line := _detail_lines[i]
 		if i < lines.size():
-			line.text = "◆   " + str(lines[i])
+			line.text = ("" if is_basic else "◆   ") + str(lines[i])
 			line.visible = true
 		else:
 			line.text = ""
 			line.visible = false
+	if _detail_details_rule != null:
+		_detail_details_rule.visible = not is_basic
 	if _detail_cost_blood != null:
 		_detail_cost_blood.text = "◆  %d BLOOD" % cost
 	if _detail_cost_level != null:
 		_detail_cost_level.text = "REQUIRES LEVEL %d" % requires
 	if _detail_blood_line != null:
 		_detail_blood_line.text = "CURRENT RANK  %d / %d" % [int(info["rank"]), int(info["max_rank"])]
+		_detail_blood_line.visible = not is_basic
 	if _detail_require_button != null:
 		if _level < requires:
 			_detail_require_button.text = "LOCKED  ·  REQUIRES LEVEL %d" % requires
@@ -1647,6 +1670,22 @@ func _refresh_talent_detail_costs() -> void:
 			_detail_require_button.text = "COST  ·  %d BLOOD" % cost
 		else:
 			_detail_require_button.text = "UPGRADE  ·  %d BLOOD" % cost
+
+
+## Builds Hunter's Strike's DETAILS lines from the live five-hit attack table:
+## each strike's share of the full chain shown as a damage percentage.
+func _hunter_strike_detail_lines() -> Array:
+	var total := 0.0
+	for a in HunterPlayer.ATTACKS:
+		total += float(a["damage"])
+	if total <= 0.0:
+		return []
+	var suffixes := ["1st", "2nd", "3rd", "4th", "5th"]
+	var out: Array = []
+	for i in range(HunterPlayer.ATTACKS.size()):
+		var pct := float(HunterPlayer.ATTACKS[i]["damage"]) / total * 100.0
+		out.append("%s strike  DMG %.2f%%" % [suffixes[mini(i, suffixes.size() - 1)], pct])
+	return out
 
 
 func _select_talent(index: int, silent: bool = false) -> void:

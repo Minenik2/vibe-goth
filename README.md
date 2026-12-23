@@ -117,7 +117,7 @@ hunter standing on the **right** on a ringed obsidian pedestal before a blood mo
 apse (its own `SubViewport` + `World3D`, key / fill / crimson rim lights and a live copy of
 `HunterModel`), while the **left** column carries the hunter's record over a dark gradient.
 Across the top sit the brand, four tabs — **CHARACTER**, **WEAPON**, **GEAR**, **TALENTS** — and
-**SOUL LEVEL** / **BLOOD** chips.
+**Lv.** / **BLOOD** chips.
 
 Switching tabs (click a tab, press **A** / **D** or the arrow keys, or press **1**–**4**) works
 like *Zenless Zone Zero*: the new page fades in with a brief gold flash, the stage camera
@@ -141,19 +141,27 @@ like *Zenless Zone Zero*: the new page fades in with a brief gold flash, the sta
   record column, brand block and readability shade are hidden and the footer hint goes away).
   The stage camera **zooms out, centres on the hunter and rises above him**, framing him at the
   top-centre of the screen in his grounded greatsword stance. Beneath him, **four circular
-  talent medallions ride a gothic crescent arc** linked by chains of small star-nodes
+  talent medallions ride an ornate gothic crescent arc** linked by chains of small star-nodes
   (left to right):
-  1. **BASIC ATTACK** – increases basic attack damage across the 1–5 left-click attacks
-     (`1 / 5`).
+  1. **HUNTER'S STRIKE** - *"Hitting in succession builds up different strikes, up to 5."*
+     with the flavor line *"One cut is a warning. Five is the verdict."* (`1 / 5`). Its
+     **ABOUT** tab carries only that explanation plus the flavor quote and its **DETAILS**
+     tab lists only the five damage percentages (1st-5th strike DMG, computed from
+     `HunterPlayer.ATTACKS`).
   2. **SKILL UPGRADE** – upgrades the handgun skill (heavier rounds, steadier chamber) (`1 / 3`).
   3. **ULTIMATE UPGRADE** – upgrades Vesper's Wrath (wider reach, greater ruin) (`1 / 3`).
   4. **LAST SHOT** – *"Firing your last shot deals 10% additional damage."* (`1 / 1`).
 
-  Each medallion is an ivory-and-silver disc with a procedural ink emblem (blade, revolver,
-  wrath burst, last round), name and rank caption; hovering lights it up, and **W** / **S**
-  moves the highlight without opening anything. **Clicking a medallion is the only thing that
-  expands the UI**: the arc slides left (and the camera eases the hunter left with it) while a
-  gothic **detail panel slides in on the right** with the talent name, category, soul level,
+  The arc decoration takes cues from gothic rose-window etching: a dark crescent plate split
+  into alternating rose-window fan panes, a colonnade of pointed arches along the inner gallery,
+  a bold spiked outer rim of alternating gothic crockets, small inner thorn teeth, rosette
+  pendants, and wrought-iron filigree spiral scrolls, barbed spurs and spear-leaves sweeping
+  from both ends. Each medallion is an ivory-and-silver disc set in a dark gear-toothed ring
+  with face-rim tracery and a procedural ink emblem (blade, revolver, wrath burst, last round),
+  name and rank caption on a dark plaque; hovering lights it up, and **W** / **S** moves the
+  highlight without opening anything. **Clicking a medallion is the only thing that expands the
+  UI**: the arc slides left (and the camera eases the hunter left with it) while a gothic
+  **detail panel slides in on the right** with the talent name, category, **Lv.** readout,
   **ABOUT** / **DETAILS** tabs, lore text, rank-effect lines, blood cost, level requirement and
   an upgrade status button. Clicking the selected medallion again, clicking empty stage space or
   switching tabs collapses it. The arc is drawn in `scripts/talent_arc.gd`; the overlay layout,
@@ -536,19 +544,23 @@ Combat constants live at the top of their scripts:
 - `scripts/character_menu.gd` – `TAB_RIGS` (per-tab showcase `pose`, camera `yaw` / `height` /
   `dist` / `fov` / `shift` / `focus_y` / `model_yaw`), `TABS`, `STATS` (attribute names and
   descriptions), `ATTACK_NOTES`, `GEAR_ITEMS` and `TALENTS` (the four medallions in
-  left-to-right arc order: basic attack, E skill upgrade, Q ultimate upgrade, last-shot passive,
-  each with badge / emblem / rank / cost / requirement / ABOUT and DETAILS copy). The Talents
+  left-to-right arc order: Hunter's Strike, E skill upgrade, Q ultimate upgrade, last-shot
+  passive, each with badge / emblem / rank / cost / requirement / ABOUT and DETAILS copy;
+  Hunter's Strike's DETAILS lines are rebuilt live from `HunterPlayer.ATTACKS` as 1st–5th
+  strike DMG percentages). The Talents
   overlay (`_talent_arc`, `_detail_holder`, `_detail_panel`, `_open_talent_detail` click
   handlers, `about` / `details` tabs and the slide/collapse animation) is built in the same
   script. Showcase poses live in `scripts/hunter_model.gd` (`set_showcase`, `_showcase_target`,
   `_apply_showcase`: `character`, `weapon`, `gear`, `talents`; `""` returns to normal play
   animation).
 - `scripts/talent_arc.gd` – `TalentArc` full-screen procedural constellation for the Talents
-  page: four circular medallions on a crescent fan (`MAIN_ANGLES_DEG`, ivory faces, silver rims,
-  ink blade / revolver / wrath-burst / last-round emblems), decorative chains of small
-  star-nodes, ornamental band and rails, rank captions that swap to compact pills when expanded,
-  hover glow, click/hover hit-testing (`get_node_center`, `node_at`) and `set_expand` to slide
-  left for the detail panel.
+  page: four circular medallions in gear-toothed rings on a crescent fan (`MAIN_ANGLES_DEG`,
+  ivory faces, silver rims, ink blade / revolver / wrath-burst / last-round emblems), a
+  rose-window fan band with pointed gothic arcade, spiked outer crockets and inner thorns,
+  rosette pendants, wrought-iron scroll and barbed-spur flourishes at the ends, decorative
+  chains of small star-nodes, rank captions on dark plaques that swap to compact pills when
+  expanded, hover glow, click/hover hit-testing (`get_node_center`, `node_at`) and `set_expand`
+  to slide left for the detail panel.
 - `scripts/save_system.gd` — `SaveSystem`: `SAVE_PATH`, `SAVE_VERSION`, `MAX_SLOTS` and the
   multi-slot helpers (`list_slots`, `latest_slot_id`, `get_slot_info`, `load_slot`,
   `create_slot`, `save_slot`, `delete_slot`, `delete_all`, `has_save`); `main.gd` builds and
@@ -629,8 +641,8 @@ scripts/
                        CHARACTER / WEAPON / GEAR / TALENTS tabs with per-tab camera rigs,
                        showcase poses, D&D attribute stats, five-hit chain, attire and the
                        Talents overlay (full-screen arc + on-click slide-in detail panel)
-  talent_arc.gd        TalentArc: procedural crescent constellation of four skill medallions
-                       and small star-node chains for the Talents page
+  talent_arc.gd        TalentArc: procedural gothic rose-window crescent constellation of four
+                       spiked/gear-ringed skill medallions, scrollwork and star-node chains
   blood_harvest_fx.gd  BloodHarvestFX: crimson droplets and glow streaming from a fallen
                        husk into the hunter's left hand during absorption
   scorpion.gd          DesertScorpion: procedural chitin armoured ambusher (pincers, legs,
@@ -893,8 +905,10 @@ godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=star
 # Character menu shots: each page after its camera rig and stance settle –
 # 60_character, 61_weapon, 62_gear and 63_talents, plus 64_talents_detail
 # (passive medallion clicked, detail panel expanded on ABOUT) and
-# 65_talents_details (panel switched to DETAILS) – at showcase level 4 / 118
-# blood / mixed attributes. Included at the end of the default full run too.
+# 65_talents_details (panel switched to DETAILS), then 66_talents_strike_about
+# and 67_talents_strike_details (Hunter's Strike about / DMG percentages) –
+# at showcase level 4 / 118 blood / mixed attributes. Included at the end of
+# the default full run too.
 godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=character_menu
 
 # Handgun shots: 74_handgun_ready (locked on, five long bullet spikes on the
@@ -945,9 +959,11 @@ at impact) and 73_ult_cooldown (cooldown seconds on the gauge in the normal foll
 runs before the ending chapter switch and before the character-menu set.
 The `character_menu` set captures 60_character (relaxed stance, D&D attributes panel),
 61_weapon (drawn greatsword guard, five-hit chain), 62_gear (attire turn, panoply list),
-63_talents (clean full-screen view with the hunter top-centre above the curved four-medallion
-constellation), 64_talents_detail (Last Shot medallion clicked: arc slid left, detail panel
-expanded on ABOUT) and 65_talents_details (the same panel on its DETAILS rank-effects tab);
+63_talents (clean full-screen view with the hunter top-centre above the ornate curved
+four-medallion constellation), 64_talents_detail (Last Shot medallion clicked: arc slid left,
+detail panel expanded on ABOUT), 65_talents_details (the same panel on its DETAILS rank-effects
+tab), 66_talents_strike_about (Hunter's Strike expanded on its succession explanation) and
+67_talents_strike_details (Hunter's Strike DETAILS listing the five strike DMG percentages);
 in the default full run it is captured
 last because it pauses the tree while posing.
 The opening set (`startup`, or the split names `start_quote` / `start_cine`) captures
