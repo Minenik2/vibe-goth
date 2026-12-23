@@ -3,8 +3,8 @@ extends CanvasLayer
 ## The hunter's character screen (opened with the `character_menu` binding, C
 ## by default). A dedicated 3D stage renders the hunter on the right side of
 ## the screen against a blood-moon apse while the left column carries the
-## hunter's record: soul level, banked blood, vitality and the six D&D-style
-## attributes, plus weapon, gear and talent pages.
+## hunter's record: soul level, banked blood, vitality and the three D&D-style
+## attributes (STR / DEX / CON), plus weapon, gear and talent pages.
 ##
 ## The top tab bar (CHARACTER / WEAPON / GEAR / TALENTS) is clickable or driven
 ## with A / D: switching tabs smoothly orbits and re-frames the stage camera,
@@ -42,9 +42,6 @@ const STATS := [
 	{"id": "str", "abbr": "STR", "name": "STRENGTH", "desc": "Raw might. The arm that carries the greatsword."},
 	{"id": "dex", "abbr": "DEX", "name": "DEXTERITY", "desc": "Grace under the blade. A steadier hand, a quicker step."},
 	{"id": "con", "abbr": "CON", "name": "CONSTITUTION", "desc": "The body's stubbornness. Endure what would break lesser men."},
-	{"id": "int", "abbr": "INT", "name": "INTELLIGENCE", "desc": "Cold reason. Read the signs the dead left behind."},
-	{"id": "wis", "abbr": "WIS", "name": "WISDOM", "desc": "The hunter's instinct. Know when the night is lying."},
-	{"id": "cha", "abbr": "CHA", "name": "CHARISMA", "desc": "A voice in the dark. Some doors open for words, not steel."},
 ]
 
 const ATTACK_NOTES := [
@@ -69,8 +66,8 @@ const GEAR_ITEMS := [
 const TALENTS := [
 	{
 		"id": "basic", "badge": "LEFT CLICK", "name": "Hunter's Strike", "emblem": "blade",
-		"kind": "Left Click", "rank": 1, "max_rank": 5, "cost": 250, "requires": 2,
-		"desc": "Hitting in succession builds up different strikes, up to 5.",
+		"kind": "Basic Attack", "rank": 1, "max_rank": 5, "cost": 250, "requires": 2,
+		"desc": "Press Basic Attack to unleash an attack of up to 5 strikes, dealing DMG.\nThe 1st and 3rd strikes grant 1 Ammunition on hit.\nThe 5th strike grants 2 Ammunition on hit.",
 		"about_header": "",
 		"about_header2": "",
 		"about_body": "",
@@ -86,26 +83,28 @@ const TALENTS := [
 	},
 	{
 		"id": "skill", "badge": "E", "name": "Skill Upgrade", "emblem": "gun",
-		"kind": "Skill", "rank": 1, "max_rank": 3, "cost": 400, "requires": 3,
-		"desc": "Upgrades the handgun skill — heavier rounds and a steadier chamber.",
-		"about_header": "Victorian Handgun",
-		"about_header2": "Handgun Upgrade",
-		"about_body": "Hones the E skill. The engraved revolver chambers faster and each round strikes with added force, while every landed sword hit still feeds the cylinder.",
+		"kind": "Skill", "rank": 1, "max_rank": 10, "cost": 400, "requires": 3,
+		"desc": "Press skill to expend 1 Ammunition and fire the gun at a locked target, dealing DMG.
+
+Max Ammunition: 5",
+		"about_header": "",
+		"about_header2": "",
+		"about_body": "",
 		"details": [
 			"Rank 1  ·  +5% handgun damage.",
 			"Rank 2  ·  +10% handgun damage.",
 			"Rank 3  ·  +15% handgun damage.",
 		],
-		"flavor": "Six chambers, five rounds, and one last word.",
+		"flavor": "Five rounds, and one last word.",
 		"accent": Color(0.82, 0.78, 0.70),
 	},
 	{
 		"id": "ultimate", "badge": "Q", "name": "Ultimate Upgrade", "emblem": "wrath",
-		"kind": "Ultimate", "rank": 1, "max_rank": 3, "cost": 600, "requires": 4,
-		"desc": "Upgrades Vesper's Wrath — wider reach and greater ruin.",
-		"about_header": "Vesper's Wrath",
-		"about_header2": "Ultimate Upgrade",
-		"about_body": "Deepens the Q ultimate. The crimson-gold slam sweeps a wider circle and breaks what stands within it, with every rank feeding the storm.",
+		"kind": "Ultimate", "rank": 1, "max_rank": 10, "cost": 600, "requires": 4,
+		"desc": "Launch an attack that deals DMG",
+		"about_header": "",
+		"about_header2": "",
+		"about_body": "",
 		"details": [
 			"Rank 1  ·  +5% ultimate damage.",
 			"Rank 2  ·  +10% ultimate damage.",
@@ -116,11 +115,11 @@ const TALENTS := [
 	},
 	{
 		"id": "passive", "badge": "PASSIVE", "name": "Last Shot", "emblem": "last_shot",
-		"kind": "Passive", "rank": 1, "max_rank": 1, "cost": 800, "requires": 5,
-		"desc": "Firing your last shot deals 10% additional damage.",
-		"about_header": "Passive",
-		"about_header2": "Final Round",
-		"about_body": "An innate passive. When the cylinder is down to its final round, that shot flies with 10% additional damage — make the last one count.",
+		"kind": "Skill Passive", "rank": 1, "max_rank": 10, "cost": 800, "requires": 5,
+		"desc": "Hitting an enemy with the last round deals extra damage.",
+		"about_header": "",
+		"about_header2": "",
+		"about_body": "",
 		"details": [
 			"Final round in the cylinder  ·  +10% damage.",
 			"Triggers when one round remains.",
@@ -210,10 +209,13 @@ var _detail_t := 0.0
 var _detail_tab := "about"
 var _level := 1
 var _blood := 0
-var _stats: Dictionary = {"str": 10, "dex": 10, "con": 10, "int": 10, "wis": 10, "cha": 10}
+var _stats: Dictionary = {"str": 10, "dex": 10, "con": 10}
 var _cost := 45
 var _hp := 100.0
 var _max_hp := 100.0
+var _atk := 100.0
+var _weapon_dmg_chip: Label
+var _weapon_dmg_labels: Array[Label] = []
 
 # Camera rig state (current values ease toward the active tab's target).
 var _cam_target: Dictionary = {}
@@ -247,13 +249,13 @@ func _spaced(base: Font, spacing: int) -> FontVariation:
 # Public API (driven by main.gd)
 # ---------------------------------------------------------------------------
 
-func open(level: int, blood: int, stats: Dictionary, cost: int, hp: float = 100.0, max_hp: float = 100.0) -> void:
+func open(level: int, blood: int, stats: Dictionary, cost: int, hp: float = 100.0, max_hp: float = 100.0, atk: float = 100.0) -> void:
 	_open = true
 	visible = true
 	if _viewport != null:
 		_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	set_filter_enabled(GameSettings.psx_filter)
-	refresh(level, blood, stats, cost, hp, max_hp)
+	refresh(level, blood, stats, cost, hp, max_hp, atk)
 	_selected_stat = 0
 	_paint_stat_rows()
 	_selected_talent = -1
@@ -304,13 +306,14 @@ func get_active_tab_id() -> String:
 
 
 ## Refreshes the live record shown across the pages.
-func refresh(level: int, blood: int, stats: Dictionary, cost: int, hp: float = 100.0, max_hp: float = 100.0) -> void:
+func refresh(level: int, blood: int, stats: Dictionary, cost: int, hp: float = 100.0, max_hp: float = 100.0, atk: float = 100.0) -> void:
 	_level = maxi(1, level)
 	_blood = maxi(0, blood)
 	_stats = stats.duplicate()
 	_cost = maxi(1, cost)
 	_hp = hp
 	_max_hp = maxf(1.0, max_hp)
+	_atk = maxf(1.0, atk)
 
 	_level_chip_label.text = "Lv. %d" % _level
 	_blood_chip_label.text = "BLOOD  %d" % _blood
@@ -335,6 +338,7 @@ func refresh(level: int, blood: int, stats: Dictionary, cost: int, hp: float = 1
 		mod_label.text = "%+d" % mod
 		mod_label.add_theme_color_override("font_color", C_GOLD if mod > 0 else Color(0.78, 0.68, 0.62, 0.9))
 	_paint_stat_rows()
+	_refresh_weapon_page()
 	_refresh_talent_detail_costs()
 	_refresh_hint()
 
@@ -1028,7 +1032,7 @@ func _build() -> void:
 	_root.add_child(_hint_label)
 
 	_style_tabs()
-	refresh(_level, _blood, _stats, _cost, _hp, _max_hp)
+	refresh(_level, _blood, _stats, _cost, _hp, _max_hp, _atk)
 
 
 func _add_page(page: VBoxContainer) -> void:
@@ -1227,19 +1231,23 @@ func _build_weapon_page() -> VBoxContainer:
 	flavor.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	page.add_child(flavor)
 
-	# Summary chips built from the real attack table.
+	# Summary chips built from the live ATK-scaled attack table.
 	var dmg_min := 9999.0
 	var dmg_max := 0.0
 	var reach := 0.0
-	for a in HunterPlayer.ATTACKS:
-		dmg_min = minf(dmg_min, float(a["damage"]))
-		dmg_max = maxf(dmg_max, float(a["damage"]))
+	for i in range(HunterPlayer.ATTACKS.size()):
+		var a: Dictionary = HunterPlayer.ATTACKS[i]
+		var scaled := HunterPlayer.strike_damage_at(_atk, i + 1)
+		dmg_min = minf(dmg_min, scaled)
+		dmg_max = maxf(dmg_max, scaled)
 		reach = maxf(reach, float(a["range"]))
 	var chips := HBoxContainer.new()
 	chips.add_theme_constant_override("separation", 8)
 	chips.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	page.add_child(chips)
-	chips.add_child(_weapon_chip("DAMAGE", "%d – %d" % [roundi(dmg_min), roundi(dmg_max)]))
+	var dmg_chip := _weapon_chip("DAMAGE", "%d – %d" % [roundi(dmg_min), roundi(dmg_max)])
+	_weapon_dmg_chip = dmg_chip.get_child(0).get_child(1) as Label
+	chips.add_child(dmg_chip)
 	chips.add_child(_weapon_chip("HITS", "%d" % HunterPlayer.ATTACKS.size()))
 	chips.add_child(_weapon_chip("REACH", "%.1f m" % reach))
 
@@ -1266,10 +1274,11 @@ func _build_weapon_page() -> VBoxContainer:
 		var note := _label(str(ATTACK_NOTES[mini(i, ATTACK_NOTES.size() - 1)]), f_body_i, 17, C_MUTED, 3)
 		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		txt.add_child(note)
-		var dmg := _label("%d" % roundi(float(attack["damage"])), f_title, 22, C_ROSE, 4, HORIZONTAL_ALIGNMENT_RIGHT)
+		var dmg := _label("%d" % roundi(HunterPlayer.strike_damage_at(_atk, i + 1)), f_title, 22, C_ROSE, 4, HORIZONTAL_ALIGNMENT_RIGHT)
 		dmg.custom_minimum_size = Vector2(52, 0)
 		dmg.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		h.add_child(dmg)
+		_weapon_dmg_labels.append(dmg)
 
 	var foot := _label("Each swing steps the hunter forward. The fifth — Vesper's Verdict — ends anything still standing.", f_body_i, 17, Color(0.78, 0.70, 0.66, 0.88), 3)
 	foot.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1289,6 +1298,23 @@ func _weapon_chip(caption: String, value: String) -> PanelContainer:
 	v.add_child(_label(caption, f_caps_small, 10, C_GOLD, 3, HORIZONTAL_ALIGNMENT_CENTER))
 	v.add_child(_label(value, f_title, 20, C_IVORY, 4, HORIZONTAL_ALIGNMENT_CENTER))
 	return p
+
+
+## Refreshes the Weapon page damage readouts from the hunter's live ATK: every
+## strike's base damage scales by ATK / PlayerStats.REFERENCE_ATK.
+func _refresh_weapon_page() -> void:
+	if HunterPlayer.ATTACKS.is_empty():
+		return
+	var dmg_min := 9999.0
+	var dmg_max := 0.0
+	for i in range(HunterPlayer.ATTACKS.size()):
+		var dmg_value := HunterPlayer.strike_damage_at(_atk, i + 1)
+		dmg_min = minf(dmg_min, dmg_value)
+		dmg_max = maxf(dmg_max, dmg_value)
+		if i < _weapon_dmg_labels.size() and _weapon_dmg_labels[i] != null:
+			_weapon_dmg_labels[i].text = "%d" % roundi(dmg_value)
+	if _weapon_dmg_chip != null:
+		_weapon_dmg_chip.text = "%d – %d" % [roundi(dmg_min), roundi(dmg_max)]
 
 
 # ---- GEAR page --------------------------------------------------------------
@@ -1676,14 +1702,14 @@ func _refresh_talent_detail_costs() -> void:
 ## each strike's share of the full chain shown as a damage percentage.
 func _hunter_strike_detail_lines() -> Array:
 	var total := 0.0
-	for a in HunterPlayer.ATTACKS:
-		total += float(a["damage"])
+	for i in range(HunterPlayer.ATTACKS.size()):
+		total += HunterPlayer.strike_damage_at(PlayerStats.REFERENCE_ATK, i + 1)
 	if total <= 0.0:
 		return []
 	var suffixes := ["1st", "2nd", "3rd", "4th", "5th"]
 	var out: Array = []
 	for i in range(HunterPlayer.ATTACKS.size()):
-		var pct := float(HunterPlayer.ATTACKS[i]["damage"]) / total * 100.0
+		var pct := HunterPlayer.strike_damage_at(PlayerStats.REFERENCE_ATK, i + 1) / total * 100.0
 		out.append("%s strike  DMG %.2f%%" % [suffixes[mini(i, suffixes.size() - 1)], pct])
 	return out
 

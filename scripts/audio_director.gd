@@ -19,6 +19,7 @@ const SFX_ATTACKS: Array = [
 	preload("res://assets/sfx/attack4.ogg"),
 ]
 const SFX_DASH: AudioStream = preload("res://assets/sfx/dash.ogg")
+const SFX_BULLET_IMPACT: AudioStream = preload("res://assets/sfx/bullet_impact.ogg")
 const SFX_ENEMY_HIT: AudioStream = preload("res://assets/sfx/enemyHit.ogg")
 const SFX_FOOTSTEP: AudioStream = preload("res://assets/sfx/footstep.ogg")
 const SFX_UI_HOVER: AudioStream = preload("res://assets/sfx/ui_menu_hover.ogg")
@@ -253,13 +254,9 @@ func play_ultimate_impact(world_pos: Vector3) -> void:
 	_one_shot(SFX_ENEMY_HIT, world_pos, -3.5, 0.58)
 
 
-## Victorian handgun shot: a short dry powder crack built from the heaviest
-## blade sample pitched way up, a tight dash whoosh for the smoke hiss and a
-## bright impact tick. No extra audio asset is needed.
+## Victorian handgun shot: the dedicated bullet_impact sample.
 func play_handgun(world_pos: Vector3) -> void:
-	_one_shot(SFX_ATTACKS[3], world_pos, HANDGUN_DB, randf_range(2.08, 2.20))
-	_one_shot(SFX_DASH, world_pos, HANDGUN_DB - 1.0, randf_range(1.78, 1.92))
-	_one_shot(SFX_ENEMY_HIT, world_pos, HANDGUN_DB - 2.5, randf_range(2.25, 2.40))
+	_one_shot(SFX_BULLET_IMPACT, world_pos, HANDGUN_DB, 1.0)
 
 
 ## Dry trigger pull when the handgun cylinder is empty.

@@ -53,10 +53,9 @@ const HARVEST_HEIGHT := 2.8
 const HARVEST_DURATION := 1.35
 const LEVEL_UP_COST_BASE := 45
 const LEVEL_UP_COST_STEP := 20
-const STAT_IDS := ["str", "dex", "con", "int", "wis", "cha"]
+const STAT_IDS := ["str", "dex", "con"]
 const STAT_LABELS := {
 	"str": "STRENGTH", "dex": "DEXTERITY", "con": "CONSTITUTION",
-	"int": "INTELLIGENCE", "wis": "WISDOM", "cha": "CHARISMA",
 }
 ## Opening of a fresh journey: the Genesis 9:5 card on black, then the arrival
 ## cinematic in which the hunter walks up the southern processional way into
@@ -131,7 +130,7 @@ var _harvest_target: DesertScorpion = null
 var _harvest_progress := 0.0
 var _blood := 0
 var _level := 1
-var _stats: Dictionary = {"str": 10, "dex": 10, "con": 10, "int": 10, "wis": 10, "cha": 10}
+var _stats: Dictionary = {"str": 10, "dex": 10, "con": 10}
 var _checkpoint_rested := false
 var _rest_menu_open := false
 var _character_menu_restore_capture := true
@@ -250,6 +249,7 @@ func _ready() -> void:
 	player.gun_empty.connect(_on_player_gun_empty)
 	player.gun_ammo_changed.connect(_on_player_gun_ammo_changed)
 	add_child(player)
+	_apply_player_stats()
 
 	_spawn_ghouls()
 	_cathedral_env = world.world_env.environment if world.world_env != null else null
@@ -615,7 +615,16 @@ func _update_desert(delta: float) -> void:
 # ---------------------------------------------------------------------------
 
 func _base_stats() -> Dictionary:
-	return {"str": 10, "dex": 10, "con": 10, "int": 10, "wis": 10, "cha": 10}
+	return {"str": 10, "dex": 10, "con": 10}
+
+
+## Pushes the soul level and D&D attributes into the hunter's PlayerStats
+## resource so bonus ATK / HP / DEF / CRIT (and the vitality total) follow
+## STR / CON / DEX.
+func _apply_player_stats() -> void:
+	if is_instance_valid(player):
+		player.stats.level = maxi(1, _level)
+		player.set_attributes(_stats)
 
 
 func _level_up_cost() -> int:
@@ -718,6 +727,7 @@ func _on_checkpoint_level_up_requested(stat_id: String) -> void:
 	_blood -= cost
 	_stats[stat_id] = int(_stats.get(stat_id, 10)) + 1
 	_level += 1
+	_apply_player_stats()
 	_refresh_progress_hud()
 	if is_instance_valid(rest_menu):
 		rest_menu.refresh(_level, _blood, _stats, _level_up_cost())
@@ -766,7 +776,8 @@ func _open_character_menu() -> void:
 		hud.set_enemy_bar("", 0.0, false)
 		hud.set_lock_hint(false)
 	get_tree().paused = true
-	character_menu.open(_level, _blood, _stats, _level_up_cost(), player.hp, HunterPlayer.MAX_HP)
+	_apply_player_stats()
+	character_menu.open(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk)
 
 
 func _close_character_menu_silent() -> void:
@@ -1694,8 +1705,10 @@ func _apply_save_snapshot(snapshot: Dictionary) -> void:
 		player.teleport(pos, look_yaw, look_pitch)
 		var safe: Vector3 = snapshot.get("player_safe", pos)
 		player.safe_position = safe
-		player.hp = clampf(float(snapshot.get("player_hp", HunterPlayer.MAX_HP)), 1.0, HunterPlayer.MAX_HP)
-		player.health_changed.emit(player.hp, HunterPlayer.MAX_HP)
+		player.stats.level = maxi(1, _level)
+		player.set_attributes(_stats)
+		player.hp = clampf(float(snapshot.get("player_hp", player.max_hp)), 1.0, player.max_hp)
+		player.health_changed.emit(player.hp, player.max_hp)
 		player.input_locked = false
 		player.reset_ultimate()
 		player.set_mouse_captured(true)
@@ -1874,7 +1887,7 @@ func _engaged_ghoul_for_bar() -> Node3D:
 func _sync_combat_hud(delta: float = 0.0) -> void:
 	if not is_instance_valid(hud) or not is_instance_valid(player):
 		return
-	hud.set_hunter_vitality(player.hp, HunterPlayer.MAX_HP)
+	hud.set_hunter_vitality(player.hp, player.max_hp)
 	hud.set_ultimate(player.ultimate_energy / HunterPlayer.ULT_MAX, player.is_ultimate_ready(), \
 		player.ultimate_cooldown_left(), GameSettings.binding_text_short("ultimate"), \
 		player.is_ultimate_active())
@@ -2142,6 +2155,7 @@ func _enter_desert_world() -> void:
 	_blood = 0
 	_level = 1
 	_stats = _base_stats()
+	_apply_player_stats()
 	_checkpoint_rested = false
 	if is_instance_valid(player):
 		player.reset_ultimate()
@@ -2769,13 +2783,14 @@ func _capture_character_menu_shots(dir: String) -> void:
 	var saved_hp := player.hp
 	_level = 4
 	_blood = 118
-	_stats = {"str": 13, "dex": 12, "con": 11, "int": 10, "wis": 10, "cha": 8}
+	_stats = {"str": 13, "dex": 12, "con": 11}
+	_apply_player_stats()
 	player.hp = 82.0
 	player.set_mouse_captured(false)
 	_close_rest_menu_silent()
 	_close_character_menu_silent()
 	get_tree().paused = false
-	character_menu.open(_level, _blood, _stats, _level_up_cost(), player.hp, HunterPlayer.MAX_HP)
+	character_menu.open(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk)
 	get_tree().paused = true
 	var plan := [["60_character", 0], ["61_weapon", 1], ["62_gear", 2], ["63_talents", 3]]
 	for i in range(plan.size()):
@@ -2794,7 +2809,7 @@ func _capture_character_menu_shots(dir: String) -> void:
 	character_menu._set_detail_tab("details")
 	await get_tree().create_timer(0.25).timeout
 	await _save_shot(dir, "65_talents_details")
-	# Hunter's Strike expanded: ABOUT (succession explanation) and DETAILS
+	# Basic Attack expanded: ABOUT (five-strike Ammunition rules) and DETAILS
 	# (the five strike damage percentages).
 	character_menu._on_talent_node_clicked(0)
 	await get_tree().create_timer(0.85).timeout
@@ -2807,6 +2822,7 @@ func _capture_character_menu_shots(dir: String) -> void:
 	_level = saved_level
 	_blood = saved_blood
 	_stats = saved_stats
+	_apply_player_stats()
 	player.hp = saved_hp
 	_refresh_progress_hud()
 	await _wait_frames(2)
@@ -3784,7 +3800,7 @@ func _run_charactertest() -> void:
 		await _wait_frames(2)
 		_level = 3
 		_blood = 95
-		_stats = {"str": 12, "dex": 11, "con": 10, "int": 10, "wis": 9, "cha": 8}
+		_stats = {"str": 12, "dex": 11, "con": 10}
 		player.hp = 63.0
 		await _send_key(KEY_C)
 		if not character_menu.is_open() or not character_menu.visible:
@@ -3811,17 +3827,37 @@ func _run_charactertest() -> void:
 			failures.append("next offering cost is not 85 at level 3 ('%s')" % character_menu._cost_line.text)
 		if character_menu._vitality_label.text != "63 / 100":
 			failures.append("vitality readout is '%s' instead of 63 / 100" % character_menu._vitality_label.text)
-		if character_menu._stat_rows.size() != 6:
-			failures.append("Character tab listed %d attribute rows instead of 6" % character_menu._stat_rows.size())
+		if character_menu._stat_rows.size() != 3:
+			failures.append("Character tab listed %d attribute rows instead of 3" % character_menu._stat_rows.size())
 		else:
 			var str_val := (character_menu._stat_rows[0]["value"] as Label).text
 			var str_mod := (character_menu._stat_rows[0]["mod"] as Label).text
-			var cha_val := (character_menu._stat_rows[5]["value"] as Label).text
-			var cha_mod := (character_menu._stat_rows[5]["mod"] as Label).text
+			var con_val := (character_menu._stat_rows[2]["value"] as Label).text
+			var con_mod := (character_menu._stat_rows[2]["mod"] as Label).text
 			if str_val != "12" or str_mod != "+1":
 				failures.append("Strength row shows %s / %s instead of 12 / +1" % [str_val, str_mod])
-			if cha_val != "8" or cha_mod != "-1":
-				failures.append("Charisma row shows %s / %s instead of 8 / -1" % [cha_val, cha_mod])
+			if con_val != "10" or con_mod != "+0":
+				failures.append("Constitution row shows %s / %s instead of 10 / +0" % [con_val, con_mod])
+		# PlayerStats: ATK = base + bonus, HP = base + bonus, DEF = base + bonus,
+		# CRIT Rate / CRIT DMG, fed by the three attributes (STR -> ATK,
+		# CON -> HP / DEF, DEX -> CRIT Rate).
+		if player.stats == null:
+			failures.append("hunter has no PlayerStats resource")
+		else:
+			if absf(player.stats.atk - (player.stats.base_atk + player.stats.bonus_atk)) > 0.001 or absf(player.stats.atk - 110.0) > 0.001:
+				failures.append("ATK is %.2f (base %.2f + bonus %.2f) instead of 100 + 10 from STR 12" % [player.stats.atk, player.stats.base_atk, player.stats.bonus_atk])
+			if absf(player.stats.hp - (player.stats.base_hp + player.stats.bonus_hp)) > 0.001 or absf(player.stats.hp - 100.0) > 0.001 or absf(player.max_hp - 100.0) > 0.001:
+				failures.append("HP is %.2f (base %.2f + bonus %.2f), max_hp %.2f instead of 100 + 0" % [player.stats.hp, player.stats.base_hp, player.stats.bonus_hp, player.max_hp])
+			if absf(player.stats.def - (player.stats.base_def + player.stats.bonus_def)) > 0.001:
+				failures.append("DEF is not base + bonus")
+			if absf(player.stats.crit_rate - 0.055) > 0.0001:
+				failures.append("CRIT Rate is %.4f instead of 0.055 from DEX 11" % player.stats.crit_rate)
+			if absf(player.stats.crit_dmg - PlayerStats.BASE_CRIT_DMG) > 0.001:
+				failures.append("CRIT DMG is %.2f instead of %.2f" % [player.stats.crit_dmg, PlayerStats.BASE_CRIT_DMG])
+			if player.stats.level != 3:
+				failures.append("PlayerStats level is %d instead of 3" % player.stats.level)
+			if absf(player.strike_damage(1) - 15.4) > 0.01 or absf(player.strike_damage(5) - 37.4) > 0.01:
+				failures.append("ATK 110 strike damage reads %.2f / %.2f instead of 15.4 / 37.4" % [player.strike_damage(1), player.strike_damage(5)])
 		# Talents data: four paths in left-to-right order on the curved arc.
 		if CharacterMenu.TALENTS.size() != 4:
 			failures.append("Talents defined %d paths instead of 4" % CharacterMenu.TALENTS.size())
@@ -3834,11 +3870,21 @@ func _run_charactertest() -> void:
 				if str(info["id"]) != expect_ids[i] or str(info["badge"]) != expect_badges[i] or str(info["name"]) != expect_names[i]:
 					failures.append("talent %d reads '%s' / '%s' / '%s' instead of '%s' / '%s' / '%s'" % [i, str(info["id"]), str(info["badge"]), str(info["name"]), expect_ids[i], expect_badges[i], expect_names[i]])
 			var basic_desc := str(CharacterMenu.TALENTS[0]["desc"])
-			if basic_desc != "Hitting in succession builds up different strikes, up to 5.":
-				failures.append("Hunter's Strike ABOUT text reads '%s' instead of the succession-of-5 explanation" % basic_desc)
+			if basic_desc != "Press Basic Attack to unleash an attack of up to 5 strikes, dealing DMG.\nThe 1st and 3rd strikes grant 1 Ammunition on hit.\nThe 5th strike grants 2 Ammunition on hit.":
+				failures.append("Basic Attack ABOUT text reads '%s' instead of the five-strike Ammunition explanation" % basic_desc)
+			if str(CharacterMenu.TALENTS[0]["kind"]) != "Basic Attack":
+				failures.append("Basic Attack detail kind reads '%s' instead of Basic Attack" % str(CharacterMenu.TALENTS[0]["kind"]))
+			if str(CharacterMenu.TALENTS[0]["about_header"]) != "":
+				failures.append("Basic Attack ABOUT should show no extra header (reads '%s')" % str(CharacterMenu.TALENTS[0]["about_header"]))
+			for stat_id in CharacterMenu.STATS:
+				if ["str", "dex", "con"].find(str(stat_id["id"])) == -1:
+					failures.append("Character tab still lists removed attribute '%s'" % str(stat_id["id"]))
+			for stat_id in CheckpointMenu.STATS:
+				if ["str", "dex", "con"].find(str(stat_id["id"])) == -1:
+					failures.append("Checkpoint menu still lists removed attribute '%s'" % str(stat_id["id"]))
 			var passive_desc := str(CharacterMenu.TALENTS[3]["desc"])
-			if passive_desc != "Firing your last shot deals 10% additional damage.":
-				failures.append("passive talent reads '%s' instead of the last-shot 10%% bonus" % passive_desc)
+			if passive_desc != "Hitting an enemy with the last round deals extra damage.":
+				failures.append("passive talent reads '%s' instead of the last-round damage bonus" % passive_desc)
 		if character_menu._talent_arc == null:
 			failures.append("Talents tab did not build the curved talent arc")
 		elif character_menu._talent_arc.visible:
@@ -3894,6 +3940,17 @@ func _run_charactertest() -> void:
 				failures.append("Weapon tab did not switch the hunter to the weapon stance (got '%s')" % hunter.showcase_name)
 			if hunter.wield_sword == null or not hunter.wield_sword.visible or hunter.sword_rig.visible:
 				failures.append("Weapon tab did not draw the greatsword in the hunter's hand")
+			# Weapon page damage readouts follow the hunter's live ATK (110 here:
+			# 14/17/21/26/34 base strikes scale to 15/19/23/29/37).
+			var expect_weapon := ["15", "19", "23", "29", "37"]
+			if character_menu._weapon_dmg_labels.size() != 5:
+				failures.append("Weapon page listed %d strike damage values instead of 5" % character_menu._weapon_dmg_labels.size())
+			else:
+				for wi in range(5):
+					if character_menu._weapon_dmg_labels[wi].text != expect_weapon[wi]:
+						failures.append("Weapon page strike %d reads %s instead of %s at ATK 110" % [wi + 1, character_menu._weapon_dmg_labels[wi].text, expect_weapon[wi]])
+			if character_menu._weapon_dmg_chip == null or character_menu._weapon_dmg_chip.text != "15 – 37":
+				failures.append("Weapon page damage chip reads '%s' instead of 15 - 37 at ATK 110" % (character_menu._weapon_dmg_chip.text if character_menu._weapon_dmg_chip != null else "<null>"))
 			_check_character_tab_visibility(character_menu, 1, failures)
 			await get_tree().create_timer(0.85).timeout
 			var pos_weapon: Vector3 = cam.global_position
@@ -3991,10 +4048,10 @@ func _run_charactertest() -> void:
 				arc._gui_input(node_click)
 				if character_menu._selected_talent != 3 or not character_menu._detail_open:
 					failures.append("clicking the passive medallion did not open its details (selected %d, open %s)" % [character_menu._selected_talent, str(character_menu._detail_open)])
-				if character_menu._detail_title.text != "Last Shot" or character_menu._detail_kind.text != "PASSIVE":
-					failures.append("detail panel header reads '%s' / '%s' instead of Last Shot / PASSIVE" % [character_menu._detail_title.text, character_menu._detail_kind.text])
-				if character_menu._detail_about_desc.text != "Firing your last shot deals 10% additional damage.":
-					failures.append("passive detail description reads '%s' instead of the last-shot 10%% bonus" % character_menu._detail_about_desc.text)
+				if character_menu._detail_title.text != "Last Shot" or character_menu._detail_kind.text != "SKILL PASSIVE":
+					failures.append("detail panel header reads '%s' / '%s' instead of Last Shot / SKILL PASSIVE" % [character_menu._detail_title.text, character_menu._detail_kind.text])
+				if character_menu._detail_about_desc.text != "Hitting an enemy with the last round deals extra damage.":
+					failures.append("passive detail description reads '%s' instead of the last-round damage bonus" % character_menu._detail_about_desc.text)
 				if character_menu._detail_level.text != "3":
 					failures.append("detail panel soul level reads '%s' instead of 3" % character_menu._detail_level.text)
 				if not character_menu._detail_cost_blood.text.contains("800") or not character_menu._detail_require_button.text.contains("REQUIRES LEVEL 5"):
@@ -4013,7 +4070,7 @@ func _run_charactertest() -> void:
 				await _wait_frames(1)
 				if character_menu._detail_tab != "details" or not character_menu._detail_details_box.visible or character_menu._detail_about_box.visible:
 					failures.append("DETAILS tab did not swap the panel content")
-				elif not character_menu._detail_lines[0].text.contains("+10%") or not character_menu._detail_blood_line.text.contains("1 / 1"):
+				elif not character_menu._detail_lines[0].text.contains("+10%") or not character_menu._detail_blood_line.text.contains("1 / 10"):
 					failures.append("passive DETAILS tab reads '%s' / '%s'" % [character_menu._detail_lines[0].text, character_menu._detail_blood_line.text])
 				# Clicking the same medallion again collapses the detail UI.
 				arc._gui_input(node_click)
@@ -4032,12 +4089,14 @@ func _run_charactertest() -> void:
 				basic_click.position = arc.get_node_center(0)
 				arc._gui_input(basic_click)
 				await _wait_frames(1)
-				if character_menu._selected_talent != 0 or not character_menu._detail_open or character_menu._detail_title.text != "Hunter's Strike" or character_menu._detail_kind.text != "LEFT CLICK":
+				if character_menu._selected_talent != 0 or not character_menu._detail_open or character_menu._detail_title.text != "Hunter's Strike" or character_menu._detail_kind.text != "BASIC ATTACK":
 					failures.append("clicking the Hunter's Strike medallion did not open its details (selected %d, title '%s', kind '%s')" % [character_menu._selected_talent, character_menu._detail_title.text, character_menu._detail_kind.text])
-				if character_menu._detail_about_desc.text != "Hitting in succession builds up different strikes, up to 5.":
-					failures.append("Hunter's Strike ABOUT description reads '%s'" % character_menu._detail_about_desc.text)
-				if character_menu._detail_about_header.visible or character_menu._detail_about_body.visible or character_menu._detail_about_rule.visible:
-					failures.append("Hunter's Strike ABOUT still shows extra header / lore text")
+				if character_menu._detail_about_desc.text != "Press Basic Attack to unleash an attack of up to 5 strikes, dealing DMG.\nThe 1st and 3rd strikes grant 1 Ammunition on hit.\nThe 5th strike grants 2 Ammunition on hit.":
+					failures.append("Basic Attack ABOUT description reads '%s'" % character_menu._detail_about_desc.text)
+				if character_menu._detail_about_header.visible or character_menu._detail_about_header.text != "":
+					failures.append("Basic Attack ABOUT shows an unexpected extra header '%s'" % character_menu._detail_about_header.text)
+				if character_menu._detail_about_body.visible or character_menu._detail_about_rule.visible:
+					failures.append("Basic Attack ABOUT still shows extra lore text")
 				if not character_menu._detail_flavor.visible or not character_menu._detail_flavor.text.contains("One cut is a warning. Five is the verdict."):
 					failures.append("Hunter's Strike ABOUT flavor line reads '%s'" % character_menu._detail_flavor.text)
 				character_menu._detail_tab_buttons[1].pressed.emit()
@@ -4152,7 +4211,7 @@ func _run_charactertest() -> void:
 	_restore_file_bytes(SaveSystem.SAVE_PATH, save_backup)
 	_restore_file_bytes(GameSettings.SETTINGS_PATH, settings_backup)
 	if failures.is_empty():
-		print("[charactertest] PASS - C opens the character menu over a paused world; Character shows live level, blood, offering cost, vitality and D&D attributes with modifiers; the stage mirrors the PS2Post PSX filter (shader, tuning, F2 live toggle) on its own viewport while the menu stays crisp; D / buttons / 1-4 / A / arrows switch tabs and the 3D stage changes stance, sword visibility and eases to a new camera rig; Talents clears the left column, centres the zoomed-out camera above the hunter and curves the four ornate talent medallions (Hunter's Strike, E skill, Q ultimate, last-shot passive) beneath him, with the detail panel showing Lv. and opening only on click, swapping ABOUT / DETAILS (Hunter's Strike explains the up-to-5 succession and lists only the five strike DMG percentages), collapsing on re-click or background click, and W / S moving only the highlight; Esc and C close cleanly; title and pause screens block it")
+		print("[charactertest] PASS - C opens the character menu over a paused world; Character shows live level, blood, offering cost, vitality and the three D&D attributes (STR / DEX / CON) with modifiers plus PlayerStats ATK/HP/DEF/CRIT totals; Weapon shows ATK-scaled strike damage; the stage mirrors the PS2Post PSX filter (shader, tuning, F2 live toggle) on its own viewport while the menu stays crisp; D / buttons / 1-4 / A / arrows switch tabs and the 3D stage changes stance, sword visibility and eases to a new camera rig; Talents clears the left column, centres the zoomed-out camera above the hunter and curves the four ornate talent medallions (Hunter's Strike / Basic Attack, E skill, Q ultimate, last-shot passive) beneath him, with the detail panel showing Lv. and opening only on click, swapping ABOUT / DETAILS (Basic Attack explains the five strikes and Ammunition rules and DETAILS lists only the five strike DMG percentages), collapsing on re-click or background click, and W / S moving only the highlight; Esc and C close cleanly; title and pause screens block it")
 		await _quit_clean(0)
 	else:
 		for f in failures:
@@ -4600,11 +4659,10 @@ func _run_guntest() -> void:
 		failures.append("hunter model did not draw / raise the handgun for the shot")
 	var gun_sfx := 0
 	for i in range(sfx_before, audio.play_log.size()):
-		var path: String = audio.play_log[i]
-		if path.begins_with("res://assets/sfx/attack") or path == "res://assets/sfx/dash.ogg":
+		if audio.play_log[i] == "res://assets/sfx/bullet_impact.ogg":
 			gun_sfx += 1
-	if gun_sfx < 2:
-		failures.append("handgun shot audio samples missing (heard %d)" % gun_sfx)
+	if gun_sfx != 1:
+		failures.append("handgun shot did not play bullet_impact.ogg exactly once (heard %d)" % gun_sfx)
 	_sync_combat_hud()
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -4662,35 +4720,49 @@ func _run_guntest() -> void:
 	if not empty_sfx:
 		failures.append("dry trigger pull played no click sample")
 
-	# ---- 5. Landing a sword hit feeds a round back into the cylinder ---------
+	# ---- 5. Basic strikes feed Ammunition per the talent rules: 1st +1,
+	# 2nd +0, 3rd +1, 4th +0, 5th +2 on hit ----------------------------------
 	ghoul.passive = true
 	ghoul.frozen = false
 	ghoul.reset_enemy()
+	ghoul.hp = 500.0
 	player.stop_combat()
 	player.teleport(Vector3(0.0, bridge_y, -24.4), 0.0, -0.10)
 	player.model.rotation.y = PI
 	player.safe_position = player.global_position
 	player.lock_target = ghoul
 	player.hit_log.clear()
+	player.attack_log.clear()
 	await _wait_frames(4)
+	if player.gun_ammo != 0:
+		failures.append("section 5 expected an empty cylinder, got %d rounds" % player.gun_ammo)
 	var ammo_events_before: int = int(ammo_events[0])
+	var expect_ammo_after := [1, 1, 2, 2, 4]
+	var chain_t := 0.0
+	var seen_hits := 0
 	player.request_attack()
-	var hit_wait := 0.0
-	while hit_wait < 2.5 and player.hit_log.is_empty():
+	while chain_t < 6.0 and seen_hits < 5:
 		await get_tree().physics_frame
-		hit_wait += get_physics_process_delta_time()
+		chain_t += get_physics_process_delta_time()
+		player.request_attack()
+		while seen_hits < player.hit_log.size() and seen_hits < 5:
+			var entry: Dictionary = player.hit_log[seen_hits]
+			var hit_step := int(entry["step"])
+			if hit_step != seen_hits + 1:
+				failures.append("chain hit %d registered as step %d" % [seen_hits + 1, hit_step])
+			seen_hits += 1
+			if player.gun_ammo != int(expect_ammo_after[seen_hits - 1]):
+				failures.append("strike %d left %d rounds instead of %d (1st/3rd +1, 2nd/4th +0, 5th +2)" % [seen_hits, player.gun_ammo, int(expect_ammo_after[seen_hits - 1])])
 	player.stop_combat()
-	if player.hit_log.is_empty():
-		failures.append("test sword attack never landed on the passive ghoul")
-	elif player.gun_ammo != 1:
-		failures.append("a landed sword hit left %d rounds instead of 1" % player.gun_ammo)
+	if seen_hits != 5:
+		failures.append("five-hit sword chain landed %d hits instead of 5" % seen_hits)
 	if ammo_events[0] <= ammo_events_before:
-		failures.append("regenerated round did not emit gun_ammo_changed")
+		failures.append("strike Ammunition did not emit gun_ammo_changed")
 	_sync_combat_hud()
 	await get_tree().process_frame
 	await get_tree().process_frame
-	if hud.handgun_gauge != null and (hud.handgun_gauge.ammo_text != "1 / 5" or hud.handgun_gauge.sub_text != "READY"):
-		failures.append("gauge after sword-hit regen reads '%s' / '%s' instead of 1 / 5, READY" % [hud.handgun_gauge.ammo_text, hud.handgun_gauge.sub_text])
+	if hud.handgun_gauge != null and (hud.handgun_gauge.ammo_text != "4 / 5" or hud.handgun_gauge.sub_text != "READY"):
+		failures.append("gauge after the strike chain reads '%s' / '%s' instead of 4 / 5, READY" % [hud.handgun_gauge.ammo_text, hud.handgun_gauge.sub_text])
 
 	# Regeneration caps at five rounds; reset refills the cylinder.
 	player.add_gun_ammo(20)
@@ -4745,7 +4817,7 @@ func _run_guntest() -> void:
 	_restore_file_bytes(GameSettings.SETTINGS_PATH, settings_backup)
 	await _wait_frames(2)
 	if failures.is_empty():
-		print("[guntest] PASS - handgun bound to E beside the ultimate dial; E fires one round per press only at the locked enemy, 5 rounds per cylinder with a fire-rate cooldown and dry click when empty; hunter draws the revolver with recoil, tracer, muzzle burst, impact FX and layered shot audio; landed sword hits regenerate one round (capped at 5); respawn and ultimate gates reset correctly")
+		print("[guntest] PASS - handgun bound to E beside the ultimate dial; E fires one round per press only at the locked enemy, 5 rounds per cylinder with a fire-rate cooldown and dry click when empty; hunter draws the revolver with recoil, tracer, muzzle burst, impact FX and bullet_impact.ogg shot audio; Basic strikes grant Ammunition on hit (1st/3rd +1, 2nd/4th +0, 5th +2, capped at 5); respawn and ultimate gates reset correctly")
 		await _quit_clean(0)
 	else:
 		for f in failures:
@@ -5227,7 +5299,7 @@ func _run_savetest() -> void:
 	player.teleport(Vector3(0.85, bridge_y, -23.2), 0.63, -0.11)
 	player.safe_position = Vector3(0.4, bridge_y, -22.5)
 	player.hp = 61.0
-	player.health_changed.emit(player.hp, HunterPlayer.MAX_HP)
+	player.health_changed.emit(player.hp, player.max_hp)
 	await _wait_frames(4)
 	ghoul.passive = true
 	ghoul.hp = 57.0
@@ -5299,7 +5371,7 @@ func _run_savetest() -> void:
 	await get_tree().process_frame
 	player.teleport(Vector3(-3.0, 0.2, 5.0), -0.5, -0.2)
 	player.hp = 100.0
-	player.health_changed.emit(player.hp, HunterPlayer.MAX_HP)
+	player.health_changed.emit(player.hp, player.max_hp)
 	ghoul.passive = true
 	ghoul.hp = 112.0
 	ghoul.model.rotation.y = -0.7
@@ -5375,7 +5447,7 @@ func _run_savetest() -> void:
 	player.teleport(Vector3(-1.6, world.PLATFORM_Y + 0.12, -45.2), 1.2, -0.05)
 	player.safe_position = Vector3(-1.6, world.PLATFORM_Y + 0.12, -45.2)
 	player.hp = 43.0
-	player.health_changed.emit(player.hp, HunterPlayer.MAX_HP)
+	player.health_changed.emit(player.hp, player.max_hp)
 	await _wait_frames(4)
 	if _ending_started:
 		failures.append("test position triggered the ending prematurely")
@@ -5425,7 +5497,7 @@ func _run_savetest() -> void:
 	player.teleport(SPAWN_POINT + Vector3(0.0, 0.15, 0.0), 0.0, HunterPlayer.CAM_PITCH)
 	player.safe_position = SPAWN_POINT + Vector3(0.0, 0.15, 0.0)
 	player.hp = 100.0
-	player.health_changed.emit(player.hp, HunterPlayer.MAX_HP)
+	player.health_changed.emit(player.hp, player.max_hp)
 	await _wait_frames(2)
 	if world.gate_unlocked or world.gate_body_left.collision_layer != 1 or ghouls.size() != 1:
 		failures.append("could not stage the changed world state for load B")
@@ -5498,7 +5570,7 @@ func _run_savetest() -> void:
 	player.teleport(SPAWN_POINT + Vector3(0.0, 0.15, 0.0), 0.0, HunterPlayer.CAM_PITCH)
 	player.safe_position = SPAWN_POINT + Vector3(0.0, 0.15, 0.0)
 	player.hp = 12.0
-	player.health_changed.emit(player.hp, HunterPlayer.MAX_HP)
+	player.health_changed.emit(player.hp, player.max_hp)
 	await _wait_frames(2)
 	menu.close()
 	get_tree().paused = false
@@ -5830,7 +5902,7 @@ func _run_deserttest() -> void:
 		world.unlock_gate(true)
 	player.teleport(Vector3(-3.0, 0.35, 2.0), 0.4, -0.15)
 	player.hp = 72.0
-	player.health_changed.emit(player.hp, HunterPlayer.MAX_HP)
+	player.health_changed.emit(player.hp, player.max_hp)
 	await _wait_frames(4)
 	menu.gameplay_active = true
 	_on_menu_save_requested(0)
@@ -5933,7 +6005,7 @@ func _run_deserttest() -> void:
 		failures.append("parasite still visible on the Pale Shore")
 	if player.model.cutscene_name != "":
 		failures.append("hunter stayed in a cutscene pose after waking ('%s')" % player.model.cutscene_name)
-	if absf(player.hp - HunterPlayer.MAX_HP) > 0.01:
+	if absf(player.hp - player.max_hp) > 0.01:
 		failures.append("hunter did not wake restored (hp=%.1f)" % player.hp)
 	if player.fall_reclaim_y != DESERT_FALL_Y:
 		failures.append("desert fall threshold was not applied")
@@ -6072,7 +6144,7 @@ func _run_deserttest() -> void:
 		failures.append("resting at the Vigil Flame did not set the checkpoint")
 	if not player.input_locked:
 		failures.append("hunter could still move while the flame menu was open")
-	if absf(player.hp - HunterPlayer.MAX_HP) > 0.01:
+	if absf(player.hp - player.max_hp) > 0.01:
 		failures.append("resting did not restore full health")
 	if scorpions.size() != DesertBuilder.SCORPION_SPOTS.size():
 		failures.append("resting did not respawn every scorpion (size=%d)" % scorpions.size())
@@ -6094,9 +6166,15 @@ func _run_deserttest() -> void:
 	rest_menu._request_level_up()
 	if _level != 2 or int(_stats.get("dex", 0)) != 11 or _blood != 0:
 		failures.append("offering blood did not raise DEX/level (level=%d dex=%d blood=%d)" % [_level, int(_stats.get("dex", 0)), _blood])
-	for stat_id in ["str", "con", "int", "wis", "cha"]:
+	for stat_id in ["str", "con"]:
 		if int(_stats.get(stat_id, 0)) != 10:
 			failures.append("offering DEX changed %s unexpectedly" % stat_id)
+	if absf(player.stats.atk - PlayerStats.REFERENCE_ATK) > 0.01 or absf(player.stats.hp - 100.0) > 0.01 or absf(player.max_hp - 100.0) > 0.01:
+		failures.append("DEX level-up changed ATK/HP (atk %.2f, hp %.2f, max %.2f)" % [player.stats.atk, player.stats.hp, player.max_hp])
+	if absf(player.stats.crit_rate - (PlayerStats.BASE_CRIT_RATE + PlayerStats.CRIT_RATE_PER_DEX)) > 0.0001:
+		failures.append("DEX 11 did not raise CRIT Rate to %.4f (got %.4f)" % [PlayerStats.BASE_CRIT_RATE + PlayerStats.CRIT_RATE_PER_DEX, player.stats.crit_rate])
+	if player.stats.level != 2:
+		failures.append("level-up did not raise PlayerStats level to 2 (got %d)" % player.stats.level)
 	if _level_up_cost() != LEVEL_UP_COST_BASE + LEVEL_UP_COST_STEP:
 		failures.append("level-up cost did not rise after levelling (%d)" % _level_up_cost())
 	if rest_menu._blood_label.text != "BLOOD  0" or rest_menu._level_label.text != "SOUL LEVEL  2":
@@ -6235,7 +6313,7 @@ func _run_deserttest() -> void:
 	player.teleport(save_pos, 0.0, -0.05)
 	player.safe_position = save_pos
 	player.hp = 66.0
-	player.health_changed.emit(player.hp, HunterPlayer.MAX_HP)
+	player.health_changed.emit(player.hp, player.max_hp)
 	await _wait_frames(6)
 	if not hud._interact_show or not hud.interact_label.text.contains("SPEAK TO THE STRANGER"):
 		failures.append("interact prompt did not appear beside the stranger ('%s')" % hud.interact_label.text)
@@ -6302,6 +6380,8 @@ func _run_deserttest() -> void:
 		failures.append("cathedral load left the story running")
 	if _blood != 0 or _level != 1 or int(_stats.get("dex", 0)) != 10 or _checkpoint_rested:
 		failures.append("cathedral load did not clear the Pale Shore progression")
+	if player.stats.level != 1:
+		failures.append("cathedral load did not reset PlayerStats level to 1 (got %d)" % player.stats.level)
 	if hud.progress_label.visible:
 		failures.append("Pale Shore level/blood HUD stayed visible in Chapter I")
 	await _wait_frames(4)
@@ -6323,6 +6403,8 @@ func _run_deserttest() -> void:
 		failures.append("desert load did not restore the hunter (hp=%.1f pos=%s)" % [player.hp, str(player.global_position)])
 	if _blood != DesertScorpion.BLOOD_REWARD or _level != 2 or int(_stats.get("dex", 0)) != 11 or not _checkpoint_rested:
 		failures.append("desert load did not restore progression (blood=%d level=%d dex=%d rested=%s)" % [_blood, _level, int(_stats.get("dex", 0)), str(_checkpoint_rested)])
+	if player.stats.level != 2:
+		failures.append("desert load did not restore PlayerStats level 2 (got %d)" % player.stats.level)
 	if not hud.progress_label.visible or not hud.progress_label.text.contains("LEVEL 2") or not hud.progress_label.text.contains("BLOOD %d" % DesertScorpion.BLOOD_REWARD):
 		failures.append("desert load did not refresh the level/blood HUD ('%s')" % hud.progress_label.text)
 	if _desert_respawn_world().distance_to(desert.get_checkpoint_world()) > 0.05:

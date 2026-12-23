@@ -2,8 +2,9 @@ class_name HunterPlayer
 extends CharacterBody3D
 ## Third-person dhampir hunter controller: orbit camera with soft lock-on,
 ## spring-arm collision, coyote-time jumping, sprinting, dodge rolls with
-## invulnerability frames, a five-hit light attack chain and respawn safety
-## nets. All combat animation lives in HunterModel.
+## invulnerability frames, a five-hit light attack chain scaled by the
+## PlayerStats ATK resource (whose HP total drives maximum vitality) and
+## respawn safety nets. All combat animation lives in HunterModel.
 
 signal respawned
 signal health_changed(hp: float, max_hp: float)
@@ -42,7 +43,6 @@ const LOCK_CAM_HEIGHT := 2.18
 const LOCK_PITCH_BIAS := 0.06
 
 # --- Combat tuning ---------------------------------------------------------
-const MAX_HP := 100.0
 const HURT_STUN := 0.30
 const HURT_KNOCKBACK := 6.8
 const LOCK_RANGE := 28.0
@@ -64,12 +64,16 @@ const COMBO_GRACE := 0.55
 ## Five-hit light attack chain. Every link escalates in damage, reach, lunge,
 ## blade glow, screen-shake and silhouette. `hit` is the moment the blade
 ## connects, `cancel` the moment a buffered next attack may begin.
+## `damage` is the strike's base damage at PlayerStats.REFERENCE_ATK; the
+## actual hit scales with the hunter's ATK (strike_damage). `ammo` is the
+## Ammunition fed into the handgun when that strike lands (the 1st and 3rd
+## grant 1, the 2nd and 4th grant none, the 5th grants 2).
 const ATTACKS := [
-	{"name": "Opening Cut", "damage": 14.0, "duration": 0.50, "hit": 0.19, "cancel": 0.30, "lunge": 1.05, "range": 2.55, "arc": 105.0, "fx": "diag_r", "fx_radius": 2.35, "shake": 0.10, "glow": Color(0.62, 0.78, 1.0, 0.95)},
-	{"name": "Rising Riposte", "damage": 17.0, "duration": 0.48, "hit": 0.185, "cancel": 0.30, "lunge": 1.05, "range": 2.60, "arc": 105.0, "fx": "diag_l", "fx_radius": 2.45, "shake": 0.12, "glow": Color(0.68, 0.82, 1.0, 0.95)},
-	{"name": "Heaven's Cleave", "damage": 21.0, "duration": 0.56, "hit": 0.245, "cancel": 0.39, "lunge": 1.30, "range": 2.85, "arc": 72.0, "fx": "vertical", "fx_radius": 2.50, "shake": 0.18, "glow": Color(0.76, 0.86, 1.0, 1.0)},
-	{"name": "Wheel of Vesper", "damage": 26.0, "duration": 0.66, "hit": 0.365, "cancel": 0.52, "lunge": 1.15, "range": 3.05, "arc": 180.0, "fx": "spin", "fx_radius": 2.90, "shake": 0.22, "glow": Color(0.92, 0.86, 0.97, 1.0)},
-	{"name": "Vesper's Verdict", "damage": 34.0, "duration": 0.76, "hit": 0.375, "cancel": 0.55, "lunge": 1.65, "range": 3.30, "arc": 98.0, "fx": "verdict", "fx_radius": 3.30, "shake": 0.34, "glow": Color(1.0, 0.62, 0.42, 1.0)},
+	{"name": "Opening Cut", "damage": 14.0, "ammo": 1, "duration": 0.50, "hit": 0.19, "cancel": 0.30, "lunge": 1.05, "range": 2.55, "arc": 105.0, "fx": "diag_r", "fx_radius": 2.35, "shake": 0.10, "glow": Color(0.62, 0.78, 1.0, 0.95)},
+	{"name": "Rising Riposte", "damage": 17.0, "ammo": 0, "duration": 0.48, "hit": 0.185, "cancel": 0.30, "lunge": 1.05, "range": 2.60, "arc": 105.0, "fx": "diag_l", "fx_radius": 2.45, "shake": 0.12, "glow": Color(0.68, 0.82, 1.0, 0.95)},
+	{"name": "Heaven's Cleave", "damage": 21.0, "ammo": 1, "duration": 0.56, "hit": 0.245, "cancel": 0.39, "lunge": 1.30, "range": 2.85, "arc": 72.0, "fx": "vertical", "fx_radius": 2.50, "shake": 0.18, "glow": Color(0.76, 0.86, 1.0, 1.0)},
+	{"name": "Wheel of Vesper", "damage": 26.0, "ammo": 0, "duration": 0.66, "hit": 0.365, "cancel": 0.52, "lunge": 1.15, "range": 3.05, "arc": 180.0, "fx": "spin", "fx_radius": 2.90, "shake": 0.22, "glow": Color(0.92, 0.86, 0.97, 1.0)},
+	{"name": "Vesper's Verdict", "damage": 34.0, "ammo": 2, "duration": 0.76, "hit": 0.375, "cancel": 0.55, "lunge": 1.65, "range": 3.30, "arc": 98.0, "fx": "verdict", "fx_radius": 3.30, "shake": 0.34, "glow": Color(1.0, 0.62, 0.42, 1.0)},
 ]
 
 # --- Ultimate: Vesper's Wrath ----------------------------------------------
@@ -88,11 +92,13 @@ const ULT_DAMAGE := 90.0
 const ULT_RADIUS := 8.0
 
 # Victorian sidearm: five chambers, one round per trigger pull, only fired
-# into the locked target. Landing sword hits (or an ultimate strike) on an
-# enemy feeds one fresh round back into the cylinder.
+# into the locked target. Basic strikes feed Ammunition according to ATTACKS
+# (`ammo`): 1st +1, 2nd +0, 3rd +1, 4th +0, 5th +2 on hit. A landed ultimate
+# strike also feeds one fresh round back into the cylinder.
 const GUN_MAX_AMMO := 5
 const GUN_DAMAGE := 20.0
 const GUN_COOLDOWN := 0.45
+## Ammunition restored by an ultimate strike that lands on an enemy.
 const GUN_REGEN_PER_HIT := 1
 const GUN_EMPTY_CLICK_CD := 0.30
 
@@ -126,7 +132,14 @@ var _step_time := 0.0
 var mouse_captured := false
 
 # --- Combat state ----------------------------------------------------------
-var hp := MAX_HP
+## Base/bonus ATK, HP, DEF and CRIT pools; bonus stats come from the D&D
+## attributes (STR / DEX / CON) through set_attributes().
+var stats: PlayerStats = PlayerStats.new()
+var hp := 100.0
+## Maximum vitality, derived from PlayerStats.hp (base + bonus HP).
+var max_hp: float:
+	get:
+		return stats.hp
 var targets: Array = []
 var lock_target: Node3D = null
 var fx_parent: Node3D
@@ -235,7 +248,7 @@ func _ready() -> void:
 	hero_light.shadow_enabled = false
 	camera.add_child(hero_light)
 
-	hp = MAX_HP
+	hp = stats.hp
 	global_position = spawn_point
 	safe_position = spawn_point
 	model.rotation.y = PI
@@ -714,9 +727,28 @@ func set_hero_fill(color: Color, energy: float) -> void:
 		hero_light.light_energy = energy
 
 
+## Recomputes bonus ATK/HP/DEF/CRIT from the hunter's D&D attributes and
+## clamps current vitality to the new HP total.
+func set_attributes(attrs: Dictionary) -> void:
+	stats.apply_attributes(attrs)
+	hp = minf(hp, stats.hp)
+	health_changed.emit(hp, stats.hp)
+
+
+## Base damage of a chain strike scaled by the hunter's current ATK.
+func strike_damage(step: int) -> float:
+	return strike_damage_at(stats.atk, step)
+
+
+## Base strike damage scaled by an arbitrary ATK value (used by the menus).
+static func strike_damage_at(atk_value: float, step: int) -> float:
+	var cfg: Dictionary = ATTACKS[clampi(step, 1, ATTACKS.size()) - 1]
+	return PlayerStats.scale_strike_damage(float(cfg["damage"]), atk_value)
+
+
 func restore_full_health() -> void:
-	hp = MAX_HP
-	health_changed.emit(hp, MAX_HP)
+	hp = stats.hp
+	health_changed.emit(hp, stats.hp)
 
 
 func is_invulnerable() -> bool:
@@ -729,9 +761,10 @@ func is_invulnerable() -> bool:
 func take_damage(amount: float, from_pos: Vector3) -> bool:
 	if input_locked or hp <= 0.0 or is_invulnerable():
 		return false
-	hp = maxf(0.0, hp - amount)
-	health_changed.emit(hp, MAX_HP)
-	hurt.emit(amount)
+	var dealt := stats.mitigate(amount)
+	hp = maxf(0.0, hp - dealt)
+	health_changed.emit(hp, stats.hp)
+	hurt.emit(dealt)
 	_shake = maxf(_shake, 0.55)
 	var away := global_position - from_pos
 	away.y = 0.0
@@ -945,7 +978,8 @@ func _spawn_slash_fx(step: int, cfg: Dictionary) -> void:
 
 
 func _resolve_attack_hit(step: int, cfg: Dictionary) -> void:
-	var dmg: float = float(cfg["damage"])
+	var dmg: float = strike_damage(step)
+	var ammo_gain := int(cfg.get("ammo", 0))
 	var reach: float = float(cfg["range"])
 	var half_arc := deg_to_rad(float(cfg["arc"]) * 0.5)
 	var glow: Color = cfg["glow"]
@@ -970,14 +1004,16 @@ func _resolve_attack_hit(step: int, cfg: Dictionary) -> void:
 			hit_log.append({"step": step, "damage": dealt})
 			# Landing hits charges Vesper's Wrath; a killing blow gives extra.
 			add_ult_energy(ULT_ENERGY_PER_HIT + (ULT_ENERGY_ON_KILL if not t.is_alive() else 0.0))
-			# Each landed blade hit feeds a fresh round into the handgun.
-			add_gun_ammo(GUN_REGEN_PER_HIT)
 			if fx_parent != null and is_instance_valid(fx_parent):
 				var hp_pos: Vector3 = t.global_position + Vector3(0.0, 1.2, 0.0) - _attack_dir * 0.35
 				CombatFX.hit_burst(fx_parent, hp_pos, Color(glow.r, glow.g, glow.b, 0.95), 0.9 + 0.28 * float(step))
 				if step >= 4:
 					CombatFX.impact_ring(fx_parent, t.global_position, glow, 1.6 + 0.45 * float(step), 0.38)
 	if hits > 0:
+		# Ammunition on hit depends on the strike: 1st/3rd grant 1,
+		# 2nd/4th grant none, and the 5th grants 2. A strike only feeds the
+		# cylinder once even if it catches several foes.
+		add_gun_ammo(ammo_gain)
 		_shake = maxf(_shake, float(cfg["shake"]) * (1.0 + 0.45 * float(step - 1)))
 		_fov_punch = 1.0 + 0.25 * float(step)
 
@@ -1263,8 +1299,8 @@ func respawn() -> void:
 	_hurt_time = 0.0
 	_hurt_knock = Vector3.ZERO
 	_shake = 0.0
-	hp = MAX_HP
-	health_changed.emit(hp, MAX_HP)
+	hp = stats.hp
+	health_changed.emit(hp, stats.hp)
 	global_position = safe_position + Vector3(0.0, 0.35, 0.0)
 	respawned.emit()
 

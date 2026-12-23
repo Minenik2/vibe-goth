@@ -17,9 +17,6 @@ const STATS := [
 	{"id": "str", "abbr": "STR", "name": "STRENGTH", "desc": "Raw might. The arm that carries the greatsword."},
 	{"id": "dex", "abbr": "DEX", "name": "DEXTERITY", "desc": "Grace under the blade. A steadier hand, a quicker step."},
 	{"id": "con", "abbr": "CON", "name": "CONSTITUTION", "desc": "The body's stubbornness. Endure what would break lesser men."},
-	{"id": "int", "abbr": "INT", "name": "INTELLIGENCE", "desc": "Cold reason. Read the signs the dead left behind."},
-	{"id": "wis", "abbr": "WIS", "name": "WISDOM", "desc": "The hunter's instinct. Know when the night is lying."},
-	{"id": "cha", "abbr": "CHA", "name": "CHARISMA", "desc": "A voice in the dark. Some doors open for words, not steel."},
 ]
 
 var f_title: Font

@@ -31,7 +31,7 @@ addon). The only bundled media are the hand-made score and sword/impact/footstep
 | **Left mouse** | Light attack — tap again to chain up to 5 hits |
 | **Middle mouse** | Lock on to / release the targeted enemy |
 | **Q** (when the ultimate gauge is full) | Ultimate — **Vesper's Wrath** (rebindable `ultimate` action) |
-| **E** (while locked on) | Handgun — fire one round at the locked enemy (rebindable `handgun` action); 5 rounds, refilled by landing hits |
+| **E** (while locked on) | Handgun - fire one round at the locked enemy (rebindable `handgun` action); 5 rounds, refilled by Basic strikes on hit (1st/3rd +1, 5th +2) |
 | **Shift** (tap) | Dodge roll (i-frames); with no direction held, a backstep |
 | **Shift** (hold) | Sprint (holding Shift after a dodge roll continues straight into a sprint) |
 | **Space** | Jump |
@@ -126,14 +126,21 @@ like *Zenless Zone Zero*: the new page fades in with a brief gold flash, the sta
 
 - **CHARACTER** — relaxed three-quarter stance, greatsword sheathed on the back, the moon
   behind his shoulder. The page shows soul level, banked blood and a bar toward the next
-  offering cost (`45 + (level − 1) × 20`), current **vitality**, and the six **D&D ability
-  scores** — **STR**, **DEX**, **CON**, **INT**, **WIS**, **CHA** — each with its score and
-  modifier (`floor((score − 10) / 2)`). **W** / **S**, hovering or clicking a row selects an
-  attribute and its description panel updates (highlighted with a gold bar).
-- **WEAPON** — staggers into a guard with the greatsword drawn, the blade catching a cold glow.
+  offering cost (`45 + (level − 1) × 20`), current **vitality** (drawn from HP), and the
+  three **D&D ability scores** — **STR**, **DEX**, **CON** — each with its score and modifier
+  (`floor((score − 10) / 2)`). **W** / **S**, hovering or clicking a row selects an attribute
+  and its description panel updates (highlighted with a gold bar). The attributes feed the
+  hunter's `PlayerStats` resource (`scripts/player_stats.gd`): **ATK = base + bonus**
+  (STR adds bonus ATK), **HP = base + bonus** (CON adds bonus HP, and HP is the hunter's
+  maximum vitality), **DEF = base + bonus** (CON adds bonus DEF; each DEF point cuts incoming
+  damage by 1%, up to 90%), plus **CRIT Rate** (DEX adds 0.5% per point above 10) and
+  **CRIT DMG** (×1.5). All start at base ATK 100 / HP 100 / DEF 0 / CRIT Rate 5% / CRIT DMG
+  150%, so the starting hunter has the familiar 100 vitality and 14 / 17 / 21 / 26 / 34 base
+  strike damage.
+- **WEAPON** - staggers into a guard with the greatsword drawn, the blade catching a cold glow.
   The page lists **Vesper**, the evening greatsword: damage range, hit count and reach read
-  from `HunterPlayer.ATTACKS`, plus the **five-hit chain** with every attack's name, damage and
-  a short note.
+  from `HunterPlayer.ATTACKS` and scaled by the hunter's live **ATK** (`strike_damage_at`),
+  plus the **five-hit chain** with every attack's name, ATK-scaled damage and a short note.
 - **GEAR** — turns to a three-quarter attire pose, left hand at the hat brim, the greatcoat
   billowing while the sword stays sheathed. The page lists the **panoply** he wears (hat,
   crimson-lined greatcoat, scarf, gauntlets, boots) — no enchantments or relics.
@@ -143,14 +150,19 @@ like *Zenless Zone Zero*: the new page fades in with a brief gold flash, the sta
   top-centre of the screen in his grounded greatsword stance. Beneath him, **four circular
   talent medallions ride an ornate gothic crescent arc** linked by chains of small star-nodes
   (left to right):
-  1. **HUNTER'S STRIKE** - *"Hitting in succession builds up different strikes, up to 5."*
-     with the flavor line *"One cut is a warning. Five is the verdict."* (`1 / 5`). Its
-     **ABOUT** tab carries only that explanation plus the flavor quote and its **DETAILS**
-     tab lists only the five damage percentages (1st-5th strike DMG, computed from
-     `HunterPlayer.ATTACKS`).
-  2. **SKILL UPGRADE** – upgrades the handgun skill (heavier rounds, steadier chamber) (`1 / 3`).
-  3. **ULTIMATE UPGRADE** – upgrades Vesper's Wrath (wider reach, greater ruin) (`1 / 3`).
-  4. **LAST SHOT** – *"Firing your last shot deals 10% additional damage."* (`1 / 1`).
+  1. **HUNTER'S STRIKE** - badge **LEFT CLICK**, detail kind **BASIC ATTACK** - *"Press Basic
+     Attack to unleash an attack of up to 5 strikes, dealing DMG. The 1st and 3rd strikes
+     grant 1 Ammunition on hit. The 5th strike grants 2 Ammunition on hit."* with the flavor
+     line *"One cut is a warning. Five is the verdict."* (`1 / 5`). Its **ABOUT** tab carries
+     only that explanation plus the flavor quote, and its **DETAILS** tab lists only the five
+     damage percentages (1st-5th strike DMG, computed from `HunterPlayer.ATTACKS`).
+  2. **SKILL UPGRADE** - detail kind **SKILL** - *"Press skill to expend 1 Ammunition and fire
+     the gun at a locked target, dealing DMG. Max Ammunition: 5"* with the flavor line *"Five
+     rounds, and one last word."* (`1 / 10`).
+  3. **ULTIMATE UPGRADE** - detail kind **ULTIMATE** - *"Launch an attack that deals DMG"*
+     (`1 / 10`).
+  4. **LAST SHOT** - detail kind **SKILL PASSIVE** - *"Hitting an enemy with the last round
+     deals extra damage."* (`1 / 10`).
 
   The arc is drawn as a pair of **black-ink wings**: layered rows of tapered feather blades
   (long trailing primaries, secondaries and short coverts) sweep along each half of the
@@ -208,7 +220,7 @@ Save slots live in the main and pause menus (not in Options) and are stored toge
   post, facing and buried/emerged state, whether the ghoul was felled, whether the ruin was
   found and the stranger spoken to, the state of Chaythe's doors (open, sealed, or the pending
   unlock after the kill), whether the Vigil Flame was rested at (the shore respawn point), the
-  hunter's blood, level and D&D attributes, parked relic flags, collected count and play time.
+  hunter's blood, level and D&D attributes (STR / DEX / CON), parked relic flags, collected count and play time.
   Its summary looks like *The doors of Chaythe stand open · 04:12* or *The Pale Shore · the
   ruin lies beyond the dunes · 06:30*.
 - Loading closes the menu, restores the saved world exactly (reopening or re-sealing the
@@ -269,8 +281,9 @@ reads **FIND THE RUIN**.
   behind and drops no “slain” note. Stand beside a corpse and **hold the absorb action
   (Right mouse by default, rebindable)** for about 1.35 s: crimson blood streams into the
   hunter's left hand, the husk dissolves and the blood is banked (+45 per scorpion). At the
-  Vigil Flame, spend banked blood to raise one attribute by +1 — **STR**, **DEX**, **CON**,
-  **INT**, **WIS** or **CHA** (all start at 10) — which also raises the level by 1. The cost
+  Vigil Flame, spend banked blood to raise one attribute by +1 — **STR** (adds 5 ATK),
+  **DEX** (adds 0.5% CRIT Rate) or **CON** (adds 10 HP and 1 DEF) (all start at 10, with the
+  bonuses of `PlayerStats`) — which also raises the level by 1. The cost
   starts at 45 blood and grows by 20 per level (`45 + (level - 1) × 20`); the offering screen
   greys out the offer when there is not enough blood. **Esc** or **Tab** leaves the menu.
 - **Dune Scorpions** lie buried at ambush spots along the pilgrim road, the hub and the two
@@ -392,15 +405,16 @@ badge pulse a warning crimson around the five stubs (drawn in `scripts/handgun_g
 - **One round per press** — each press of **E** fires a single hitscan round at the locked
   target for 20 damage, with a 0.45 s trigger cooldown. The cylinder holds 5 rounds and does
   not reload on its own.
-- **Hit regeneration** — every sword hit that lands on an enemy feeds 1 round back into the
-  cylinder (an ultimate strike feeds 1 round per enemy caught), capped at 5. Gun hits do not
-  charge the ultimate or regenerate rounds themselves.
+- **Hit regeneration** - Ammunition comes from Basic strikes that land on an enemy:
+  the **1st** and **3rd** strikes grant **1** round, the **2nd** and **4th** grant none, and
+  the **5th** strike grants **2** rounds (once per strike on hit). An ultimate strike feeds
+  1 round per enemy caught. All capped at 5. Gun hits do not charge the ultimate or
+  regenerate rounds themselves.
 - **Shot presentation** — the hunter snaps his right arm up and levels a small engraved
   Victorian revolver (rosewood grip, gold bands, lanyard ring), with a short recoil kick,
   muzzle burst, additive tracer, impact burst/ring on the locked foe and a short camera/fov
-  punch. The shot layers existing samples (`attack4` pitched high for the powder crack,
-  `dash.ogg` for the smoke hiss and `enemyHit.ogg` pitched up for the impact tick); an empty
-  trigger pull plays a dry click instead.
+  punch. The shot plays the dedicated `bullet_impact.ogg` sample; an empty trigger pull plays
+  a dry click instead.
 - **Reset** — the cylinder refills to 5 when a new chapter starts, on respawn and when
   loading a save.
 
@@ -420,16 +434,20 @@ attack that simply finishes on its own keeps the chain open for a further 0.55 s
 strike has its own silhouette, blade trail, reach, step-in lunge, screen shake and damage,
 building toward the finisher:
 
-| # | Strike | Damage | Reach / arc | Feel |
-| --- | --- | --- | --- | --- |
-| 1 | **Opening Cut** | 14 | 2.55 m / 105° | Quick diagonal slash from the right hip |
-| 2 | **Rising Riposte** | 17 | 2.60 m / 105° | Backhand return cutting upward to the left |
-| 3 | **Heaven's Cleave** | 21 | 2.85 m / 72° | Two-handed overhead chop with a deep step-in |
-| 4 | **Wheel of Vesper** | 26 | 3.05 m / 180° | Full spinning sweep that hits on both sides |
-| 5 | **Vesper's Verdict** | 34 | 3.30 m / 98° | Committed lunging execution with a crimson crescent |
+Damage in the table is the base value at **ATK 100**; every strike scales with the hunter's
+current **ATK** (`damage x ATK / 100`).
 
-The full chain deals 112 damage — exactly the ghoul's health — so a clean, uninterrupted
-five-hit string fells it from full. Hits 1–3 flinch the ghoul (brief stagger and knockback,
+| # | Strike | Base damage | Ammo on hit | Reach / arc | Feel |
+| --- | --- | --- | --- | --- | --- |
+| 1 | **Opening Cut** | 14 | +1 | 2.55 m / 105° | Quick diagonal slash from the right hip |
+| 2 | **Rising Riposte** | 17 | +0 | 2.60 m / 105° | Backhand return cutting upward to the left |
+| 3 | **Heaven's Cleave** | 21 | +1 | 2.85 m / 72° | Two-handed overhead chop with a deep step-in |
+| 4 | **Wheel of Vesper** | 26 | +0 | 3.05 m / 180° | Full spinning sweep that hits on both sides |
+| 5 | **Vesper's Verdict** | 34 | +2 | 3.30 m / 98° | Committed lunging execution with a crimson crescent |
+
+At the starting ATK 100 the full chain deals 112 damage - exactly the ghoul's health - so a
+clean, uninterrupted five-hit string fells it from full, and the 1st / 3rd / 5th strikes feed
+1 / 1 / 2 Ammunition into the handgun on hit. Hits 1-3 flinch the ghoul (brief stagger and knockback,
 but they never cancel a blow it has already started); hit 4 staggers it longer; hit 5
 flings it back and staggers it for almost a second. Every strike pops an escalating,
 colour-coded damage number over the ghoul and drains the top-centre enemy bar; the hunter's
@@ -458,8 +476,10 @@ as each wind-up builds: a quick two-claw **Rake** (20 damage) and a heavier over
 
 ### Getting hit, falling and dying
 
-The hunter has 100 vitality (shown top left). A ghoul's blow costs 20 or 26, interrupts
-the current attack, knocks the hunter back and flashes a crimson vignette. If vitality
+The hunter's maximum vitality is the **HP** total on `PlayerStats` - 100 at the start
+(100 base + 10 per CON point above 10) - shown top left. A ghoul's blow costs 20 or 26
+before DEF mitigation (each DEF point reduces incoming damage by 1%, up to 90%),
+interrupts the current attack, knocks the hunter back and flashes a crimson vignette. If vitality
 reaches zero, the hunter collapses and is returned to the last safe ground with full health;
 the ghoul resets to its post on the bridge. A slain ghoul stays dead — its body topples
 backward, lies still for a beat and then dissolves into drifting ash, and two seconds after
@@ -489,9 +509,8 @@ The score and all combat audio are hand-made and live in `assets/music/` and `as
 - **Ultimate**: the wind-up layers two pitched sword samples (`attack4` and `attack2`), and the
   impact layers the heaviest swing (`attack4`, pitched low) with `enemyHit.ogg` — no extra audio
   files, everything reuses the bundled SFX.
-- **Handgun**: a shot layers `attack4` pitched high for the dry powder crack, `dash.ogg` for a
-  tight smoke hiss and `enemyHit.ogg` pitched up for the impact tick; an empty cylinder plays
-  `ui_menu_hover.ogg` pitched down as a dry click. All layered from the bundled SFX.
+- **Handgun**: a shot plays the dedicated `bullet_impact.ogg` sample; an empty cylinder plays
+  `ui_menu_hover.ogg` pitched down as a dry click.
 - **Footsteps**: `footstep.ogg` fires on every foot plant of the hunter's stride (left/right
   alternate pitch slightly, and sprinting lands louder). `HunterModel.footstep` →
   `HunterPlayer.footstep` → `GameAudio.play_footstep`; rolls and attacks do not play steps.
@@ -512,19 +531,26 @@ Volume levels, fade time and the voice count are constants at the top of
 
 Combat constants live at the top of their scripts:
 
-- `scripts/player.gd` — `ATTACKS` (per-hit damage, duration, hit/cancel frames, lunge, reach,
-  arc, slash effect, shake, blade glow), `MAX_HP`, dodge distance / duration / i-frame window,
+- `scripts/player.gd` - `ATTACKS` (per-hit base damage at ATK 100, ammo grant, duration,
+  hit/cancel frames, lunge, reach, arc, slash effect, shake, blade glow), dodge distance /
+  duration / i-frame window,
   `DODGE_SPRINT_CANCEL`, `LOCK_RANGE`, `LOCK_BREAK_RANGE`, camera lock rate and shoulder
   offset, `CAM_HEIGHT` / `CAM_PITCH` and the lock-on lift (`LOCK_CAM_HEIGHT`,
   `LOCK_PITCH_BIAS`), `COMBO_GRACE`, and the ultimate's `ULT_MAX`, `ULT_ENERGY_PER_HIT`,
   `ULT_ENERGY_ON_KILL`, `ULT_COOLDOWN`, `ULT_DURATION`, `ULT_IMPACT_TIME`, `ULT_CAM_IN`,
   `ULT_DAMAGE` and `ULT_RADIUS`, plus the handgun's `GUN_MAX_AMMO`, `GUN_DAMAGE`,
-  `GUN_COOLDOWN`, `GUN_REGEN_PER_HIT` and `GUN_EMPTY_CLICK_CD`.
+  `GUN_COOLDOWN`, `GUN_REGEN_PER_HIT` (ultimate only) and `GUN_EMPTY_CLICK_CD`.
+- `scripts/player_stats.gd` — `PlayerStats` resource: soul `level` (starts at 1 and stays in
+  sync with the hunter's level) plus base / bonus pools for `base_atk`, `bonus_atk`, `base_hp`,
+  `bonus_hp`, `base_def`, `bonus_def`, `base_crit_rate`, `bonus_crit_rate`, `crit_dmg`,
+  computed totals `atk`, `hp`, `def`, `crit_rate`, and the attribute scaling constants
+  (`ATK_PER_STR`, `HP_PER_CON`, `DEF_PER_CON`, `CRIT_RATE_PER_DEX`, `REFERENCE_ATK`) and DEF
+  mitigation constants.
 - `scripts/main.gd` — `RELICS_ENABLED` (parked relic hunt), `GATE_UNLOCK_DELAY` (pause
   between the ghoul's death and the gate opening), `HARVEST_DURATION` / `HARVEST_RANGE`
   (holding absorb beside a husk), `CHECKPOINT_RANGE` / `CHECKPOINT_HEIGHT` (Vigil Flame
-  interaction), `STAT_IDS` / `STAT_LABELS` (the six D&D attributes) and `_level_up_cost()`
-  (`45 + (level - 1) × 20`).
+  interaction), `STAT_IDS` / `STAT_LABELS` (the three D&D attributes STR / DEX / CON) and
+  `_level_up_cost()` (`45 + (level - 1) × 20`).
 - `scripts/scorpion.gd` — `BLOOD_REWARD` (blood granted per absorbed husk, default 45),
   `MAX_HP`, attack wind-ups and damage.
 - `scripts/desert_builder.gd` — `CHECKPOINT_LOCAL`, `SCORPION_SPOTS`, the `BRANCH_*` loop
@@ -633,15 +659,20 @@ scripts/
                        the ruined sanctuary and lantern-lit stranger, the multi-tier
                        Skyward Ruin (eight landings + ramps, bridge, summit altar/beacon),
                        its own environment/lights, spawn and scorpion spots
-  checkpoint_menu.gd   CheckpointMenu: the Vigil Flame's OFFER BLOOD overlay — level,
-                       banked blood, offering cost and the six D&D attribute rows with
-                       keyboard/mouse selection, offer/refuse state and close handling
-  character_menu.gd    CharacterMenu: the C-key character screen – a 3D showcase stage
+  checkpoint_menu.gd   CheckpointMenu: the Vigil Flame's OFFER BLOOD overlay - level,
+                       banked blood, offering cost and the three D&D attribute rows (STR /
+                       DEX / CON) with keyboard/mouse selection, offer/refuse state and close
+                       handling
+  character_menu.gd    CharacterMenu: the C-key character screen - a 3D showcase stage
                        (SubViewport / World3D, pedestal, apse, blood moon, lights, live
                        HunterModel) on the right, the hunter's record on the left, and the
                        CHARACTER / WEAPON / GEAR / TALENTS tabs with per-tab camera rigs,
-                       showcase poses, D&D attribute stats, five-hit chain, attire and the
-                       Talents overlay (full-screen arc + on-click slide-in detail panel)
+                       showcase poses, D&D attribute stats, ATK-scaled five-hit chain,
+                       attire and the Talents overlay (full-screen arc + on-click slide-in
+                       detail panel)
+  player_stats.gd      PlayerStats: hunter combat resource - soul level, base / bonus ATK,
+                       HP and DEF, CRIT Rate and CRIT DMG, fed by STR / DEX / CON;
+                       supplies the maximum vitality and five-hit ATK scaling
   talent_arc.gd        TalentArc: procedural ink-wing crescent of four spiked-ring skill
                        medallions, layered feathers, central gothic sword and ink splatter
   blood_harvest_fx.gd  BloodHarvestFX: crimson droplets and glow streaming from a fallen
@@ -658,11 +689,12 @@ scripts/
   player.gd            CharacterBody3D controller: raised orbit camera above the hunter
                        + spring arm, movement, sprint, coyote time, jump buffering, respawn
                        — plus the combat controller: raised lock-on camera, 5-hit light
-                       chain, dodge roll with i-frames, vitality, hurt stun and knockback,
+                       chain scaled by PlayerStats ATK, dodge roll with i-frames, vitality
+                       from PlayerStats HP with DEF mitigation, hurt stun and knockback,
                        and Vesper's Wrath (ultimate charge / cooldown, dedicated cinematic
                        front camera, 8 m / 90-damage AoE strike, invulnerability while active),
                        plus the Victorian handgun skill (E, locked-target hitscan shot, 5-round
-                       cylinder, hit-based round regeneration)
+                       cylinder, Ammunition restored by Basic strikes on hit)
   hunter_model.gd      Procedural dhampir hunter (wide-brim hat, split coat with
                        crimson lining, scarf ribbons, pauldron, greatsword) and
                        procedural walk / run / jump / idle / attack / roll / ultimate
@@ -721,8 +753,8 @@ shaders/
   desert_sand.gdshader Wind-rippled pale sand with dune shading
 assets/music/          Hand-made score: castle3_song (title), castle1_song (exploration),
                        castle2_song (combat)
-assets/sfx/            Hand-made swings (attack1-4), dash, enemyHit impact, footstep and the
-                       ui_menu_hover / ui_menu_confirm menu blips
+assets/sfx/            Hand-made swings (attack1-4), dash, bullet_impact handgun shot,
+                       enemyHit impact, footstep and the ui_menu_hover / ui_menu_confirm menu blips
 assets/fonts/          Cinzel, Cinzel Decorative, Cormorant Garamond (SIL OFL 1.1)
 ```
 
@@ -820,8 +852,10 @@ godot.exe --headless --path . -- --startuptest
 # Character menu test: blocks C over the title screen and pause menu, opens the
 # menu with C in play (paused tree, locked hunter, freed cursor, pause menu
 # locked) and checks the live record on the Character page (level 3 / 95 blood
-# / 85 cost, vitality, STR 12 +1, CHA 8 -1, unlocked Cleaver's Might, locked
-# Quickened Step 11 / 12), that the stage PSX pass uses shaders/ps2.gdshader
+# / 85 cost, vitality 63 / 100, three attribute rows STR 12 +1 / DEX 11 +0 /
+# CON 10 +0, PlayerStats level 3 and ATK/HP/DEF/CRIT totals, ATK-scaled strike damage,
+# Basic Attack ABOUT copy / header, ATK-scaled Weapon page damage, unlocked
+# Cleaver's Might, locked Quickened Step 11 / 12), that the stage PSX pass uses shaders/ps2.gdshader
 # with the PS2Post tuning, mirrors the filter setting, follows an F2 toggle live
 # without closing the menu and restores on the second F2;
 # switches tabs with D, the Gear tab button, 4, A, Left
@@ -851,10 +885,11 @@ godot.exe --headless --path . -- --ulttest
 # overlapping, hidden with the gameplay chrome, starts 5 / 5 READY with E),
 # ignores E without a locked target / while control is locked / during the
 # ultimate, fires one round per E press at the locked ghoul for 20 damage with
-# recoil pose, tracer/muzzle FX and layered shot audio, enforces the trigger
+# recoil pose, tracer/muzzle FX and bullet_impact.ogg shot audio, enforces the trigger
 # cooldown, spends exactly 5 rounds then refuses to fire and plays a dry click
-# with the gauge reading 0 / 5 EMPTY, regenerates 1 round from a landed sword
-# hit (1 / 5 READY, capped at 5) and refills the cylinder on respawn. Backs up
+# with the gauge reading 0 / 5 EMPTY, then runs the full 5-hit Basic chain and
+# checks Ammunition on hit (1st +1, 2nd +0, 3rd +1, 4th +0, 5th +2 for 4 / 5
+# READY, capped at 5) and refills the cylinder on respawn. Backs up
 # and restores any existing user://audio_settings.cfg, user://savegame.cfg and
 # user://game_settings.cfg.
 godot.exe --headless --path . -- --guntest
@@ -907,8 +942,9 @@ godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=star
 # 60_character, 61_weapon, 62_gear and 63_talents, plus 64_talents_detail
 # (passive medallion clicked, detail panel expanded on ABOUT) and
 # 65_talents_details (panel switched to DETAILS), then 66_talents_strike_about
-# and 67_talents_strike_details (Hunter's Strike about / DMG percentages) –
-# at showcase level 4 / 118 blood / mixed attributes. Included at the end of
+# and 67_talents_strike_details (Basic Attack ABOUT / DMG percentages) –
+# at showcase level 4 / 118 blood / mixed attributes (STR 13, DEX 12, CON 11,
+# ATK 115, HP 110). Included at the end of
 # the default full run too.
 godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=character_menu
 
@@ -958,13 +994,13 @@ The `ultimate` set captures 70_ult_ready (full gauge, READY star), 71_ult_camera
 dedicated camera in front of the coiled hunter), 72_ult_strike (the crimson-gold overhead slam
 at impact) and 73_ult_cooldown (cooldown seconds on the gauge in the normal follow camera); it
 runs before the ending chapter switch and before the character-menu set.
-The `character_menu` set captures 60_character (relaxed stance, D&D attributes panel),
-61_weapon (drawn greatsword guard, five-hit chain), 62_gear (attire turn, panoply list),
+The `character_menu` set captures 60_character (relaxed stance, three D&D attributes panel),
+61_weapon (drawn greatsword guard, ATK-scaled five-hit chain), 62_gear (attire turn, panoply list),
 63_talents (clean full-screen view with the hunter top-centre above the ornate curved
 four-medallion constellation), 64_talents_detail (Last Shot medallion clicked: arc slid left,
 detail panel expanded on ABOUT), 65_talents_details (the same panel on its DETAILS rank-effects
-tab), 66_talents_strike_about (Hunter's Strike expanded on its succession explanation) and
-67_talents_strike_details (Hunter's Strike DETAILS listing the five strike DMG percentages);
+tab), 66_talents_strike_about (Basic Attack expanded on its five-strike Ammunition rules) and
+67_talents_strike_details (Basic Attack DETAILS listing the five strike DMG percentages);
 in the default full run it is captured
 last because it pauses the tree while posing.
 The opening set (`startup`, or the split names `start_quote` / `start_cine`) captures
