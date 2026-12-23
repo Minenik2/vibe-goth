@@ -421,8 +421,8 @@ func _build_ultimate() -> void:
 	ultimate_gauge.set_state(0.0, false, 0.0, "Q", false)
 
 
-## Bottom-right sidearm dial: Victorian handgun emblem, live round count and
-## five cartridge pips, with the current `handgun` binding on its key badge.
+## Bottom-right sidearm indicator: a gothic thorn-crown arc whose long spikes
+## are the loaded rounds and whose key badge shows the `handgun` binding.
 func _build_handgun() -> void:
 	handgun_root = Control.new()
 	handgun_root.name = "Handgun"

@@ -351,12 +351,14 @@ when full, and the remaining whole seconds during the cooldown (**COOLDOWN**).
 
 ### Victorian handgun
 
-A second dial sits in the bottom-right corner just left of the ultimate gauge: an ornate silver
-sidearm dial with a procedurally drawn engraved revolver, the live round count (**5 / 5**), a
-**READY** / **EMPTY** status line, five brass cartridge pips, and a key-cap badge showing the
-current `handgun` binding (**E** by default). The dial flashes on each shot, pulses when a hit
-refills a round and turns a warning crimson when the cylinder is empty (drawn in
-`scripts/handgun_gauge.gd`).
+A second indicator sits in the bottom-right corner just left of the ultimate gauge: a gothic
+thorn-crown arc of silver rails, thorns and hanging fleur-de-lis filigree. **Every long silver
+spike radiating from the crown is one loaded round** — five tall needles when the cylinder is
+full. Firing a round replaces its needle with a short dark crimson stub; landing a hit feeds a
+fresh needle back in. A small key-cap badge in the hollow of the crown shows the current
+`handgun` binding (**E** by default). There is no icon or caption text: the crown flashes on
+each shot, the refilled spike flares warm, and when the cylinder is empty the whole arc and
+badge pulse a warning crimson around the five stubs (drawn in `scripts/handgun_gauge.gd`).
 
 - **Lock-on required** — the handgun only fires at the currently locked enemy; pressing **E**
   with no lock (or while control is locked, during dialogue/cutscenes, while rolling or mid
@@ -537,9 +539,10 @@ Combat constants live at the top of their scripts:
 - `scripts/ultimate_gauge.gd` — `UltimateGauge` custom-drawn bottom-right dial (ring radii,
   tick count, colours, key badge, embers and the ready/active/cooldown captions);
   `hud.set_ultimate(...)` mirrors the player state onto it every frame.
-- `scripts/handgun_gauge.gd` — `HandgunGauge` custom-drawn sidearm dial beside the ultimate dial
-  (revolver emblem, round count, five cartridge pips, key badge and READY/EMPTY/fire/regen
-  flashes); `hud.set_handgun(...)` mirrors the player's cylinder onto it.
+- `scripts/handgun_gauge.gd` — `HandgunGauge` custom-drawn sidearm indicator beside the ultimate
+  dial (gothic thorn-crown arc with one long spike per loaded round, crimson stubs for spent
+  chambers, hanging fleur filigree, key badge and fire/regen/empty feedback);
+  `hud.set_handgun(...)` mirrors the player's cylinder onto it.
 - `scripts/combat_fx.gd` / `shaders/slash.gdshader` — crescent slash trails, impact rings,
   hit bursts, handgun tracers and ash puffs.
 
@@ -653,9 +656,9 @@ scripts/
                        bar, bead rails, feather fronds, scrolls and gems
   ultimate_gauge.gd    UltimateGauge: custom-drawn circular bottom-right ultimate dial with
                        charge arc, ornate rings, Vesper star, cooldown seconds and key badge
-  handgun_gauge.gd     HandgunGauge: custom-drawn bottom-right sidearm dial next to the ultimate
-                       gauge - engraved revolver, round count, five cartridge pips,
-                       READY/EMPTY caption and handgun key badge
+  handgun_gauge.gd     HandgunGauge: custom-drawn bottom-right thorn-crown sidearm indicator
+                       next to the ultimate gauge - one long silver spike per loaded round,
+                       crimson stubs for spent chambers, filigree arc and handgun key badge
   ps2_post.gd          PS2 presentation pass: virtual pixel grid + posterization
                        with ordered dithering (layer below the HUD); enabled state
                        driven by GameSettings.psx_filter
@@ -862,10 +865,10 @@ godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=star
 # blood / mixed attributes. Included at the end of the default full run too.
 godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=character_menu
 
-# Handgun shots: 74_handgun_ready (locked on, full 5 / 5 cylinder and the
-# sidearm dial beside the ultimate dial), 75_handgun_shot (recoil pose, muzzle
-# burst and tracer), 76_handgun_empty (spent cylinder, EMPTY dial),
-# 77_handgun_regen (one round refilled by a landed sword hit) and
+# Handgun shots: 74_handgun_ready (locked on, five long bullet spikes on the
+# crown beside the ultimate dial), 75_handgun_shot (recoil pose, muzzle
+# burst and tracer), 76_handgun_empty (only crimson stubs remain),
+# 77_handgun_regen (one spike refilled by a landed sword hit) and
 # 78_handgun_closeup (front close-up of the hunter aiming the drawn revolver at camera).
 godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=handgun
 
@@ -898,11 +901,12 @@ plus the story / desert set (`ending`, `cutscene`, `desert`, `desert_ark`, `dese
 character menu set (`character_menu`), the handgun set (`handgun`), the ultimate set
 (`ultimate`) and the opt-in `lock_hint` shot and `anim` contact sheet (only run when named in
 `--only=`).
-The `handgun` set captures 74_handgun_ready (locked on with the 5 / 5 READY sidearm dial beside
-the ultimate dial), 75_handgun_shot (the revolver at full recoil with muzzle burst and tracer),
-76_handgun_empty (spent cylinder and EMPTY dial), 77_handgun_regen (1 / 5 after a landed
-sword hit) and 78_handgun_closeup (front view of the hunter leveling the engraved revolver with
-the muzzle flash and tracer toward camera); it runs before the ultimate and ending sets.
+The `handgun` set captures 74_handgun_ready (locked on with five long bullet spikes on the
+thorn-crown indicator beside the ultimate dial), 75_handgun_shot (the revolver at full recoil
+with muzzle burst and tracer), 76_handgun_empty (five spent stubs and a crimson EMPTY-state
+crown), 77_handgun_regen (one refilled spike after a landed sword hit) and 78_handgun_closeup
+(front view of the hunter leveling the engraved revolver with the muzzle flash and tracer
+toward camera); it runs before the ultimate and ending sets.
 The `ultimate` set captures 70_ult_ready (full gauge, READY star), 71_ult_camera_front (the
 dedicated camera in front of the coiled hunter), 72_ult_strike (the crimson-gold overhead slam
 at impact) and 73_ult_cooldown (cooldown seconds on the gauge in the normal follow camera); it
