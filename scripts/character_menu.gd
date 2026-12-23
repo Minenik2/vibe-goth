@@ -35,7 +35,7 @@ const TAB_RIGS := [
 	{"pose": "character", "yaw": 0.34, "height": 1.30, "dist": 5.30, "fov": 31.0, "shift": 1.06, "focus_y": 1.02, "model_yaw": 0.00},
 	{"pose": "weapon", "yaw": -0.62, "height": 1.06, "dist": 5.65, "fov": 33.0, "shift": 0.58, "focus_y": 1.12, "model_yaw": 0.10},
 	{"pose": "gear", "yaw": 0.88, "height": 1.22, "dist": 5.05, "fov": 32.0, "shift": 0.90, "focus_y": 1.04, "model_yaw": 0.24},
-	{"pose": "talents", "yaw": 0.18, "height": 0.92, "dist": 5.40, "fov": 36.0, "shift": 0.74, "focus_y": 1.30, "model_yaw": 0.00},
+	{"pose": "talents", "yaw": 0.00, "height": 4.60, "dist": 6.40, "fov": 35.0, "shift": 0.0, "focus_y": 1.00, "focus_z": 1.40, "model_yaw": 0.00},
 ]
 
 const STATS := [
@@ -63,21 +63,75 @@ const GEAR_ITEMS := [
 	{"badge": "BOOTS", "name": "SILVER-BUCKLED BOOTS", "tier": "FINE", "desc": "Quiet soles for graveyards; iron toes for what crawls out of them."},
 ]
 
-const DISCIPLINE := [
-	{"name": "VESPER'S VERDICT", "desc": "Chain five strikes; the fifth is a leaping two-handed smash."},
-	{"name": "RELENTLESS ROLL", "desc": "Roll through danger with i-frames; hold Shift to roll straight into a sprint."},
-	{"name": "BLOOD TITHE", "desc": "Hold the absorb binding beside a husk to drain its banked blood."},
-	{"name": "VIGIL GRACE", "desc": "Rest at the Vigil Flame to heal, set your respawn and offer blood."},
+## The four talents shown around the curved constellation on the TALENTS page,
+## left to right: basic attacks, E skill, Q ultimate and the passive. The same
+## records feed the medallions and the expanded detail panel.
+const TALENTS := [
+	{
+		"id": "basic", "badge": "LEFT CLICK", "name": "Basic Attack", "emblem": "blade",
+		"kind": "Basic Attack", "rank": 1, "max_rank": 5, "cost": 250, "requires": 2,
+		"desc": "Increases basic attack damage across the 1–5 left-click attacks.",
+		"about_header": "Basic Attack",
+		"about_header2": "Vesper's Verdict",
+		"about_body": "Each rank sharpens every strike in the five-hit chain, from the opening cut to the closing smash. All five left-click attacks grow heavier together.",
+		"details": [
+			"Rank 1  ·  +4% damage on hits 1 – 5.",
+			"Rank 2  ·  +8% damage on hits 1 – 5.",
+			"Rank 3  ·  +12% damage on hits 1 – 5.",
+			"Rank 4  ·  +16% damage on hits 1 – 5.",
+			"Rank 5  ·  +20% damage on hits 1 – 5.",
+		],
+		"flavor": "Steel remembers every hand that has swung it.",
+		"accent": Color(0.86, 0.70, 0.48),
+	},
+	{
+		"id": "skill", "badge": "E", "name": "Skill Upgrade", "emblem": "gun",
+		"kind": "Skill", "rank": 1, "max_rank": 3, "cost": 400, "requires": 3,
+		"desc": "Upgrades the handgun skill — heavier rounds and a steadier chamber.",
+		"about_header": "Victorian Handgun",
+		"about_header2": "Handgun Upgrade",
+		"about_body": "Hones the E skill. The engraved revolver chambers faster and each round strikes with added force, while every landed sword hit still feeds the cylinder.",
+		"details": [
+			"Rank 1  ·  +5% handgun damage.",
+			"Rank 2  ·  +10% handgun damage.",
+			"Rank 3  ·  +15% handgun damage.",
+		],
+		"flavor": "Six chambers, five rounds, and one last word.",
+		"accent": Color(0.82, 0.78, 0.70),
+	},
+	{
+		"id": "ultimate", "badge": "Q", "name": "Ultimate Upgrade", "emblem": "wrath",
+		"kind": "Ultimate", "rank": 1, "max_rank": 3, "cost": 600, "requires": 4,
+		"desc": "Upgrades Vesper's Wrath — wider reach and greater ruin.",
+		"about_header": "Vesper's Wrath",
+		"about_header2": "Ultimate Upgrade",
+		"about_body": "Deepens the Q ultimate. The crimson-gold slam sweeps a wider circle and breaks what stands within it, with every rank feeding the storm.",
+		"details": [
+			"Rank 1  ·  +5% ultimate damage.",
+			"Rank 2  ·  +10% ultimate damage.",
+			"Rank 3  ·  +15% ultimate damage.",
+		],
+		"flavor": "The night answers when he calls.",
+		"accent": Color(0.86, 0.44, 0.42),
+	},
+	{
+		"id": "passive", "badge": "PASSIVE", "name": "Last Shot", "emblem": "last_shot",
+		"kind": "Passive", "rank": 1, "max_rank": 1, "cost": 800, "requires": 5,
+		"desc": "Firing your last shot deals 10% additional damage.",
+		"about_header": "Passive",
+		"about_header2": "Final Round",
+		"about_body": "An innate passive. When the cylinder is down to its final round, that shot flies with 10% additional damage — make the last one count.",
+		"details": [
+			"Final round in the cylinder  ·  +10% damage.",
+			"Triggers when one round remains.",
+			"Passive  ·  active at rank 1.",
+		],
+		"flavor": "Make the last one count.",
+		"accent": Color(0.82, 0.24, 0.24),
+	},
 ]
 
-const FEATS := [
-	{"stat": "str", "threshold": 12, "name": "CLEAVER'S MIGHT"},
-	{"stat": "dex", "threshold": 12, "name": "QUICKENED STEP"},
-	{"stat": "con", "threshold": 12, "name": "STUBBORN FLESH"},
-	{"stat": "int", "threshold": 12, "name": "COLD REASON"},
-	{"stat": "wis", "threshold": 12, "name": "HUNTER'S INSTINCT"},
-	{"stat": "cha", "threshold": 12, "name": "VOICE IN THE DARK"},
-]
+const TalentArcScript := preload("res://scripts/talent_arc.gd")
 
 var f_title: Font
 var f_caps: Font
@@ -102,6 +156,7 @@ var _tab_roots: Array[VBoxContainer] = []
 var _tab_bar: HBoxContainer
 var _content_holder: VBoxContainer
 var _scroll: ScrollContainer
+var _brand: Control
 var _tab_tween: Tween
 var _flash_tween: Tween
 var _hint_label: Label
@@ -117,13 +172,40 @@ var _vitality_label: Label
 var _vitality_bar: ProgressBar
 var _stat_rows: Array[Dictionary] = []
 var _stat_desc_label: Label
-var _feat_state_labels: Array[Label] = []
-var _feat_name_labels: Array[Label] = []
+
+# Talents page: curved medallion arc over the full stage + expandable detail panel.
+var _left_shade: TextureRect
+var _talent_arc
+var _detail_holder: Control
+var _detail_panel: PanelContainer
+var _detail_title: Label
+var _detail_level: Label
+var _detail_kind: Label
+var _detail_tab_buttons: Array[Button] = []
+var _detail_about_box: VBoxContainer
+var _detail_details_box: VBoxContainer
+var _detail_about_header: Label
+var _detail_about_desc: Label
+var _detail_about_header2: Label
+var _detail_about_body: Label
+var _detail_details_header: Label
+var _detail_lines: Array[Label] = []
+var _detail_flavor: Label
+var _detail_cost_blood: Label
+var _detail_cost_level: Label
+var _detail_blood_line: Label
+var _detail_require_button: Button
 
 # Live state.
 var _open := false
 var _active_tab := -1
 var _selected_stat := 0
+var _selected_talent := -1
+var _hovered_talent := -1
+var _detail_open := false
+var _detail_clear_selection := false
+var _detail_t := 0.0
+var _detail_tab := "about"
 var _level := 1
 var _blood := 0
 var _stats: Dictionary = {"str": 10, "dex": 10, "con": 10, "int": 10, "wis": 10, "cha": 10}
@@ -172,6 +254,9 @@ func open(level: int, blood: int, stats: Dictionary, cost: int, hp: float = 100.
 	refresh(level, blood, stats, cost, hp, max_hp)
 	_selected_stat = 0
 	_paint_stat_rows()
+	_selected_talent = -1
+	_hovered_talent = -1
+	_close_talent_detail(true)
 	_active_tab = -1
 	select_tab(0, true)
 	# Ease in from a wider, off-axis establishing angle.
@@ -248,11 +333,23 @@ func refresh(level: int, blood: int, stats: Dictionary, cost: int, hp: float = 1
 		mod_label.text = "%+d" % mod
 		mod_label.add_theme_color_override("font_color", C_GOLD if mod > 0 else Color(0.78, 0.68, 0.62, 0.9))
 	_paint_stat_rows()
-	_refresh_feats()
-	if _hint_label != null:
-		var close_key := GameSettings.binding_text_short("character_menu")
-		if close_key == "UNBOUND" or close_key == "":
-			close_key = "C"
+	_refresh_talent_detail_costs()
+	_refresh_hint()
+
+
+func _refresh_hint() -> void:
+	if _hint_label == null:
+		return
+	var close_key := GameSettings.binding_text_short("character_menu")
+	if close_key == "UNBOUND" or close_key == "":
+		close_key = "C"
+	if _active_tab == 3:
+		# The Talents page is a clean full-screen constellation: no left-column
+		# text or footer chrome, only the arc and the click-to-open detail panel.
+		_hint_label.visible = false
+		_hint_label.text = ""
+	else:
+		_hint_label.visible = true
 		_hint_label.text = "A / D  ·  SWITCH TAB        W / S  ·  SELECT        ESC / %s  ·  CLOSE" % close_key
 
 
@@ -267,6 +364,24 @@ func select_tab(index: int, immediate: bool = false) -> void:
 	_style_tabs()
 	for i in range(_tab_roots.size()):
 		_tab_roots[i].visible = i == index
+	# The Talents page has no left record column: the stage and the curved
+	# constellation fill the screen. Every other page restores the left column.
+	if _scroll != null:
+		_scroll.visible = index != 3
+	if _left_shade != null:
+		_left_shade.visible = index != 3
+	if _brand != null:
+		_brand.visible = index != 3
+	if _talent_arc != null:
+		_talent_arc.visible = index == 3
+	if index == 3:
+		_hovered_talent = -1
+		if _talent_arc != null:
+			_talent_arc.set_selected(-1)
+	# Collapsing any open detail (and resetting the arc) on every tab switch also
+	# keeps the right-hand panel from lingering over other pages.
+	_close_talent_detail(true)
+	_refresh_hint()
 	var rig: Dictionary = TAB_RIGS[index]
 	_cam_target = rig.duplicate()
 	if is_instance_valid(_hunter):
@@ -280,6 +395,8 @@ func select_tab(index: int, immediate: bool = false) -> void:
 		_apply_camera()
 		if index < _tab_roots.size():
 			_tab_roots[index].modulate.a = 1.0
+		if _talent_arc != null:
+			_talent_arc.modulate.a = 1.0
 		if _flash != null:
 			_flash.color.a = 0.0
 		return
@@ -290,6 +407,9 @@ func select_tab(index: int, immediate: bool = false) -> void:
 	root.modulate.a = 0.0
 	_tab_tween = create_tween()
 	_tab_tween.tween_property(root, "modulate:a", 1.0, 0.26).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	if _talent_arc != null and index == 3:
+		_talent_arc.modulate.a = 0.0
+		_tab_tween.parallel().tween_property(_talent_arc, "modulate:a", 1.0, 0.32).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	if _flash != null and _flash_tween != null:
 		if _flash_tween.is_valid():
 			_flash_tween.kill()
@@ -311,6 +431,7 @@ func _process(delta: float) -> void:
 	if is_instance_valid(_hunter):
 		_hunter.animate(delta, 0.0, true, 0.0, false)
 	_update_camera(delta)
+	_update_talent_detail_anim(delta)
 
 
 func _update_camera(delta: float) -> void:
@@ -319,7 +440,7 @@ func _update_camera(delta: float) -> void:
 	var k := 1.0 - exp(-5.2 * delta)
 	var drift_yaw := sin(_idle_t * 0.33) * 0.045
 	var drift_h := sin(_idle_t * 0.27 + 1.0) * 0.022
-	for key in ["yaw", "height", "dist", "fov", "shift", "focus_y"]:
+	for key in ["yaw", "height", "dist", "fov", "shift", "focus_y", "focus_z"]:
 		var target := float(_cam_target.get(key, 0.0))
 		if key == "yaw":
 			target += drift_yaw
@@ -338,12 +459,18 @@ func _apply_camera() -> void:
 	var yaw := float(_cam_cur["yaw"])
 	var height := float(_cam_cur["height"])
 	var dist := float(_cam_cur["dist"])
-	var focus := Vector3(0.0, float(_cam_cur["focus_y"]), 0.0)
+	var focus := Vector3(0.0, float(_cam_cur["focus_y"]), float(_cam_cur.get("focus_z", 0.0)))
 	var pos := Vector3(sin(yaw) * dist, height, cos(yaw) * dist)
 	var fwd := (focus - pos).normalized()
 	var right := fwd.cross(Vector3.UP).normalized()
+	# On the Talents page the hunter is dead-centre; opening the detail panel
+	# eases him left together with the constellation to make room on the right.
+	var shift_val := float(_cam_cur["shift"])
+	if _active_tab == 3:
+		var de := _detail_t * _detail_t * (3.0 - 2.0 * _detail_t)
+		shift_val -= de * 0.92
 	# Aim left of the hunter so he stands on the right-hand side of the frame.
-	var look := focus - right * float(_cam_cur["shift"])
+	var look := focus - right * shift_val
 	_stage_cam.look_at_from_position(pos, look, Vector3.UP)
 	_stage_cam.fov = float(_cam_cur["fov"])
 
@@ -728,7 +855,7 @@ func _build() -> void:
 	_build_stage()
 
 	# Left readability shade, top bar shade, bottom hint shade.
-	_shade([Color(0.012, 0.007, 0.018, 0.97), Color(0.014, 0.008, 0.020, 0.90), Color(0.014, 0.008, 0.020, 0.0)],
+	_left_shade = _shade([Color(0.012, 0.007, 0.018, 0.97), Color(0.014, 0.008, 0.020, 0.90), Color(0.014, 0.008, 0.020, 0.0)],
 		[0.0, 0.56, 1.0], true, [0.0, 0.0, 0.74, 1.0, 0.0, 0.0, 0.0, 0.0])
 	_shade([Color(0.012, 0.007, 0.018, 0.88), Color(0.012, 0.007, 0.018, 0.42), Color(0.012, 0.007, 0.018, 0.0)],
 		[0.0, 0.55, 1.0], false, [0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 160.0])
@@ -750,6 +877,7 @@ func _build() -> void:
 	brand.add_theme_constant_override("separation", -2)
 	brand.position = Vector2(56, 18)
 	_root.add_child(brand)
+	_brand = brand
 	var brand_title := _label("CRIMSON VESPER", f_title, 26, C_IVORY, 5)
 	brand_title.add_theme_color_override("font_shadow_color", Color(0.50, 0.04, 0.07, 0.6))
 	brand_title.add_theme_constant_override("shadow_offset_x", 2)
@@ -875,6 +1003,12 @@ func _build() -> void:
 	_add_page(_build_weapon_page())
 	_add_page(_build_gear_page())
 	_add_page(_build_talents_page())
+
+	# --- Talents overlay: curved medallion constellation + expandable detail --
+	# These live above the full-screen stage, not inside the left record column,
+	# and show only while the Talents tab is active.
+	_build_talent_arc()
+	_build_talent_detail()
 
 	# --- Footer hint ------------------------------------------------------------
 	_hint_label = _label("A / D  ·  SWITCH TAB        W / S  ·  SELECT        ESC / C  ·  CLOSE",
@@ -1207,78 +1341,429 @@ func _build_gear_page() -> VBoxContainer:
 
 # ---- TALENTS page -----------------------------------------------------------
 
+## The Talents tab deliberately leaves the left record column empty: the stage
+## becomes full-screen, the hunter is framed at top centre, and the curved
+## talent constellation — plus its detail panel once a medallion is clicked —
+## are drawn as overlays above the stage. An empty page is kept in `_tab_roots`
+## so the four-tab visibility contract stays intact.
 func _build_talents_page() -> VBoxContainer:
 	var page := VBoxContainer.new()
-	page.add_theme_constant_override("separation", 8)
+	page.add_theme_constant_override("separation", 0)
 	page.mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	var head := _label("TALENTS", f_title, 44, C_IVORY, 6)
-	head.add_theme_color_override("font_shadow_color", Color(0.45, 0.05, 0.08, 0.55))
-	head.add_theme_constant_override("shadow_offset_y", 3)
-	page.add_child(head)
-	page.add_child(_label("DISCIPLINE  ·  SOUL FEATS", f_caps_med, 12, C_GOLD, 3))
-	var flavor := _label("What the hunter has mastered - and what the blood may yet awaken.", f_body_i, 19, Color(0.86, 0.79, 0.74, 0.92), 3)
-	flavor.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	page.add_child(flavor)
-
-	page.add_child(_section("DISCIPLINE", "MASTERED"))
-	for i in range(DISCIPLINE.size()):
-		var item: Dictionary = DISCIPLINE[i]
-		var h := HBoxContainer.new()
-		h.add_theme_constant_override("separation", 10)
-		h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		page.add_child(h)
-		var dot := _label("·", f_title, 20, C_GOLD, 3, HORIZONTAL_ALIGNMENT_CENTER)
-		dot.custom_minimum_size = Vector2(14, 0)
-		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		h.add_child(dot)
-		var v := VBoxContainer.new()
-		v.add_theme_constant_override("separation", -3)
-		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		h.add_child(v)
-		v.add_child(_label(str(item["name"]), f_caps_med, 13, C_IVORY, 3))
-		var desc := _label(str(item["desc"]), f_body_i, 17, C_MUTED, 3)
-		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		v.add_child(desc)
-
-	page.add_child(_section("SOUL FEATS", "REACH AN ATTRIBUTE OF 12"))
-	for i in range(FEATS.size()):
-		var feat: Dictionary = FEATS[i]
-		var row := PanelContainer.new()
-		row.name = "Feat_%s" % str(feat["stat"])
-		row.add_theme_stylebox_override("panel", _flat(Color(0.042, 0.030, 0.040, 0.66), Color(0.42, 0.34, 0.30, 0.38), 1, 2, 12, 5))
-		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		page.add_child(row)
-		var h := HBoxContainer.new()
-		h.add_theme_constant_override("separation", 10)
-		h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.add_child(h)
-		var name_l := _label(str(feat["name"]), f_caps_small, 12, C_DIM, 3)
-		name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		h.add_child(name_l)
-		var state_l := _label("LOCKED  ·  10 / 12", f_caps_small, 10, Color(0.62, 0.50, 0.48, 0.85), 3, HORIZONTAL_ALIGNMENT_RIGHT)
-		h.add_child(state_l)
-		_feat_name_labels.append(name_l)
-		_feat_state_labels.append(state_l)
 	return page
 
 
-func _refresh_feats() -> void:
-	for i in range(_feat_state_labels.size()):
-		var feat: Dictionary = FEATS[i]
-		var stat_id := str(feat["stat"])
-		var threshold := int(feat["threshold"])
-		var score := int(_stats.get(stat_id, 10))
-		var unlocked := score >= threshold
-		if unlocked:
-			_feat_state_labels[i].text = "UNLOCKED"
-			_feat_state_labels[i].add_theme_color_override("font_color", C_GOLD)
-			_feat_name_labels[i].add_theme_color_override("font_color", C_IVORY)
+## Builds the full-screen curved talent constellation beneath the hunter.
+func _build_talent_arc() -> void:
+	_talent_arc = TalentArcScript.new()
+	_talent_arc.name = "TalentArc"
+	_talent_arc.anchor_left = 0.0
+	_talent_arc.anchor_top = 0.0
+	_talent_arc.anchor_right = 1.0
+	_talent_arc.anchor_bottom = 1.0
+	_talent_arc.offset_left = 0.0
+	_talent_arc.offset_top = 82.0
+	_talent_arc.offset_right = 0.0
+	_talent_arc.offset_bottom = 0.0
+	_talent_arc.visible = false
+	_talent_arc.modulate.a = 0.0
+	_root.add_child(_talent_arc)
+	_talent_arc.set_talent_data(TALENTS, f_title, f_caps_med, f_caps_small, f_body_i)
+	_talent_arc.node_clicked.connect(_on_talent_node_clicked)
+	_talent_arc.background_clicked.connect(_on_talent_background_clicked)
+	_talent_arc.node_hovered.connect(_on_talent_node_hovered)
+
+
+## Builds the right-hand detail panel that slides in when a medallion is clicked.
+func _build_talent_detail() -> void:
+	_detail_holder = Control.new()
+	_detail_holder.name = "TalentDetailHolder"
+	_detail_holder.mouse_filter = Control.MOUSE_FILTER_STOP
+	_detail_holder.anchor_left = 1.0
+	_detail_holder.anchor_top = 0.0
+	_detail_holder.anchor_right = 1.0
+	_detail_holder.anchor_bottom = 1.0
+	_detail_holder.offset_left = -462.0
+	_detail_holder.offset_right = -34.0
+	_detail_holder.offset_top = 102.0
+	_detail_holder.offset_bottom = -30.0
+	_detail_holder.visible = false
+	_detail_holder.modulate.a = 0.0
+	_root.add_child(_detail_holder)
+
+	_detail_panel = PanelContainer.new()
+	_detail_panel.name = "TalentDetailPanel"
+	_detail_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_detail_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	var panel_sb := _flat(Color(0.038, 0.027, 0.040, 0.94), Color(0.80, 0.58, 0.38, 0.58), 1, 2, 24, 18, 3)
+	panel_sb.shadow_color = Color(0.0, 0.0, 0.0, 0.48)
+	panel_sb.shadow_size = 18
+	_detail_panel.add_theme_stylebox_override("panel", panel_sb)
+	_detail_holder.add_child(_detail_panel)
+
+	var v := VBoxContainer.new()
+	v.name = "DetailBody"
+	v.add_theme_constant_override("separation", 9)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_detail_panel.add_child(v)
+
+	var top_rule := ColorRect.new()
+	top_rule.color = Color(0.86, 0.66, 0.42, 0.55)
+	top_rule.custom_minimum_size = Vector2(0, 2)
+	top_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(top_rule)
+
+	# Header: talent name, category and soul level.
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 12)
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(head)
+	var title_v := VBoxContainer.new()
+	title_v.add_theme_constant_override("separation", -2)
+	title_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head.add_child(title_v)
+	_detail_title = _label("", f_title, 30, C_IVORY, 5)
+	_detail_title.name = "TalentDetailTitle"
+	_detail_title.add_theme_color_override("font_shadow_color", Color(0.45, 0.05, 0.08, 0.55))
+	_detail_title.add_theme_constant_override("shadow_offset_y", 2)
+	title_v.add_child(_detail_title)
+	_detail_kind = _label("", f_caps_med, 11, C_GOLD, 3)
+	_detail_kind.name = "TalentDetailKind"
+	title_v.add_child(_detail_kind)
+	var level_v := VBoxContainer.new()
+	level_v.alignment = BoxContainer.ALIGNMENT_CENTER
+	level_v.add_theme_constant_override("separation", -2)
+	level_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head.add_child(level_v)
+	level_v.add_child(_label("SOUL LEVEL", f_caps_small, 9, C_MUTED, 3, HORIZONTAL_ALIGNMENT_RIGHT))
+	_detail_level = _label("1", f_title, 26, C_GOLD, 4, HORIZONTAL_ALIGNMENT_RIGHT)
+	_detail_level.name = "TalentDetailLevel"
+	level_v.add_child(_detail_level)
+
+	var rule1 := ColorRect.new()
+	rule1.color = Color(0.80, 0.58, 0.38, 0.26)
+	rule1.custom_minimum_size = Vector2(0, 1)
+	rule1.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(rule1)
+
+	# ABOUT / DETAILS tab buttons.
+	var tab_row := HBoxContainer.new()
+	tab_row.name = "DetailTabs"
+	tab_row.add_theme_constant_override("separation", 6)
+	tab_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(tab_row)
+	for tid in ["about", "details"]:
+		var b := Button.new()
+		b.name = "DetailTab_%s" % str(tid)
+		b.text = str(tid).to_upper()
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(104, 32)
+		b.add_theme_font_override("font", f_caps_med)
+		b.add_theme_font_size_override("font_size", 12)
+		b.pressed.connect(_set_detail_tab.bind(str(tid)))
+		tab_row.add_child(b)
+		_detail_tab_buttons.append(b)
+
+	# ABOUT box: short promise, flavor line and a paragraph of lore.
+	_detail_about_box = VBoxContainer.new()
+	_detail_about_box.name = "DetailAbout"
+	_detail_about_box.add_theme_constant_override("separation", 6)
+	_detail_about_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(_detail_about_box)
+	_detail_about_header = _label("", f_caps_med, 12, C_GOLD, 3)
+	_detail_about_header.name = "AboutHeader"
+	_detail_about_box.add_child(_detail_about_header)
+	_detail_about_desc = _label("", f_body, 20, C_IVORY, 3)
+	_detail_about_desc.name = "AboutDesc"
+	_detail_about_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_detail_about_desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_detail_about_box.add_child(_detail_about_desc)
+	_detail_flavor = _label("", f_body_i, 18, Color(0.92, 0.66, 0.60, 0.96), 3)
+	_detail_flavor.name = "AboutFlavor"
+	_detail_flavor.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_detail_flavor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_detail_about_box.add_child(_detail_flavor)
+	var rule2 := ColorRect.new()
+	rule2.color = Color(0.80, 0.58, 0.38, 0.24)
+	rule2.custom_minimum_size = Vector2(0, 1)
+	rule2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_detail_about_box.add_child(rule2)
+	_detail_about_header2 = _label("", f_caps_med, 12, C_GOLD, 3)
+	_detail_about_header2.name = "AboutHeader2"
+	_detail_about_box.add_child(_detail_about_header2)
+	_detail_about_body = _label("", f_body, 18, Color(0.84, 0.78, 0.74, 0.96), 3)
+	_detail_about_body.name = "AboutBody"
+	_detail_about_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_detail_about_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_detail_about_box.add_child(_detail_about_body)
+
+	# DETAILS box: per-rank effects and the current rank.
+	_detail_details_box = VBoxContainer.new()
+	_detail_details_box.name = "DetailDetails"
+	_detail_details_box.add_theme_constant_override("separation", 6)
+	_detail_details_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_detail_details_box.visible = false
+	v.add_child(_detail_details_box)
+	_detail_details_header = _label("RANK EFFECTS", f_caps_med, 12, C_GOLD, 3)
+	_detail_details_header.name = "DetailsHeader"
+	_detail_details_box.add_child(_detail_details_header)
+	for i in range(5):
+		var line := _label("", f_body, 18, C_IVORY, 3)
+		line.name = "DetailLine_%d" % i
+		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_detail_details_box.add_child(line)
+		_detail_lines.append(line)
+	var rule3 := ColorRect.new()
+	rule3.color = Color(0.80, 0.58, 0.38, 0.24)
+	rule3.custom_minimum_size = Vector2(0, 1)
+	rule3.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_detail_details_box.add_child(rule3)
+	_detail_blood_line = _label("", f_caps_small, 10, C_MUTED, 3)
+	_detail_blood_line.name = "DetailRankLine"
+	_detail_details_box.add_child(_detail_blood_line)
+
+	# Footer: spacing, cost + requirement row, and the upgrade status button.
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(spacer)
+	var foot_rule := ColorRect.new()
+	foot_rule.color = Color(0.80, 0.58, 0.38, 0.30)
+	foot_rule.custom_minimum_size = Vector2(0, 1)
+	foot_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(foot_rule)
+	var cost_row := HBoxContainer.new()
+	cost_row.add_theme_constant_override("separation", 10)
+	cost_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(cost_row)
+	_detail_cost_blood = _label("", f_caps_med, 12, C_ROSE, 3)
+	_detail_cost_blood.name = "TalentCostBlood"
+	cost_row.add_child(_detail_cost_blood)
+	var cost_sp := Control.new()
+	cost_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cost_sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cost_row.add_child(cost_sp)
+	_detail_cost_level = _label("", f_caps_small, 10, C_MUTED, 3, HORIZONTAL_ALIGNMENT_RIGHT)
+	_detail_cost_level.name = "TalentCostLevel"
+	_detail_cost_level.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	cost_row.add_child(_detail_cost_level)
+
+	_detail_require_button = Button.new()
+	_detail_require_button.name = "TalentUpgradeButton"
+	_detail_require_button.focus_mode = Control.FOCUS_NONE
+	_detail_require_button.disabled = true
+	_detail_require_button.custom_minimum_size = Vector2(0, 40)
+	_detail_require_button.add_theme_font_override("font", f_caps_med)
+	_detail_require_button.add_theme_font_size_override("font_size", 12)
+	_detail_require_button.add_theme_color_override("font_color", C_IVORY)
+	_detail_require_button.add_theme_color_override("font_disabled_color", Color(0.90, 0.74, 0.54, 0.92))
+	_detail_require_button.add_theme_stylebox_override("normal", _flat(Color(0.16, 0.052, 0.058, 0.92), Color(0.94, 0.68, 0.42, 0.80), 1, 2, 14, 8))
+	_detail_require_button.add_theme_stylebox_override("hover", _flat(Color(0.22, 0.07, 0.075, 0.95), Color(0.98, 0.78, 0.50, 0.95), 1, 2, 14, 8))
+	_detail_require_button.add_theme_stylebox_override("pressed", _flat(Color(0.26, 0.08, 0.085, 0.96), Color(1.0, 0.86, 0.60, 1.0), 1, 2, 14, 8))
+	_detail_require_button.add_theme_stylebox_override("disabled", _flat(Color(0.10, 0.050, 0.058, 0.86), Color(0.70, 0.52, 0.36, 0.52), 1, 2, 14, 8))
+	_detail_require_button.mouse_filter = Control.MOUSE_FILTER_STOP
+	v.add_child(_detail_require_button)
+
+	_style_detail_tabs()
+	_refresh_talent_detail_costs()
+
+
+func _set_detail_tab(tab_id: String) -> void:
+	if _detail_tab == tab_id:
+		return
+	_detail_tab = tab_id
+	_style_detail_tabs()
+	_play_ui("play_ui_hover")
+
+
+func _style_detail_tabs() -> void:
+	for i in range(_detail_tab_buttons.size()):
+		var tab_id := "about" if i == 0 else "details"
+		var active := tab_id == _detail_tab
+		var b := _detail_tab_buttons[i]
+		b.add_theme_color_override("font_color", C_GOLD if active else Color(0.74, 0.67, 0.62, 0.86))
+		b.add_theme_color_override("font_hover_color", Color(0.98, 0.90, 0.76))
+		b.add_theme_color_override("font_pressed_color", C_GOLD)
+		var norm := _flat(Color(0.14, 0.055, 0.062, 0.90) if active else Color(0.052, 0.036, 0.046, 0.55),
+			Color(0.90, 0.66, 0.42, 0.75) if active else Color(0.42, 0.34, 0.30, 0.45), 1, 2, 14, 5)
+		norm.border_width_bottom = 2 if active else 1
+		b.add_theme_stylebox_override("normal", norm)
+		var hov := _flat(Color(0.18, 0.070, 0.075, 0.92), Color(0.86, 0.64, 0.42, 0.70), 1, 2, 14, 5)
+		hov.border_width_bottom = 2
+		b.add_theme_stylebox_override("hover", hov)
+		b.add_theme_stylebox_override("pressed", hov)
+	if _detail_about_box != null:
+		_detail_about_box.visible = _detail_tab == "about"
+	if _detail_details_box != null:
+		_detail_details_box.visible = _detail_tab == "details"
+
+
+## Fills the detail panel from the selected talent and the live soul level / blood.
+func _refresh_talent_detail_costs() -> void:
+	if _detail_level != null:
+		_detail_level.text = str(_level)
+	if _selected_talent < 0 or _selected_talent >= TALENTS.size():
+		return
+	var info: Dictionary = TALENTS[_selected_talent]
+	var cost := int(info["cost"])
+	var requires := int(info["requires"])
+	if _detail_title != null:
+		_detail_title.text = str(info["name"])
+	if _detail_kind != null:
+		_detail_kind.text = str(info["kind"]).to_upper()
+	if _detail_about_header != null:
+		_detail_about_header.text = str(info["about_header"]).to_upper()
+	if _detail_about_desc != null:
+		_detail_about_desc.text = str(info["desc"])
+	if _detail_flavor != null:
+		_detail_flavor.text = "“%s”" % str(info["flavor"])
+	if _detail_about_header2 != null:
+		_detail_about_header2.text = str(info["about_header2"]).to_upper()
+	if _detail_about_body != null:
+		_detail_about_body.text = str(info["about_body"])
+	if _detail_details_header != null:
+		_detail_details_header.text = "RANK EFFECTS  ·  %d / %d" % [int(info["rank"]), int(info["max_rank"])]
+	var lines: Array = info["details"]
+	for i in range(_detail_lines.size()):
+		var line := _detail_lines[i]
+		if i < lines.size():
+			line.text = "◆   " + str(lines[i])
+			line.visible = true
 		else:
-			_feat_state_labels[i].text = "LOCKED  ·  %d / %d" % [score, threshold]
-			_feat_state_labels[i].add_theme_color_override("font_color", Color(0.66, 0.52, 0.50, 0.88))
-			_feat_name_labels[i].add_theme_color_override("font_color", C_DIM)
+			line.text = ""
+			line.visible = false
+	if _detail_cost_blood != null:
+		_detail_cost_blood.text = "◆  %d BLOOD" % cost
+	if _detail_cost_level != null:
+		_detail_cost_level.text = "REQUIRES LEVEL %d" % requires
+	if _detail_blood_line != null:
+		_detail_blood_line.text = "CURRENT RANK  %d / %d" % [int(info["rank"]), int(info["max_rank"])]
+	if _detail_require_button != null:
+		if _level < requires:
+			_detail_require_button.text = "LOCKED  ·  REQUIRES LEVEL %d" % requires
+		elif _blood < cost:
+			_detail_require_button.text = "COST  ·  %d BLOOD" % cost
+		else:
+			_detail_require_button.text = "UPGRADE  ·  %d BLOOD" % cost
+
+
+func _select_talent(index: int, silent: bool = false) -> void:
+	if TALENTS.is_empty():
+		return
+	var count := TALENTS.size()
+	var next := ((index % count) + count) % count
+	if next == _selected_talent:
+		return
+	_selected_talent = next
+	_detail_clear_selection = false
+	if _talent_arc != null:
+		_talent_arc.set_selected(next)
+	if _detail_open:
+		_refresh_talent_detail_costs()
+	if not silent:
+		_play_ui("play_ui_hover")
+
+
+func _cycle_talent(step: int) -> void:
+	if TALENTS.is_empty():
+		return
+	if _selected_talent < 0:
+		_select_talent(0 if step > 0 else TALENTS.size() - 1)
+	else:
+		_select_talent(_selected_talent + step)
+
+
+func _on_talent_node_clicked(index: int) -> void:
+	if not _open or _active_tab != 3:
+		return
+	if index < 0 or index >= TALENTS.size():
+		return
+	if _detail_open and _selected_talent == index:
+		_close_talent_detail()
+		return
+	_selected_talent = index
+	_detail_tab = "about"
+	_style_detail_tabs()
+	_refresh_talent_detail_costs()
+	_detail_open = true
+	_detail_clear_selection = false
+	if _detail_holder != null:
+		_detail_holder.mouse_filter = Control.MOUSE_FILTER_STOP
+	if _talent_arc != null:
+		_talent_arc.set_selected(index)
+	_play_ui("play_ui_confirm")
+
+
+func _on_talent_background_clicked() -> void:
+	if not _open or _active_tab != 3:
+		return
+	if _detail_open:
+		_close_talent_detail()
+
+
+func _on_talent_node_hovered(index: int) -> void:
+	if not _open or _active_tab != 3:
+		return
+	if index != _hovered_talent:
+		_hovered_talent = index
+		if index >= 0:
+			_play_ui("play_ui_hover")
+
+
+func _close_talent_detail(immediate: bool = false) -> void:
+	_detail_open = false
+	if _detail_holder != null:
+		_detail_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if immediate:
+		_detail_clear_selection = false
+		_detail_t = 0.0
+		if _detail_holder != null:
+			_detail_holder.visible = false
+			_detail_holder.modulate.a = 0.0
+			_detail_holder.offset_left = -462.0
+			_detail_holder.offset_right = -34.0
+		if _talent_arc != null:
+			_talent_arc.set_expand(0.0)
+		_selected_talent = -1
+		if _talent_arc != null:
+			_talent_arc.set_selected(-1)
+	else:
+		# The medallion stays highlighted while the panel slides out; the
+		# selection clears once the collapse animation settles.
+		_detail_clear_selection = true
+
+
+func _update_talent_detail_anim(delta: float) -> void:
+	if _detail_holder == null:
+		return
+	var target := 1.0 if _detail_open else 0.0
+	if absf(_detail_t - target) > 0.0005:
+		var k := 1.0 - exp(-13.0 * delta)
+		_detail_t = lerpf(_detail_t, target, k)
+		if absf(_detail_t - target) < 0.004:
+			_detail_t = target
+	var e := _detail_t * _detail_t * (3.0 - 2.0 * _detail_t)
+	if _detail_t > 0.002:
+		_detail_holder.visible = true
+		_detail_holder.modulate.a = e
+		var slide := (1.0 - e) * 442.0
+		_detail_holder.offset_left = -462.0 + slide
+		_detail_holder.offset_right = -34.0 + slide
+	else:
+		if _detail_holder.visible or _detail_holder.modulate.a > 0.0:
+			_detail_holder.visible = false
+			_detail_holder.modulate.a = 0.0
+			_detail_holder.offset_left = -462.0
+			_detail_holder.offset_right = -34.0
+		if not _detail_open and _detail_clear_selection and _selected_talent != -1:
+			_selected_talent = -1
+			_detail_clear_selection = false
+			if _talent_arc != null:
+				_talent_arc.set_selected(-1)
+	if _talent_arc != null:
+		_talent_arc.set_expand(e)
 
 
 func _style_tabs() -> void:
@@ -1342,12 +1827,16 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			if _active_tab == 0:
 				_select_stat(_selected_stat - 1)
+			elif _active_tab == 3:
+				_cycle_talent(-1)
 			else:
 				select_tab((_active_tab - 1 + TABS.size()) % TABS.size())
 		KEY_DOWN, KEY_S:
 			get_viewport().set_input_as_handled()
 			if _active_tab == 0:
 				_select_stat(_selected_stat + 1)
+			elif _active_tab == 3:
+				_cycle_talent(1)
 			else:
 				select_tab((_active_tab + 1) % TABS.size())
 

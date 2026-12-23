@@ -1033,16 +1033,17 @@ func _showcase_target(pose_name: String) -> Dictionary:
 				"tl": -0.05, "tr": 0.12, "tlz": -0.09, "trz": 0.10, "kl": 0.08, "kr": 0.20,
 			})
 		"talents":
-			# Drawn greatsword hoisted overhead, left arm flung wide: the
-			# coiled power of the hunter's feats.
+			# Grounded power stance for the high overhead talent view: greatsword
+			# swept low and wide to the right, left arm flung out for balance,
+			# face tilted up toward the viewer.
 			return _pose(_guard_pose(), {
-				"body_y": -0.04, "hips": Vector3(0.0, 0.25, 0.0),
-				"torso": Vector3(-0.26, 0.20, 0.06),
-				"head": Vector3(0.12, -0.32, 0.06),
-				"sr": Vector3(-2.92, -0.05, 0.26), "er": Vector3(-0.62, 0.0, 0.0),
-				"sw": Vector3(PI - 0.12, 0.0, 0.0),
-				"sl": Vector3(-1.15, 0.28, -0.78), "el": Vector3(-0.42, 0.0, 0.12),
-				"tl": -0.30, "tr": 0.26, "kl": 0.40, "kr": 0.34, "tlz": -0.14, "trz": 0.16,
+				"body_y": 0.0, "body_roll": 0.0, "hips": Vector3(0.0, 0.24, 0.0),
+				"torso": Vector3(0.02, -0.10, 0.04),
+				"head": Vector3(-0.16, 0.12, -0.02),
+				"sr": Vector3(-0.46, 0.12, 0.62), "er": Vector3(-0.28, 0.0, 0.0),
+				"sw": Vector3(PI - 0.78, 0.0, 0.18),
+				"sl": Vector3(-0.78, 0.0, -0.86), "el": Vector3(-0.82, 0.0, 0.12),
+				"tl": -0.26, "tr": 0.24, "kl": 0.38, "kr": 0.32, "tlz": -0.16, "trz": 0.18,
 			})
 	return relaxed
 

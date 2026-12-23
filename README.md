@@ -41,7 +41,7 @@ addon). The only bundled media are the hand-made score and sword/impact/footstep
 | **Tab** (in game) | Open the pause menu (Resume / Save Game / Load Game / Options / Exit to Menu) |
 | **Tab** / **Esc** (in menu) | Back out one step (close Save / Load or Options, then resume) |
 | **C** (in game) | Open the character menu (Character / Weapon / Gear / Talents pages) |
-| **A** / **D**, arrows, **1**–**4** (character menu) | Switch pages; **W** / **S** selects an attribute on the Character page |
+| **A** / **D**, arrows, **1**–**4** (character menu) | Switch pages; **W** / **S** selects an attribute on the Character page or a talent on the Talents page |
 | **C** / **Esc** / **Tab** (character menu) | Close the character menu and resume the hunt |
 | **Esc** or **F1** | Release / recapture the mouse cursor |
 | **Left mouse** (cursor released) | Recapture the mouse |
@@ -137,10 +137,27 @@ like *Zenless Zone Zero*: the new page fades in with a brief gold flash, the sta
 - **GEAR** — turns to a three-quarter attire pose, left hand at the hat brim, the greatcoat
   billowing while the sword stays sheathed. The page lists the **panoply** he wears (hat,
   crimson-lined greatcoat, scarf, gauntlets, boots) — no enchantments or relics.
-- **TALENTS** — hoists the drawn greatsword overhead with the off hand flung wide. The page
-  shows his **discipline** (Vesper's Verdict, Relentless Roll, Blood Tithe, Vigil Grace) and
-  **soul feats** that unlock at 12 in a matching attribute (**UNLOCKED** in gold, otherwise
-  **LOCKED · score / 12**).
+- **TALENTS** – a clean, full-screen constellation with **no left-hand panels or text** (the
+  record column, brand block and readability shade are hidden and the footer hint goes away).
+  The stage camera **zooms out, centres on the hunter and rises above him**, framing him at the
+  top-centre of the screen in his grounded greatsword stance. Beneath him, **four circular
+  talent medallions ride a gothic crescent arc** linked by chains of small star-nodes
+  (left to right):
+  1. **BASIC ATTACK** – increases basic attack damage across the 1–5 left-click attacks
+     (`1 / 5`).
+  2. **SKILL UPGRADE** – upgrades the handgun skill (heavier rounds, steadier chamber) (`1 / 3`).
+  3. **ULTIMATE UPGRADE** – upgrades Vesper's Wrath (wider reach, greater ruin) (`1 / 3`).
+  4. **LAST SHOT** – *"Firing your last shot deals 10% additional damage."* (`1 / 1`).
+
+  Each medallion is an ivory-and-silver disc with a procedural ink emblem (blade, revolver,
+  wrath burst, last round), name and rank caption; hovering lights it up, and **W** / **S**
+  moves the highlight without opening anything. **Clicking a medallion is the only thing that
+  expands the UI**: the arc slides left (and the camera eases the hunter left with it) while a
+  gothic **detail panel slides in on the right** with the talent name, category, soul level,
+  **ABOUT** / **DETAILS** tabs, lore text, rank-effect lines, blood cost, level requirement and
+  an upgrade status button. Clicking the selected medallion again, clicking empty stage space or
+  switching tabs collapses it. The arc is drawn in `scripts/talent_arc.gd`; the overlay layout,
+  detail panel and interactions live in `scripts/character_menu.gd`.
 
 All values are pulled live from the run when the screen opens (`_level`, `_blood`, `_stats`,
 `_level_up_cost()`, `player.hp`), so it matches the HUD and the Vigil Flame screen. The menu is
@@ -516,12 +533,22 @@ Combat constants live at the top of their scripts:
   setup, rebinding (`set_binding`, `reset_bindings`, `binding_text`, `get_binding_events`),
   cross-action conflict removal, the `psx_filter` preference and persistence in
   `user://game_settings.cfg`.
-- `scripts/character_menu.gd` — `TAB_RIGS` (per-tab showcase `pose`, camera `yaw` / `height` /
+- `scripts/character_menu.gd` – `TAB_RIGS` (per-tab showcase `pose`, camera `yaw` / `height` /
   `dist` / `fov` / `shift` / `focus_y` / `model_yaw`), `TABS`, `STATS` (attribute names and
-  descriptions), `ATTACK_NOTES`, `GEAR_ITEMS`, `DISCIPLINE` and `FEATS` (soul-feat names and
-  the 12-point attribute threshold). Showcase poses live in `scripts/hunter_model.gd`
-  (`set_showcase`, `_showcase_target`, `_apply_showcase`: `character`, `weapon`, `gear`,
-  `talents`; `""` returns to normal play animation).
+  descriptions), `ATTACK_NOTES`, `GEAR_ITEMS` and `TALENTS` (the four medallions in
+  left-to-right arc order: basic attack, E skill upgrade, Q ultimate upgrade, last-shot passive,
+  each with badge / emblem / rank / cost / requirement / ABOUT and DETAILS copy). The Talents
+  overlay (`_talent_arc`, `_detail_holder`, `_detail_panel`, `_open_talent_detail` click
+  handlers, `about` / `details` tabs and the slide/collapse animation) is built in the same
+  script. Showcase poses live in `scripts/hunter_model.gd` (`set_showcase`, `_showcase_target`,
+  `_apply_showcase`: `character`, `weapon`, `gear`, `talents`; `""` returns to normal play
+  animation).
+- `scripts/talent_arc.gd` – `TalentArc` full-screen procedural constellation for the Talents
+  page: four circular medallions on a crescent fan (`MAIN_ANGLES_DEG`, ivory faces, silver rims,
+  ink blade / revolver / wrath-burst / last-round emblems), decorative chains of small
+  star-nodes, ornamental band and rails, rank captions that swap to compact pills when expanded,
+  hover glow, click/hover hit-testing (`get_node_center`, `node_at`) and `set_expand` to slide
+  left for the detail panel.
 - `scripts/save_system.gd` — `SaveSystem`: `SAVE_PATH`, `SAVE_VERSION`, `MAX_SLOTS` and the
   multi-slot helpers (`list_slots`, `latest_slot_id`, `get_slot_info`, `load_slot`,
   `create_slot`, `save_slot`, `delete_slot`, `delete_all`, `has_save`); `main.gd` builds and
@@ -596,11 +623,14 @@ scripts/
   checkpoint_menu.gd   CheckpointMenu: the Vigil Flame's OFFER BLOOD overlay — level,
                        banked blood, offering cost and the six D&D attribute rows with
                        keyboard/mouse selection, offer/refuse state and close handling
-  character_menu.gd    CharacterMenu: the C-key character screen — a 3D showcase stage
+  character_menu.gd    CharacterMenu: the C-key character screen – a 3D showcase stage
                        (SubViewport / World3D, pedestal, apse, blood moon, lights, live
                        HunterModel) on the right, the hunter's record on the left, and the
                        CHARACTER / WEAPON / GEAR / TALENTS tabs with per-tab camera rigs,
-                       showcase poses, D&D attribute stats, five-hit chain, attire and feats
+                       showcase poses, D&D attribute stats, five-hit chain, attire and the
+                       Talents overlay (full-screen arc + on-click slide-in detail panel)
+  talent_arc.gd        TalentArc: procedural crescent constellation of four skill medallions
+                       and small star-node chains for the Talents page
   blood_harvest_fx.gd  BloodHarvestFX: crimson droplets and glow streaming from a fallen
                        husk into the hunter's left hand during absorption
   scorpion.gd          DesertScorpion: procedural chitin armoured ambusher (pincers, legs,
@@ -860,8 +890,10 @@ godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=lock
 # the default full run as well.
 godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=startup
 
-# Character menu shots: each page after its camera rig and stance settle —
-# 60_character, 61_weapon, 62_gear and 63_talents — at showcase level 4 / 118
+# Character menu shots: each page after its camera rig and stance settle –
+# 60_character, 61_weapon, 62_gear and 63_talents, plus 64_talents_detail
+# (passive medallion clicked, detail panel expanded on ABOUT) and
+# 65_talents_details (panel switched to DETAILS) – at showcase level 4 / 118
 # blood / mixed attributes. Included at the end of the default full run too.
 godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=character_menu
 
@@ -912,8 +944,11 @@ dedicated camera in front of the coiled hunter), 72_ult_strike (the crimson-gold
 at impact) and 73_ult_cooldown (cooldown seconds on the gauge in the normal follow camera); it
 runs before the ending chapter switch and before the character-menu set.
 The `character_menu` set captures 60_character (relaxed stance, D&D attributes panel),
-61_weapon (drawn greatsword guard, five-hit chain), 62_gear (attire turn, panoply list) and
-63_talents (overhead sword, discipline and soul feats); in the default full run it is captured
+61_weapon (drawn greatsword guard, five-hit chain), 62_gear (attire turn, panoply list),
+63_talents (clean full-screen view with the hunter top-centre above the curved four-medallion
+constellation), 64_talents_detail (Last Shot medallion clicked: arc slid left, detail panel
+expanded on ABOUT) and 65_talents_details (the same panel on its DETAILS rank-effects tab);
+in the default full run it is captured
 last because it pauses the tree while posing.
 The opening set (`startup`, or the split names `start_quote` / `start_cine`) captures
 46_start_quote (the full-screen Genesis 9:5 card), 47_start_arrival_wide (the high establishing

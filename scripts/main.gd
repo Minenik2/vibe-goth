@@ -2756,7 +2756,9 @@ func _capture_ultimate_shots(dir: String) -> void:
 
 
 ## Screenshots of the character menu's four pages: 60_character, 61_weapon,
-## 62_gear and 63_talents, each after its stage camera and stance settle.
+## 62_gear and 63_talents, each after its stage camera and stance settle, plus
+## 64_talents_detail / 65_talents_details with the passive medallion's panel
+## expanded and switched to the DETAILS tab.
 func _capture_character_menu_shots(dir: String) -> void:
 	if not is_instance_valid(character_menu):
 		return
@@ -2783,6 +2785,14 @@ func _capture_character_menu_shots(dir: String) -> void:
 		# _process (PROCESS_MODE_ALWAYS) eases the camera and stance.
 		await get_tree().create_timer(1.25).timeout
 		await _save_shot(dir, str(plan[i][0]))
+	# Talents expanded: click the passive medallion so the detail panel slides in
+	# and the arc makes room, then flip the panel to its DETAILS tab.
+	character_menu._on_talent_node_clicked(3)
+	await get_tree().create_timer(1.0).timeout
+	await _save_shot(dir, "64_talents_detail")
+	character_menu._set_detail_tab("details")
+	await get_tree().create_timer(0.25).timeout
+	await _save_shot(dir, "65_talents_details")
 	character_menu.close(true)
 	get_tree().paused = false
 	_level = saved_level
@@ -3801,13 +3811,29 @@ func _run_charactertest() -> void:
 				failures.append("Strength row shows %s / %s instead of 12 / +1" % [str_val, str_mod])
 			if cha_val != "8" or cha_mod != "-1":
 				failures.append("Charisma row shows %s / %s instead of 8 / -1" % [cha_val, cha_mod])
-		if character_menu._feat_state_labels.size() != 6:
-			failures.append("Talents tab did not build six soul-feat rows")
+		# Talents data: four paths in left-to-right order on the curved arc.
+		if CharacterMenu.TALENTS.size() != 4:
+			failures.append("Talents defined %d paths instead of 4" % CharacterMenu.TALENTS.size())
 		else:
-			if character_menu._feat_state_labels[0].text != "UNLOCKED":
-				failures.append("Cleaver's Might feat should be unlocked at Strength 12 ('%s')" % character_menu._feat_state_labels[0].text)
-			if not character_menu._feat_state_labels[1].text.contains("11 / 12") or character_menu._feat_state_labels[1].text.contains("UNLOCKED"):
-				failures.append("Quickened Step feat should show locked 11 / 12 ('%s')" % character_menu._feat_state_labels[1].text)
+			var expect_ids := ["basic", "skill", "ultimate", "passive"]
+			var expect_badges := ["LEFT CLICK", "E", "Q", "PASSIVE"]
+			var expect_names := ["Basic Attack", "Skill Upgrade", "Ultimate Upgrade", "Last Shot"]
+			for i in range(4):
+				var info: Dictionary = CharacterMenu.TALENTS[i]
+				if str(info["id"]) != expect_ids[i] or str(info["badge"]) != expect_badges[i] or str(info["name"]) != expect_names[i]:
+					failures.append("talent %d reads '%s' / '%s' / '%s' instead of '%s' / '%s' / '%s'" % [i, str(info["id"]), str(info["badge"]), str(info["name"]), expect_ids[i], expect_badges[i], expect_names[i]])
+			var basic_desc := str(CharacterMenu.TALENTS[0]["desc"])
+			if not basic_desc.contains("1–5") or not basic_desc.to_lower().contains("left-click"):
+				failures.append("basic attack talent does not mention the 1–5 left-click attacks ('%s')" % basic_desc)
+			var passive_desc := str(CharacterMenu.TALENTS[3]["desc"])
+			if passive_desc != "Firing your last shot deals 10% additional damage.":
+				failures.append("passive talent reads '%s' instead of the last-shot 10%% bonus" % passive_desc)
+		if character_menu._talent_arc == null:
+			failures.append("Talents tab did not build the curved talent arc")
+		elif character_menu._talent_arc.visible:
+			failures.append("talent arc should start hidden on the Character tab")
+		if character_menu._detail_holder == null or character_menu._detail_holder.visible:
+			failures.append("talent detail panel should start hidden on the Character tab")
 
 		# ---- 2b. PSX filter mirrors onto the 3D stage only -------------------
 		# The stage has its own screen-texture pass using the same shader and
@@ -3878,16 +3904,148 @@ func _run_charactertest() -> void:
 			if character_menu.get_active_tab_id() != "talents":
 				failures.append("4 did not switch to the Talents tab (got '%s')" % character_menu.get_active_tab_id())
 			if hunter.showcase_name != "talents" or not hunter.wield_sword.visible or hunter.sword_rig.visible:
-				failures.append("Talents tab did not raise the drawn greatsword stance")
+				failures.append("Talents tab did not show the drawn greatsword talent stance")
+			if character_menu._scroll != null and character_menu._scroll.visible:
+				failures.append("Talents tab kept the left record column visible")
+			if character_menu._left_shade != null and character_menu._left_shade.visible:
+				failures.append("Talents tab kept the left readability shade visible")
+			if character_menu._brand != null and character_menu._brand.visible:
+				failures.append("Talents tab kept the left brand block visible")
+			var arc = character_menu._talent_arc
+			if arc == null or not arc.visible:
+				failures.append("Talents tab did not show the curved talent arc")
+			else:
+				if arc.node_count() != 4:
+					failures.append("talent arc built %d nodes instead of 4" % arc.node_count())
+				# Overview: all four medallions ride a symmetric crescent below the hunter.
+				var c0: Vector2 = arc.get_node_center(0)
+				var c1: Vector2 = arc.get_node_center(1)
+				var c2: Vector2 = arc.get_node_center(2)
+				var c3: Vector2 = arc.get_node_center(3)
+				if not (c0.x < c1.x and c1.x < c2.x and c2.x < c3.x):
+					failures.append("talent nodes are not ordered left-to-right (x: %.1f, %.1f, %.1f, %.1f)" % [c0.x, c1.x, c2.x, c3.x])
+				if not (c0.y < c1.y and c3.y < c2.y):
+					failures.append("talent nodes do not hang on a downward curve (y: %.1f, %.1f, %.1f, %.1f)" % [c0.y, c1.y, c2.y, c3.y])
+				if absf((c0.x + c3.x) * 0.5 - arc.size.x * 0.5) > 2.0 or absf((c1.x + c2.x) * 0.5 - arc.size.x * 0.5) > 2.0:
+					failures.append("talent arc is not centred beneath the hunter")
+				if c1.y < arc.size.y * 0.4:
+					failures.append("talent arc sits too high in the frame (node y %.1f of %.1f)" % [c1.y, arc.size.y])
+				for i in range(4):
+					if arc.node_at(arc.get_node_center(i)) != i:
+						failures.append("talent medallion %d is not clickable at its centre" % i)
+				if character_menu._detail_holder != null and character_menu._detail_holder.visible:
+					failures.append("talent detail panel was open before any medallion was clicked")
+				if character_menu._detail_open:
+					failures.append("talent detail should stay collapsed until a medallion is clicked")
 			_check_character_tab_visibility(character_menu, 3, failures)
 			await get_tree().create_timer(0.85).timeout
 			var pos_talents: Vector3 = cam.global_position
 			if pos_talents.distance_to(pos_gear) < 0.25:
 				failures.append("Talents tab did not move the stage camera from the Gear framing")
+			# The Talents camera sits zoomed out, centred on the hunter and raised
+			# above him, looking down so he frames the top-centre above the arc.
+			var cam_fwd: Vector3 = -cam.global_transform.basis.z
+			if pos_talents.y < 4.0 or pos_talents.y < pos_character.y + 2.0:
+				failures.append("Talents camera is not raised above the hunter (y %.2f vs character %.2f, gear %.2f)" % [pos_talents.y, pos_character.y, pos_gear.y])
+			if pos_talents.distance_to(Vector3(0.0, 1.0, 0.0)) < 6.5:
+				failures.append("Talents camera did not zoom out from the hunter (distance %.2f)" % pos_talents.distance_to(Vector3(0.0, 1.0, 0.0)))
+			if cam_fwd.y > -0.3:
+				failures.append("Talents camera is not looking down from above (forward.y %.2f)" % cam_fwd.y)
+			if absf(float(character_menu._cam_target.get("yaw", 0.0))) > 0.05 or absf(float(character_menu._cam_target.get("shift", 0.0))) > 0.01:
+				failures.append("Talents camera is not centred on the hunter (yaw %.2f, shift %.2f)" % [float(character_menu._cam_target.get("yaw", 0.0)), float(character_menu._cam_target.get("shift", 0.0))])
+			if character_menu._viewport != null and character_menu._viewport.size.x > 0:
+				var model_screen: Vector2 = cam.unproject_position(Vector3(0.0, 1.0, 0.0))
+				var vp_size: Vector2 = Vector2(character_menu._viewport.size)
+				if absf(model_screen.x - vp_size.x * 0.5) > vp_size.x * 0.08:
+					failures.append("hunter is not horizontally centred in the Talents view (x %.1f of %.1f)" % [model_screen.x, vp_size.x])
+				if model_screen.y > vp_size.y * 0.62 or model_screen.y < vp_size.y * 0.10:
+					failures.append("hunter is not framed on top in the Talents view (y %.1f of %.1f)" % [model_screen.y, vp_size.y])
+			if arc != null and arc.node_count() == 4:
+				# W / S cycles the highlight without opening the detail panel;
+				# only a click expands the detail UI.
+				await _send_key(KEY_S)
+				if character_menu._selected_talent != 0 or character_menu._detail_open or character_menu._detail_holder.visible:
+					failures.append("S on Talents should highlight the first medallion without opening details (selected %d, open %s)" % [character_menu._selected_talent, str(character_menu._detail_open)])
+				await _send_key(KEY_S)
+				if character_menu._selected_talent != 1:
+					failures.append("second S on Talents did not move to the E skill medallion (selected %d)" % character_menu._selected_talent)
+				await _send_key(KEY_W)
+				if character_menu._selected_talent != 0:
+					failures.append("W on Talents did not return to the basic attack medallion (selected %d)" % character_menu._selected_talent)
+				# Clicking the passive medallion (index 3) expands the detail panel.
+				var node_click := InputEventMouseButton.new()
+				node_click.button_index = MOUSE_BUTTON_LEFT
+				node_click.pressed = true
+				node_click.position = arc.get_node_center(3)
+				arc._gui_input(node_click)
+				if character_menu._selected_talent != 3 or not character_menu._detail_open:
+					failures.append("clicking the passive medallion did not open its details (selected %d, open %s)" % [character_menu._selected_talent, str(character_menu._detail_open)])
+				if character_menu._detail_title.text != "Last Shot" or character_menu._detail_kind.text != "PASSIVE":
+					failures.append("detail panel header reads '%s' / '%s' instead of Last Shot / PASSIVE" % [character_menu._detail_title.text, character_menu._detail_kind.text])
+				if character_menu._detail_about_desc.text != "Firing your last shot deals 10% additional damage.":
+					failures.append("passive detail description reads '%s' instead of the last-shot 10%% bonus" % character_menu._detail_about_desc.text)
+				if character_menu._detail_level.text != "3":
+					failures.append("detail panel soul level reads '%s' instead of 3" % character_menu._detail_level.text)
+				if not character_menu._detail_cost_blood.text.contains("800") or not character_menu._detail_require_button.text.contains("REQUIRES LEVEL 5"):
+					failures.append("passive detail cost/requirement reads '%s' / '%s'" % [character_menu._detail_cost_blood.text, character_menu._detail_require_button.text])
+				await get_tree().create_timer(0.75).timeout
+				if not character_menu._detail_holder.visible or character_menu._detail_holder.modulate.a < 0.9:
+					failures.append("talent detail panel did not expand into view (alpha %.2f)" % character_menu._detail_holder.modulate.a)
+				if arc.expand_amount < 0.9:
+					failures.append("talent arc did not make room for the detail panel (expand %.2f)" % arc.expand_amount)
+				var holder_rect: Rect2 = character_menu._detail_holder.get_global_rect()
+				var root_w: float = character_menu._root.size.x if character_menu._root != null else 1280.0
+				if holder_rect.position.x < root_w * 0.5 or holder_rect.size.x < 300.0:
+					failures.append("talent detail panel is not expanded on the right side (rect %s)" % str(holder_rect))
+				# DETAILS tab lists the rank effects.
+				character_menu._detail_tab_buttons[1].pressed.emit()
+				await _wait_frames(1)
+				if character_menu._detail_tab != "details" or not character_menu._detail_details_box.visible or character_menu._detail_about_box.visible:
+					failures.append("DETAILS tab did not swap the panel content")
+				elif not character_menu._detail_lines[0].text.contains("+10%") or not character_menu._detail_blood_line.text.contains("1 / 1"):
+					failures.append("passive DETAILS tab reads '%s' / '%s'" % [character_menu._detail_lines[0].text, character_menu._detail_blood_line.text])
+				# Clicking the same medallion again collapses the detail UI.
+				arc._gui_input(node_click)
+				if character_menu._detail_open:
+					failures.append("clicking the selected medallion again did not collapse its details")
+				await get_tree().create_timer(0.75).timeout
+				if character_menu._detail_holder.visible or arc.expand_amount > 0.05:
+					failures.append("talent detail panel / arc did not collapse back (alpha %.2f, expand %.2f)" % [character_menu._detail_holder.modulate.a, arc.expand_amount])
+				if character_menu._selected_talent != -1 or arc.selected_index != -1:
+					failures.append("collapsing the detail did not clear the medallion selection")
+				# Clicking a different medallion while open swaps the details, and
+				# clicking empty stage space collapses the panel again.
+				arc._gui_input(node_click)
+				await get_tree().create_timer(0.35).timeout
+				var skill_click := InputEventMouseButton.new()
+				skill_click.button_index = MOUSE_BUTTON_LEFT
+				skill_click.pressed = true
+				skill_click.position = arc.get_node_center(1)
+				arc._gui_input(skill_click)
+				if character_menu._selected_talent != 1 or character_menu._detail_title.text != "Skill Upgrade" or character_menu._detail_tab != "about":
+					failures.append("clicking the E skill medallion did not swap details (selected %d, title '%s', tab '%s')" % [character_menu._selected_talent, character_menu._detail_title.text, character_menu._detail_tab])
+				var bg_click := InputEventMouseButton.new()
+				bg_click.button_index = MOUSE_BUTTON_LEFT
+				bg_click.pressed = true
+				bg_click.position = Vector2(arc.size.x * 0.5, arc.size.y * 0.12)
+				arc._gui_input(bg_click)
+				if character_menu._detail_open:
+					failures.append("clicking empty space did not collapse the talent detail panel")
+				await get_tree().create_timer(0.75).timeout
 			# Back with A -> Gear, Left -> Weapon, 1 -> Character.
 			await _send_key(KEY_A)
 			if character_menu.get_active_tab_id() != "gear":
 				failures.append("A did not step back to the Gear tab (got '%s')" % character_menu.get_active_tab_id())
+			if arc != null and arc.visible:
+				failures.append("talent arc stayed visible after leaving the Talents tab")
+			if character_menu._detail_holder != null and character_menu._detail_holder.visible:
+				failures.append("talent detail panel stayed visible after leaving the Talents tab")
+			if character_menu._scroll != null and not character_menu._scroll.visible:
+				failures.append("left record column did not return after leaving the Talents tab")
+			if character_menu._brand != null and not character_menu._brand.visible:
+				failures.append("brand block did not return after leaving the Talents tab")
+			if character_menu._left_shade != null and not character_menu._left_shade.visible:
+				failures.append("left shade did not return after leaving the Talents tab")
 			await _send_key(KEY_LEFT)
 			if character_menu.get_active_tab_id() != "weapon":
 				failures.append("Left did not step back to the Weapon tab (got '%s')" % character_menu.get_active_tab_id())
@@ -3939,8 +4097,10 @@ func _run_charactertest() -> void:
 				failures.append("reopened character menu did not refresh level / blood (%s / %s)" % [character_menu._level_big_label.text, character_menu._blood_big_label.text])
 			if not character_menu._cost_line.text.contains("125"):
 				failures.append("level 5 offering cost is not 125 ('%s')" % character_menu._cost_line.text)
-			if character_menu._feat_state_labels.size() > 1 and character_menu._feat_state_labels[1].text != "UNLOCKED":
-				failures.append("Dexterity 12 did not unlock Quickened Step on reopen")
+			if character_menu._selected_talent != -1 or character_menu._detail_open or (character_menu._talent_arc != null and character_menu._talent_arc.selected_index != -1):
+				failures.append("reopening the character menu did not reset the talent arc / detail selection")
+			if character_menu._talent_arc != null and character_menu._talent_arc.visible:
+				failures.append("reopening on the Character tab left the talent arc visible")
 		# Close with C (the bound toggle key).
 		await _send_key(KEY_C)
 		await _wait_frames(2)
@@ -3957,7 +4117,7 @@ func _run_charactertest() -> void:
 	_restore_file_bytes(SaveSystem.SAVE_PATH, save_backup)
 	_restore_file_bytes(GameSettings.SETTINGS_PATH, settings_backup)
 	if failures.is_empty():
-		print("[charactertest] PASS - C opens the character menu over a paused world; Character shows live level, blood, offering cost, vitality and D&D attributes with modifiers and soul feats; the stage mirrors the PS2Post PSX filter (shader, tuning, F2 live toggle) on its own viewport while the menu stays crisp; D / buttons / 1-4 / A / arrows switch tabs and the 3D stage changes stance, sword visibility and eases to a new camera rig; Esc and C close cleanly; title and pause screens block it")
+		print("[charactertest] PASS - C opens the character menu over a paused world; Character shows live level, blood, offering cost, vitality and D&D attributes with modifiers; the stage mirrors the PS2Post PSX filter (shader, tuning, F2 live toggle) on its own viewport while the menu stays crisp; D / buttons / 1-4 / A / arrows switch tabs and the 3D stage changes stance, sword visibility and eases to a new camera rig; Talents clears the left column, centres the zoomed-out camera above the hunter and curves the four talent medallions (basic attack, E skill, Q ultimate, last-shot passive) beneath him, with the detail panel opening only on click, swapping ABOUT / DETAILS, collapsing on re-click or background click, and W / S moving only the highlight; Esc and C close cleanly; title and pause screens block it")
 		await _quit_clean(0)
 	else:
 		for f in failures:
