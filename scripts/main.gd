@@ -189,10 +189,11 @@ func _ready() -> void:
 	var startup_test := user_args.has("--startuptest")
 	var character_test := user_args.has("--charactertest")
 	var ultimate_test := user_args.has("--ulttest")
+	var handgun_test := user_args.has("--guntest")
 	var is_qa := shots_dir != "" or menu_shots_dir != "" or user_args.has("--selftest") \
 		or user_args.has("--walktest") or user_args.has("--combattest") or user_args.has("--menutest") \
 		or user_args.has("--savetest") or user_args.has("--deserttest") or startup_test or character_test \
-		or ultimate_test
+		or ultimate_test or handgun_test
 	var show_title := (not is_qa and not GameMenu.skip_title_once) or startup_test
 	if not is_qa:
 		GameMenu.skip_title_once = false
@@ -245,6 +246,9 @@ func _ready() -> void:
 	player.ultimate_impact.connect(_on_player_ultimate_impact)
 	player.ultimate_ended.connect(_on_player_ultimate_ended)
 	player.ultimate_energy_changed.connect(_on_player_ultimate_energy_changed)
+	player.gun_fired.connect(_on_player_gun_fired)
+	player.gun_empty.connect(_on_player_gun_empty)
+	player.gun_ammo_changed.connect(_on_player_gun_ammo_changed)
 	add_child(player)
 
 	_spawn_ghouls()
@@ -318,6 +322,8 @@ func _ready() -> void:
 		call_deferred("_run_charactertest")
 	elif ultimate_test:
 		call_deferred("_run_ulttest")
+	elif handgun_test:
+		call_deferred("_run_guntest")
 
 	if show_title:
 		menu.show_title()
@@ -422,8 +428,9 @@ func _set_chapter(chapter: int) -> void:
 			player.set_hero_fill(DESERT_HERO_FILL, DESERT_HERO_FILL_ENERGY)
 		else:
 			player.set_hero_fill(CATHEDRAL_HERO_FILL, CATHEDRAL_HERO_FILL_ENERGY)
-		# A chapter change starts the ultimate gauge fresh.
+		# A chapter change starts the ultimate gauge and sidearm cylinder fresh.
 		player.reset_ultimate()
+		player.reset_gun()
 	_unfreeze_all_enemies()
 	_set_enemy_targets()
 	_refresh_progress_hud()
@@ -1162,6 +1169,21 @@ func _on_player_ultimate_energy_changed(_energy: float, _max_energy: float) -> v
 	_sync_combat_hud()
 
 
+func _on_player_gun_fired(world_pos: Vector3, _target_pos: Vector3, _hit: bool) -> void:
+	if is_instance_valid(audio):
+		audio.play_handgun(world_pos)
+	_sync_combat_hud()
+
+
+func _on_player_gun_empty(world_pos: Vector3) -> void:
+	if is_instance_valid(audio):
+		audio.play_handgun_empty(world_pos)
+
+
+func _on_player_gun_ammo_changed(_ammo: int, _max_ammo: int) -> void:
+	_sync_combat_hud()
+
+
 # ---------------------------------------------------------------------------
 # Title screen and pause menu (GameMenu)
 # ---------------------------------------------------------------------------
@@ -1856,6 +1878,7 @@ func _sync_combat_hud(delta: float = 0.0) -> void:
 	hud.set_ultimate(player.ultimate_energy / HunterPlayer.ULT_MAX, player.is_ultimate_ready(), \
 		player.ultimate_cooldown_left(), GameSettings.binding_text_short("ultimate"), \
 		player.is_ultimate_active())
+	hud.set_handgun(player.gun_ammo, HunterPlayer.GUN_MAX_AMMO, GameSettings.binding_text_short("handgun"))
 	var locked: Node3D = player.lock_target if player._lock_active() else null
 	hud.set_lock_target(locked)
 	var bar_enemy := _engaged_ghoul_for_bar()
@@ -2499,6 +2522,10 @@ func _run_capture(dir: String, only: PackedStringArray) -> void:
 			player.velocity = Vector3.ZERO
 			player.stop_combat()
 
+	# ---- Handgun showcase (74..77; --only=handgun or the full run). ----------
+	if only.is_empty() or only.has("handgun"):
+		await _capture_handgun_shots(dir)
+
 	# ---- Ultimate showcase (70..73; --only=ultimate or the full run). --------
 	if only.is_empty() or only.has("ultimate"):
 		await _capture_ultimate_shots(dir)
@@ -2542,6 +2569,127 @@ func _run_capture(dir: String, only: PackedStringArray) -> void:
 	await _wait_frames(3)
 	print("[capture] done")
 	await _quit_clean(0)
+
+
+## Screenshots of the Victorian handgun skill: 74_handgun_ready (locked on,
+## full cylinder and bottom-right dial), 75_handgun_shot (recoil, muzzle burst
+## and tracer), 76_handgun_empty (cylinder spent), 77_handgun_regen (one round
+## restored by a landed sword hit) and 78_handgun_closeup (side-on view of the
+## drawn revolver at full recoil).
+func _capture_handgun_shots(dir: String) -> void:
+	if not is_instance_valid(player):
+		return
+	if ghouls.is_empty() or not is_instance_valid(ghouls[0]) or ghouls[0].state == BridgeGhoul.State.DEAD:
+		_restore_ghouls([{"hp": 70.0, "pos": GHOUL_SPAWN, "yaw": 0.0}])
+	if ghouls.is_empty() or not is_instance_valid(ghouls[0]):
+		return
+	var ghoul: BridgeGhoul = ghouls[0]
+	var bridge_y := world.BRIDGE_TOP + 0.10
+	hud.hide_toast()
+	player.set_mouse_captured(false)
+	player.input_locked = false
+	player.stop_combat()
+	player.reset_ultimate()
+	player.reset_gun()
+	player.restore_full_health()
+	player.hit_log.clear()
+	ghoul.player = player
+	ghoul.passive = true
+	ghoul.frozen = false
+	ghoul.reset_enemy()
+	player.teleport(Vector3(0.0, bridge_y, -24.4), 0.0, -0.10)
+	player.model.rotation.y = PI
+	player.safe_position = player.global_position
+	player.lock_target = ghoul
+	_sync_combat_hud()
+	await _wait_frames(8)
+	_sync_combat_hud()
+	await get_tree().create_timer(0.5).timeout
+	_sync_combat_hud()
+	await _save_shot(dir, "74_handgun_ready")
+	# Slow time briefly while the arm snaps up so the draw, recoil, muzzle
+	# flash and tracer are all still alive when the screenshot is read back.
+	Engine.time_scale = 0.25
+	CombatFX.fx_lifetime_scale = 4.0
+	player.request_gun_shot()
+	var shot_wait := 0.0
+	while shot_wait < 0.052:
+		await get_tree().physics_frame
+		shot_wait += get_physics_process_delta_time()
+	_sync_combat_hud()
+	await _save_shot(dir, "75_handgun_shot")
+	Engine.time_scale = 1.0
+	CombatFX.fx_lifetime_scale = 1.0
+	for i in range(4):
+		var wait := 0.0
+		while wait < HunterPlayer.GUN_COOLDOWN + 0.04:
+			await get_tree().physics_frame
+			wait += get_physics_process_delta_time()
+		player.lock_target = ghoul
+		player.request_gun_shot()
+	await get_tree().create_timer(0.5).timeout
+	_sync_combat_hud()
+	await _save_shot(dir, "76_handgun_empty")
+	var wait2 := 0.0
+	while wait2 < HunterPlayer.GUN_COOLDOWN + 0.10:
+		await get_tree().physics_frame
+		wait2 += get_physics_process_delta_time()
+	# One landed sword hit feeds a fresh round into the empty cylinder.
+	if is_instance_valid(ghoul) and ghoul.is_alive():
+		ghoul.reset_enemy()
+	ghoul.player = player
+	ghoul.passive = true
+	ghoul.frozen = false
+	player.teleport(Vector3(0.0, bridge_y, -24.4), 0.0, -0.10)
+	player.model.rotation.y = PI
+	player.lock_target = ghoul
+	player.hit_log.clear()
+	await _wait_frames(3)
+	player.request_attack()
+	var hit_wait := 0.0
+	while hit_wait < 2.0 and player.hit_log.is_empty():
+		await get_tree().physics_frame
+		hit_wait += get_physics_process_delta_time()
+	_sync_combat_hud()
+	await _save_shot(dir, "77_handgun_regen")
+	player.stop_combat()
+	# Side-on close-up of the draw, aim and recoil with the revolver in hand.
+	player.reset_gun()
+	if is_instance_valid(ghoul) and ghoul.is_alive():
+		ghoul.reset_enemy()
+	ghoul.player = player
+	ghoul.passive = true
+	ghoul.frozen = false
+	# Front close-up: place the camera between the ghoul and the hunter looking
+	# back at him, fire at the locked target, then drop the lock so the camera
+	# stays in front for the recoil frame.
+	player.lock_target = null
+	_place(Vector3(0.0, bridge_y, -23.0), PI, -0.06, 2.5)
+	player.model.rotation.y = PI
+	player.safe_position = player.global_position
+	player.set_mouse_captured(false)
+	await _wait_frames(5)
+	Engine.time_scale = 0.25
+	CombatFX.fx_lifetime_scale = 4.0
+	player.lock_target = ghoul
+	player.request_gun_shot()
+	player.lock_target = null
+	var shot_wait2 := 0.0
+	while shot_wait2 < 0.052:
+		await get_tree().physics_frame
+		shot_wait2 += get_physics_process_delta_time()
+	_sync_combat_hud()
+	await _save_shot(dir, "78_handgun_closeup")
+	Engine.time_scale = 1.0
+	CombatFX.fx_lifetime_scale = 1.0
+	player.stop_combat()
+	player.reset_gun()
+	player.set_mouse_captured(false)
+	if is_instance_valid(ghoul) and ghoul.state != BridgeGhoul.State.DEAD:
+		ghoul.reset_enemy()
+	ghoul.passive = true
+	_unfreeze_all_enemies()
+	await _wait_frames(3)
 
 
 ## Screenshots of Vesper's Wrath (70_ult_ready, 71_ult_camera_front,
@@ -4138,6 +4286,275 @@ func _run_ulttest() -> void:
 	else:
 		for f in failures:
 			printerr("[ulttest] FAIL - ", f)
+		await _quit_clean(1)
+
+
+# ---------------------------------------------------------------------------
+# Automated handgun test (`-- --guntest`): drives the real E key against the
+# bottom-right sidearm dial, checks one round per press, the five-round
+# cylinder, dry fire, cooldown, lock-on gating and hit-based regeneration.
+# ---------------------------------------------------------------------------
+
+func _run_guntest() -> void:
+	var failures: Array[String] = []
+	var audio_backup := _backup_file_bytes(GameAudio.SETTINGS_PATH)
+	var save_backup := _backup_file_bytes(SaveSystem.SAVE_PATH)
+	var settings_backup := _backup_file_bytes(GameSettings.SETTINGS_PATH)
+	player.set_mouse_captured(false)
+	if is_instance_valid(hud.intro_root):
+		hud.skip_intro()
+	await _wait_frames(4)
+	if ghouls.is_empty() or not is_instance_valid(ghouls[0]):
+		printerr("[guntest] FAIL - no bridge ghoul was spawned")
+		await _quit_clean(1)
+		return
+	var ghoul: BridgeGhoul = ghouls[0]
+	var bridge_y := world.BRIDGE_TOP + 0.10
+
+	var fired: Array = []
+	var empty_clicks := [0]
+	var ammo_events := [0]
+	var on_fired := func(world_pos: Vector3, target_pos: Vector3, hit: bool) -> void:
+		fired.append({"from": world_pos, "to": target_pos, "hit": hit})
+	var on_empty := func(_p: Vector3) -> void:
+		empty_clicks[0] += 1
+	var on_ammo := func(_a: int, _m: int) -> void:
+		ammo_events[0] += 1
+	player.gun_fired.connect(on_fired)
+	player.gun_empty.connect(on_empty)
+	player.gun_ammo_changed.connect(on_ammo)
+
+	# ---- 0. Binding and bottom-right dial layout -----------------------------
+	if GameSettings.binding_text_short("handgun") != "E":
+		failures.append("default handgun binding is '%s' instead of E" % GameSettings.binding_text_short("handgun"))
+	if GameSettings.binding_text_short("interact") != "F":
+		failures.append("interact binding is '%s' instead of F (handgun must not collide)" % GameSettings.binding_text_short("interact"))
+	if hud.handgun_root == null or hud.handgun_gauge == null:
+		failures.append("bottom-right handgun gauge was not built")
+	else:
+		if hud.handgun_root.anchor_left != 1.0 or hud.handgun_root.anchor_bottom != 1.0:
+			failures.append("handgun gauge is not anchored to the bottom-right corner")
+		if hud.handgun_root.offset_left > -200.0 or hud.handgun_root.offset_top > -100.0:
+			failures.append("handgun gauge frame is not tucked into the bottom-right")
+		if hud.ultimate_root != null and hud.handgun_root.offset_right > hud.ultimate_root.offset_left:
+			failures.append("handgun gauge overlaps the ultimate gauge (%.0f > %.0f)" % [hud.handgun_root.offset_right, hud.ultimate_root.offset_left])
+		hud.set_gameplay_chrome_visible(false)
+		if hud.handgun_root.visible:
+			failures.append("handgun gauge stayed visible when gameplay chrome was hidden")
+		hud.set_gameplay_chrome_visible(true)
+		_sync_combat_hud()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		if hud.handgun_gauge.ammo_text != "5 / 5" or hud.handgun_gauge.sub_text != "READY" or hud.handgun_gauge.key_text != "E":
+			failures.append("idle handgun gauge reads '%s' / '%s' / key '%s' instead of 5 / 5, READY, E" % [hud.handgun_gauge.ammo_text, hud.handgun_gauge.sub_text, hud.handgun_gauge.key_text])
+	if player.gun_ammo != HunterPlayer.GUN_MAX_AMMO:
+		failures.append("handgun started with %d rounds instead of %d" % [player.gun_ammo, HunterPlayer.GUN_MAX_AMMO])
+
+	# ---- 1. Setup: passive ghoul on the bridge, hunter in control ------------
+	ghoul.player = player
+	ghoul.passive = true
+	ghoul.frozen = false
+	ghoul.reset_enemy()
+	player.restore_full_health()
+	player.stop_combat()
+	player.reset_ultimate()
+	player.reset_gun()
+	player.input_locked = false
+	player.teleport(Vector3(0.0, bridge_y, -24.4), 0.0, -0.10)
+	player.model.rotation.y = PI
+	player.safe_position = player.global_position
+	await _wait_frames(5)
+	player.set_mouse_captured(true)
+	await _wait_frames(2)
+
+	# Without a locked target, E does nothing.
+	player.lock_target = null
+	await _send_key(KEY_E)
+	await _wait_frames(2)
+	if player.gun_ammo != HunterPlayer.GUN_MAX_AMMO or fired.size() != 0:
+		failures.append("E fired with no locked target (ammo %d, fired %d)" % [player.gun_ammo, fired.size()])
+
+	# While control is locked, a shot is refused.
+	player.lock_target = ghoul
+	player.input_locked = true
+	if player.request_gun_shot():
+		failures.append("handgun fired while hunter control was locked")
+	player.input_locked = false
+
+	# ---- 2. Real E press fires one round at the locked enemy -----------------
+	player.lock_target = ghoul
+	var hp_before := ghoul.hp
+	var sfx_before: int = audio.play_log.size()
+	await _send_key(KEY_E)
+	if player.gun_ammo != HunterPlayer.GUN_MAX_AMMO - 1:
+		failures.append("one E press left %d rounds instead of %d" % [player.gun_ammo, HunterPlayer.GUN_MAX_AMMO - 1])
+	if fired.size() != 1:
+		failures.append("gun_fired emitted %d times after one E press" % fired.size())
+	elif not bool(fired[0]["hit"]):
+		failures.append("locked shot at the ghoul did not land")
+	if absf((hp_before - ghoul.hp) - HunterPlayer.GUN_DAMAGE) > 0.01:
+		failures.append("handgun dealt %.1f damage instead of %.1f" % [hp_before - ghoul.hp, HunterPlayer.GUN_DAMAGE])
+	var gun_hit_logged := false
+	for entry in player.hit_log:
+		if entry is Dictionary and bool(entry.get("gun", false)):
+			gun_hit_logged = true
+			break
+	if not gun_hit_logged:
+		failures.append("handgun hit was not recorded in hit_log")
+	if not is_instance_valid(player.model.wield_gun) or not player.model.wield_gun.visible or player.model.gun_shot_time < 0.0:
+		failures.append("hunter model did not draw / raise the handgun for the shot")
+	var gun_sfx := 0
+	for i in range(sfx_before, audio.play_log.size()):
+		var path: String = audio.play_log[i]
+		if path.begins_with("res://assets/sfx/attack") or path == "res://assets/sfx/dash.ogg":
+			gun_sfx += 1
+	if gun_sfx < 2:
+		failures.append("handgun shot audio samples missing (heard %d)" % gun_sfx)
+	_sync_combat_hud()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if hud.handgun_gauge != null and (hud.handgun_gauge.ammo_text != "4 / 5" or hud.handgun_gauge.ammo != 4):
+		failures.append("gauge after one shot reads '%s' instead of 4 / 5" % hud.handgun_gauge.ammo_text)
+
+	# ---- 3. Fire-rate cooldown between trigger pulls -------------------------
+	if player.request_gun_shot():
+		failures.append("handgun fired again during its cooldown")
+	var cd_wait := 0.0
+	while cd_wait < HunterPlayer.GUN_COOLDOWN + 0.05:
+		await get_tree().physics_frame
+		cd_wait += get_physics_process_delta_time()
+	player.lock_target = ghoul
+	await _send_key(KEY_E)
+	if player.gun_ammo != HunterPlayer.GUN_MAX_AMMO - 2 or fired.size() != 2:
+		failures.append("second E press after cooldown left %d rounds / %d shots" % [player.gun_ammo, fired.size()])
+
+	# ---- 4. Spend the cylinder: five total, then dry fire ---------------------
+	for i in range(3):
+		var wait := 0.0
+		while wait < HunterPlayer.GUN_COOLDOWN + 0.05:
+			await get_tree().physics_frame
+			wait += get_physics_process_delta_time()
+		player.lock_target = ghoul
+		var ok := player.request_gun_shot()
+		if not ok:
+			failures.append("handgun refused shot %d of 5 (ammo %d)" % [i + 3, player.gun_ammo])
+	await _wait_frames(2)
+	if player.gun_ammo != 0 or fired.size() != HunterPlayer.GUN_MAX_AMMO:
+		failures.append("expected an empty cylinder after 5 shots, got %d rounds / %d shots" % [player.gun_ammo, fired.size()])
+	if not ghoul.is_alive():
+		failures.append("five handgun rounds unexpectedly killed the full-health ghoul")
+	_sync_combat_hud()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if hud.handgun_gauge != null and (hud.handgun_gauge.ammo_text != "0 / 5" or hud.handgun_gauge.sub_text != "EMPTY"):
+		failures.append("empty gauge reads '%s' / '%s' instead of 0 / 5, EMPTY" % [hud.handgun_gauge.ammo_text, hud.handgun_gauge.sub_text])
+	var empty_wait := 0.0
+	while empty_wait < HunterPlayer.GUN_COOLDOWN + 0.05:
+		await get_tree().physics_frame
+		empty_wait += get_physics_process_delta_time()
+	player.lock_target = ghoul
+	var empty_sfx_before: int = audio.play_log.size()
+	await _send_key(KEY_E)
+	await _wait_frames(2)
+	if fired.size() != HunterPlayer.GUN_MAX_AMMO or player.gun_ammo != 0:
+		failures.append("E fired with an empty cylinder")
+	if empty_clicks[0] != 1:
+		failures.append("dry trigger pull emitted gun_empty %d times instead of 1" % empty_clicks[0])
+	var empty_sfx := false
+	for i in range(empty_sfx_before, audio.play_log.size()):
+		if audio.play_log[i] == "res://assets/sfx/ui_menu_hover.ogg":
+			empty_sfx = true
+	if not empty_sfx:
+		failures.append("dry trigger pull played no click sample")
+
+	# ---- 5. Landing a sword hit feeds a round back into the cylinder ---------
+	ghoul.passive = true
+	ghoul.frozen = false
+	ghoul.reset_enemy()
+	player.stop_combat()
+	player.teleport(Vector3(0.0, bridge_y, -24.4), 0.0, -0.10)
+	player.model.rotation.y = PI
+	player.safe_position = player.global_position
+	player.lock_target = ghoul
+	player.hit_log.clear()
+	await _wait_frames(4)
+	var ammo_events_before: int = int(ammo_events[0])
+	player.request_attack()
+	var hit_wait := 0.0
+	while hit_wait < 2.5 and player.hit_log.is_empty():
+		await get_tree().physics_frame
+		hit_wait += get_physics_process_delta_time()
+	player.stop_combat()
+	if player.hit_log.is_empty():
+		failures.append("test sword attack never landed on the passive ghoul")
+	elif player.gun_ammo != 1:
+		failures.append("a landed sword hit left %d rounds instead of 1" % player.gun_ammo)
+	if ammo_events[0] <= ammo_events_before:
+		failures.append("regenerated round did not emit gun_ammo_changed")
+	_sync_combat_hud()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if hud.handgun_gauge != null and (hud.handgun_gauge.ammo_text != "1 / 5" or hud.handgun_gauge.sub_text != "READY"):
+		failures.append("gauge after sword-hit regen reads '%s' / '%s' instead of 1 / 5, READY" % [hud.handgun_gauge.ammo_text, hud.handgun_gauge.sub_text])
+
+	# Regeneration caps at five rounds; reset refills the cylinder.
+	player.add_gun_ammo(20)
+	if player.gun_ammo != HunterPlayer.GUN_MAX_AMMO:
+		failures.append("ammo regeneration overflowed the cylinder (%d)" % player.gun_ammo)
+
+	# ---- 6. Ultimate and respawn gates / resets ------------------------------
+	ghoul.reset_enemy()
+	ghoul.passive = true
+	ghoul.frozen = false
+	player.restore_full_health()
+	player.stop_combat()
+	player.lock_target = ghoul
+	player.add_ult_energy(HunterPlayer.ULT_MAX)
+	if player.request_ultimate():
+		if player.request_gun_shot():
+			failures.append("handgun fired while Vesper's Wrath was active")
+		player.cancel_ultimate()
+		player.reset_ultimate()
+	player.stop_combat()
+	player.lock_target = ghoul
+	player.teleport(Vector3(0.0, bridge_y, -24.4), 0.0, -0.10)
+	player.model.rotation.y = PI
+	player.safe_position = player.global_position
+	await _wait_frames(3)
+	player.lock_target = ghoul
+	player.request_gun_shot()
+	if player.gun_ammo != HunterPlayer.GUN_MAX_AMMO - 1:
+		failures.append("handgun did not fire for the respawn reset check")
+	player.respawn()
+	if player.gun_ammo != HunterPlayer.GUN_MAX_AMMO:
+		failures.append("respawn did not refill the handgun cylinder (%d)" % player.gun_ammo)
+
+	# ---- Cleanup --------------------------------------------------------------
+	player.lock_target = null
+	ghoul.passive = true
+	ghoul.frozen = false
+	player.input_locked = false
+	player.reset_ultimate()
+	player.reset_gun()
+	player.stop_combat()
+	player.set_mouse_captured(false)
+	if is_instance_valid(ghoul) and ghoul.state != BridgeGhoul.State.DEAD:
+		ghoul.reset_enemy()
+	ghoul.passive = true
+	_unfreeze_all_enemies()
+	player.gun_fired.disconnect(on_fired)
+	player.gun_empty.disconnect(on_empty)
+	player.gun_ammo_changed.disconnect(on_ammo)
+	_restore_file_bytes(GameAudio.SETTINGS_PATH, audio_backup)
+	_restore_file_bytes(SaveSystem.SAVE_PATH, save_backup)
+	_restore_file_bytes(GameSettings.SETTINGS_PATH, settings_backup)
+	await _wait_frames(2)
+	if failures.is_empty():
+		print("[guntest] PASS - handgun bound to E beside the ultimate dial; E fires one round per press only at the locked enemy, 5 rounds per cylinder with a fire-rate cooldown and dry click when empty; hunter draws the revolver with recoil, tracer, muzzle burst, impact FX and layered shot audio; landed sword hits regenerate one round (capped at 5); respawn and ultimate gates reset correctly")
+		await _quit_clean(0)
+	else:
+		for f in failures:
+			printerr("[guntest] FAIL - ", f)
 		await _quit_clean(1)
 
 

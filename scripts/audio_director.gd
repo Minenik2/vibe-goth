@@ -49,6 +49,8 @@ const FOOTSTEP_WALK_DB := -10.0
 const FOOTSTEP_SPRINT_DB := -9.0
 const UI_HOVER_DB := -20.0
 const UI_CONFIRM_DB := -15.0
+const HANDGUN_DB := -7.0
+const HANDGUN_EMPTY_DB := -18.0
 
 var _deck: Array[AudioStreamPlayer] = []
 var _active_deck := 0
@@ -249,6 +251,20 @@ func play_ultimate(world_pos: Vector3) -> void:
 func play_ultimate_impact(world_pos: Vector3) -> void:
 	_one_shot(SFX_ATTACKS[3], world_pos, -3.0, 0.46)
 	_one_shot(SFX_ENEMY_HIT, world_pos, -3.5, 0.58)
+
+
+## Victorian handgun shot: a short dry powder crack built from the heaviest
+## blade sample pitched way up, a tight dash whoosh for the smoke hiss and a
+## bright impact tick. No extra audio asset is needed.
+func play_handgun(world_pos: Vector3) -> void:
+	_one_shot(SFX_ATTACKS[3], world_pos, HANDGUN_DB, randf_range(2.08, 2.20))
+	_one_shot(SFX_DASH, world_pos, HANDGUN_DB - 1.0, randf_range(1.78, 1.92))
+	_one_shot(SFX_ENEMY_HIT, world_pos, HANDGUN_DB - 2.5, randf_range(2.25, 2.40))
+
+
+## Dry trigger pull when the handgun cylinder is empty.
+func play_handgun_empty(world_pos: Vector3) -> void:
+	_one_shot(SFX_UI_HOVER, world_pos, HANDGUN_EMPTY_DB, 0.72)
 
 
 ## The hunter taking a blow: the impact sample pitched down into a body thud.

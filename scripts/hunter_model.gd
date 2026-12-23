@@ -27,8 +27,12 @@ var sword_rig: Node3D
 var hand_r: Node3D
 var hand_l: Node3D
 var wield_sword: Node3D
+var wield_gun: Node3D
 var m_blade: StandardMaterial3D
 var m_blade_glow: StandardMaterial3D
+var m_gun_metal: StandardMaterial3D
+var m_gun_wood: StandardMaterial3D
+var m_gun_dark: StandardMaterial3D
 
 # Combat animation state (driven by HunterPlayer).
 var attack_step := 0            # 0 = locomotion, 1..5 = chain attack
@@ -44,6 +48,10 @@ var ult_active := false
 var ult_time := 0.0
 var ult_duration := 2.75
 var ult_impact_time := 1.55
+# Sidearm shot: the right arm snaps up with a short recoil, then lowers.
+# Negative means the handgun is holstered / hidden.
+var gun_shot_time := -1.0
+var gun_shot_duration := 0.44
 
 # Scripted story poses (the cathedral parasite scene). Empty = normal play.
 var cutscene_name := ""
@@ -339,6 +347,8 @@ func _build() -> void:
 	_build_sword(torso)
 	# --- Drawn greatsword, held in the right hand during attacks -------------
 	_build_wielded_sword()
+	# --- Victorian handgun, drawn briefly for the sidearm skill ---------------
+	_build_wielded_gun()
 
 
 func _add_ribbon(parent: Node3D, pos: Vector3, rot: Vector3, top_w: float, bottom_w: float, length: float, base_x: float, base_z: float, billow: float, phase: float, tag: String) -> void:
@@ -492,6 +502,49 @@ func _build_wielded_sword() -> void:
 	wield_sword.rotation = Vector3(PI, 0, 0)
 
 
+## Small engraved Victorian revolver carried in the right hand for the sidearm
+## skill. Built along hand-local -Y so the barrel points where the raised arm
+## aims; the rosewood grip hangs toward -Z (down once the arm comes up).
+func _build_wielded_gun() -> void:
+	wield_gun = Node3D.new()
+	wield_gun.name = "WieldedHandgun"
+	wield_gun.position = Vector3(0.0, -0.015, 0.030)
+	wield_gun.visible = false
+	hand_r.add_child(wield_gun)
+	m_gun_metal = _mat(Color(0.11, 0.11, 0.145), 0.27, 0.92, 0.38, 0.55)
+	m_gun_wood = _mat(Color(0.34, 0.115, 0.065), 0.50, 0.0, 0.28, 0.5)
+	m_gun_dark = _mat(Color(0.028, 0.026, 0.036), 0.58, 0.42)
+	# Barrel, top rib with gold front sight, dark bore and under-barrel ejector.
+	MeshKit.cyl(wield_gun, 0.0155, 0.019, 0.170, Vector3(0.0, -0.112, 0.0), m_gun_metal, Vector3.ZERO, 10, "Barrel")
+	MeshKit.cyl(wield_gun, 0.0095, 0.0095, 0.012, Vector3(0.0, -0.200, 0.0), m_gun_dark, Vector3.ZERO, 8, "Bore")
+	MeshKit.box(wield_gun, Vector3(0.010, 0.170, 0.010), Vector3(0.0, -0.112, 0.019), m_gun_metal, Vector3.ZERO, "BarrelRib")
+	MeshKit.box(wield_gun, Vector3(0.010, 0.026, 0.018), Vector3(0.0, -0.180, 0.022), m_gold, Vector3.ZERO, "FrontSight")
+	MeshKit.cyl(wield_gun, 0.008, 0.008, 0.120, Vector3(0.0, -0.105, -0.022), m_gun_metal, Vector3.ZERO, 8, "EjectorRod")
+	# Six-chamber cylinder with fluted chambers and ornate gold bands.
+	MeshKit.cyl(wield_gun, 0.031, 0.031, 0.062, Vector3(0.0, -0.032, 0.0), m_gun_metal, Vector3.ZERO, 12, "Cylinder")
+	for i in range(6):
+		var a := TAU * float(i) / 6.0
+		MeshKit.cyl(wield_gun, 0.0065, 0.0065, 0.066, Vector3(cos(a) * 0.021, -0.032, sin(a) * 0.021), m_gun_dark, Vector3.ZERO, 6, "Chamber")
+	MeshKit.torus(wield_gun, 0.029, 0.036, Vector3(0.0, -0.061, 0.0), m_gold, Vector3.ZERO, 16, 6, "CylinderBandRear")
+	MeshKit.torus(wield_gun, 0.029, 0.036, Vector3(0.0, -0.003, 0.0), m_gold, Vector3.ZERO, 16, 6, "CylinderBandFront")
+	# Frame, hammer with a gold spur, and backstrap.
+	MeshKit.box(wield_gun, Vector3(0.030, 0.086, 0.060), Vector3(0.0, -0.030, -0.002), m_gun_metal, Vector3.ZERO, "Frame")
+	MeshKit.box(wield_gun, Vector3(0.034, 0.092, 0.018), Vector3(0.0, 0.010, -0.034), m_gun_metal, Vector3(-0.32, 0.0, 0.0), "Backstrap")
+	MeshKit.box(wield_gun, Vector3(0.014, 0.050, 0.020), Vector3(0.0, -0.004, -0.040), m_gun_metal, Vector3(0.50, 0.0, 0.0), "Hammer")
+	MeshKit.sphere(wield_gun, 0.009, Vector3(0.0, 0.019, -0.049), m_gold, Vector3(1.2, 0.8, 0.9), Vector3.ZERO, 8, 4, "HammerSpur")
+	# Rosewood grip, gold butt cap, checkering ridge and lanyard ring.
+	MeshKit.box(wield_gun, Vector3(0.032, 0.120, 0.052), Vector3(0.0, 0.055, -0.052), m_gun_wood, Vector3(-0.36, 0.0, 0.0), "Grip")
+	MeshKit.box(wield_gun, Vector3(0.038, 0.018, 0.060), Vector3(0.0, 0.112, -0.074), m_gold, Vector3(-0.36, 0.0, 0.0), "GripCap")
+	MeshKit.sphere(wield_gun, 0.012, Vector3(0.0, 0.060, -0.052), m_gold, Vector3(0.55, 1.0, 0.55), Vector3.ZERO, 8, 4, "GripMedallion")
+	MeshKit.torus(wield_gun, 0.009, 0.015, Vector3(0.0, 0.105, -0.098), m_gold, Vector3(0.0, 0.0, PI * 0.5), 12, 5, "LanyardRing")
+	# Trigger guard and curved trigger underneath the frame.
+	MeshKit.torus(wield_gun, 0.018, 0.028, Vector3(0.0, 0.020, -0.046), m_gun_metal, Vector3(PI * 0.5, 0.0, 0.0), 14, 5, "TriggerGuard")
+	MeshKit.box(wield_gun, Vector3(0.007, 0.036, 0.010), Vector3(0.0, 0.036, -0.036), m_gold, Vector3(0.28, 0.0, 0.0), "Trigger")
+	# Silver filigree along both sides of the frame.
+	for side in [-1.0, 1.0]:
+		MeshKit.sphere(wield_gun, 0.012, Vector3(side * 0.016, -0.036, 0.002), m_silver, Vector3(0.35, 1.5, 0.9), Vector3.ZERO, 8, 4, "FrameFiligree")
+
+
 # ---------------------------------------------------------------------------
 # Combat animation: five-attack chain + dodge roll (all procedural)
 # ---------------------------------------------------------------------------
@@ -618,10 +671,27 @@ func start_attack(step: int, duration: float, hit_time: float) -> void:
 	dodge_time = -1.0
 	roll_root.rotation.x = 0.0
 	dodge_backward = false
+	cancel_gun_shot()
 	if sword_rig:
 		sword_rig.visible = false
 	if wield_sword:
 		wield_sword.visible = true
+
+
+## Raises the Victorian handgun for a single shot (animated by animate()).
+func start_gun_shot() -> void:
+	if cutscene_name != "" or ult_active or attack_step > 0 or dodge_time >= 0.0:
+		return
+	gun_shot_time = 0.0
+	if wield_gun:
+		wield_gun.visible = true
+
+
+## Lowers and hides the handgun immediately.
+func cancel_gun_shot() -> void:
+	gun_shot_time = -1.0
+	if wield_gun:
+		wield_gun.visible = false
 
 
 ## Begins the ultimate pose sequence. `impact_time` is the moment the blade
@@ -637,6 +707,7 @@ func start_ultimate(duration: float, impact_time: float) -> void:
 	dodge_backward = false
 	roll_root.rotation.x = 0.0
 	body.rotation.y = 0.0
+	cancel_gun_shot()
 	if sword_rig:
 		sword_rig.visible = false
 	if wield_sword:
@@ -673,6 +744,7 @@ func start_dodge(duration: float, backward: bool = false) -> void:
 	attack_time = 0.0
 	body.rotation.y = 0.0
 	roll_root.rotation.x = 0.0
+	cancel_gun_shot()
 	# Remember the upright stance we are rolling out of: the tuck blends out
 	# of it and unwinds back into it as the roll completes.
 	_capture_dodge_base()
@@ -706,6 +778,7 @@ func cancel_combat() -> void:
 	dodge_backward = false
 	roll_root.rotation.x = 0.0
 	body.rotation.y = 0.0
+	cancel_gun_shot()
 	if sword_rig:
 		sword_rig.visible = true
 	if wield_sword:
@@ -723,7 +796,7 @@ func is_busy() -> bool:
 func set_fade(alpha: float) -> void:
 	var a := clampf(alpha, 0.0, 1.0)
 	var use_alpha := a < 0.999
-	var all_mats := [m_coat, m_coat_lining, m_leather, m_boot, m_pants, m_skin, m_hair, m_scarf, m_silver, m_gold, m_lips, m_eye, m_shirt, m_gem, m_blade, m_blade_glow]
+	var all_mats := [m_coat, m_coat_lining, m_leather, m_boot, m_pants, m_skin, m_hair, m_scarf, m_silver, m_gold, m_lips, m_eye, m_shirt, m_gem, m_blade, m_blade_glow, m_gun_metal, m_gun_wood, m_gun_dark]
 	for m in all_mats:
 		if m == null:
 			continue
@@ -746,6 +819,7 @@ func set_cutscene(pose_name: String) -> void:
 	dodge_time = -1.0
 	dodge_backward = false
 	roll_root.rotation.x = 0.0
+	cancel_gun_shot()
 	if pose_name == "":
 		_cut_cur = {}
 		if sword_rig:
@@ -1185,6 +1259,30 @@ func _apply_ultimate_pose(p: float) -> void:
 		m_blade_glow.emission_energy_multiplier = glow
 
 
+## Sidearm overlay applied on top of the locomotion pose: snap the right arm
+## up to aim, kick it with recoil on the shot frame, then ease it back down.
+func _apply_gun_pose() -> void:
+	if gun_shot_time < 0.0 or wield_gun == null:
+		return
+	var t := gun_shot_time
+	var w := smoothstep(0.0, 0.05, t) * (1.0 - smoothstep(gun_shot_duration - 0.16, gun_shot_duration, t))
+	if w <= 0.0001:
+		return
+	var kick := exp(-maxf(t - 0.03, 0.0) * 13.0) * smoothstep(0.0, 0.03, t)
+	var aim_sr := Vector3(-1.36 - 0.28 * kick, 0.02, 0.32 - 0.06 * kick)
+	var aim_er := Vector3(-0.12 - 0.26 * kick, 0.0, 0.05)
+	shoulder_r.rotation.x = lerp_angle(shoulder_r.rotation.x, aim_sr.x, w)
+	shoulder_r.rotation.y = lerp_angle(shoulder_r.rotation.y, aim_sr.y, w)
+	shoulder_r.rotation.z = lerp_angle(shoulder_r.rotation.z, aim_sr.z, w)
+	elbow_r.rotation.x = lerp_angle(elbow_r.rotation.x, aim_er.x, w)
+	elbow_r.rotation.y = lerp_angle(elbow_r.rotation.y, aim_er.y, w)
+	elbow_r.rotation.z = lerp_angle(elbow_r.rotation.z, aim_er.z, w)
+	torso.rotation.y = lerp_angle(torso.rotation.y, -0.20, w * 0.75)
+	head.rotation.y = lerp_angle(head.rotation.y, 0.18, w * 0.75)
+	wield_gun.rotation.x = -0.16 * kick
+	wield_gun.position = Vector3(0.0, -0.015, 0.030 + 0.018 * kick)
+
+
 func _apply_dodge_pose(q: float) -> void:
 	# The tuck ramps in, then unwinds back into the captured stance as the spin
 	# completes, so the roll ends upright instead of half-curled.
@@ -1241,6 +1339,10 @@ func animate(delta: float, speed: float, on_floor: bool, vertical_velocity: floa
 		_land_kick = 1.0
 	_was_on_floor = on_floor
 	_land_kick = move_toward(_land_kick, 0.0, delta * 5.5)
+	if gun_shot_time >= 0.0:
+		gun_shot_time += delta
+		if gun_shot_time >= gun_shot_duration:
+			cancel_gun_shot()
 
 	# ---- Combat states override locomotion (timeline advanced here) ---------
 	if cutscene_name != "":
@@ -1383,6 +1485,7 @@ func animate(delta: float, speed: float, on_floor: bool, vertical_velocity: floa
 	elbow_r.rotation.x = clampf(er, -1.7, 0.1)
 	elbow_l.rotation.z = 0.06
 	elbow_r.rotation.z = -0.06
+	_apply_gun_pose()
 
 	# ---- Coat tails, mantle and scarf ribbons -------------------------------
 	var billow_base := _move * (0.12 + 0.52 * sr) + _air * (0.24 + 0.05 * clampf(-vertical_velocity, -4.0, 6.0)) + _land_kick * 0.22

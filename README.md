@@ -31,6 +31,7 @@ addon). The only bundled media are the hand-made score and sword/impact/footstep
 | **Left mouse** | Light attack — tap again to chain up to 5 hits |
 | **Middle mouse** | Lock on to / release the targeted enemy |
 | **Q** (when the ultimate gauge is full) | Ultimate — **Vesper's Wrath** (rebindable `ultimate` action) |
+| **E** (while locked on) | Handgun — fire one round at the locked enemy (rebindable `handgun` action); 5 rounds, refilled by landing hits |
 | **Shift** (tap) | Dodge roll (i-frames); with no direction held, a backstep |
 | **Shift** (hold) | Sprint (holding Shift after a dodge roll continues straight into a sprint) |
 | **Space** | Jump |
@@ -55,7 +56,7 @@ attribute, **Enter** or **F** (or the **OFFER BLOOD** button) spends blood to ra
 
 These are the default bindings. Every action except **Mouse** look, **Mouse wheel** zoom,
 **Esc** back/cancel and the character menu's page keys can be rebound in **Options → Controls** —
-movement, sprint, dodge, jump, attack, lock-on, ultimate, interact, harvest (absorb blood),
+movement, sprint, dodge, jump, attack, lock-on, ultimate, handgun, interact, harvest (absorb blood),
 pause menu, character menu, the PSX filter toggle, release cursor and begin again. Attack, lock-on and
 harvest can be moved off the mouse buttons onto keys (and vice versa).
 
@@ -348,6 +349,33 @@ when full, and the remaining whole seconds during the cooldown (**COOLDOWN**).
   in seconds; the gauge charges again only after the cooldown expires. The gauge and cooldown
   reset when a new chapter starts, on respawn and when loading a save.
 
+### Victorian handgun
+
+A second dial sits in the bottom-right corner just left of the ultimate gauge: an ornate silver
+sidearm dial with a procedurally drawn engraved revolver, the live round count (**5 / 5**), a
+**READY** / **EMPTY** status line, five brass cartridge pips, and a key-cap badge showing the
+current `handgun` binding (**E** by default). The dial flashes on each shot, pulses when a hit
+refills a round and turns a warning crimson when the cylinder is empty (drawn in
+`scripts/handgun_gauge.gd`).
+
+- **Lock-on required** — the handgun only fires at the currently locked enemy; pressing **E**
+  with no lock (or while control is locked, during dialogue/cutscenes, while rolling or mid
+  sword swing, or during Vesper's Wrath) does nothing.
+- **One round per press** — each press of **E** fires a single hitscan round at the locked
+  target for 20 damage, with a 0.45 s trigger cooldown. The cylinder holds 5 rounds and does
+  not reload on its own.
+- **Hit regeneration** — every sword hit that lands on an enemy feeds 1 round back into the
+  cylinder (an ultimate strike feeds 1 round per enemy caught), capped at 5. Gun hits do not
+  charge the ultimate or regenerate rounds themselves.
+- **Shot presentation** — the hunter snaps his right arm up and levels a small engraved
+  Victorian revolver (rosewood grip, gold bands, lanyard ring), with a short recoil kick,
+  muzzle burst, additive tracer, impact burst/ring on the locked foe and a short camera/fov
+  punch. The shot layers existing samples (`attack4` pitched high for the powder crack,
+  `dash.ogg` for the smoke hiss and `enemyHit.ogg` pitched up for the impact tick); an empty
+  trigger pull plays a dry click instead.
+- **Reset** — the cylinder refills to 5 when a new chapter starts, on respawn and when
+  loading a save.
+
 ### Camera
 
 The third-person camera rides above the hunter's shoulders and looks gently down the road, so
@@ -433,6 +461,9 @@ The score and all combat audio are hand-made and live in `assets/music/` and `as
 - **Ultimate**: the wind-up layers two pitched sword samples (`attack4` and `attack2`), and the
   impact layers the heaviest swing (`attack4`, pitched low) with `enemyHit.ogg` — no extra audio
   files, everything reuses the bundled SFX.
+- **Handgun**: a shot layers `attack4` pitched high for the dry powder crack, `dash.ogg` for a
+  tight smoke hiss and `enemyHit.ogg` pitched up for the impact tick; an empty cylinder plays
+  `ui_menu_hover.ogg` pitched down as a dry click. All layered from the bundled SFX.
 - **Footsteps**: `footstep.ogg` fires on every foot plant of the hunter's stride (left/right
   alternate pitch slightly, and sprinting lands louder). `HunterModel.footstep` →
   `HunterPlayer.footstep` → `GameAudio.play_footstep`; rolls and attacks do not play steps.
@@ -459,7 +490,8 @@ Combat constants live at the top of their scripts:
   offset, `CAM_HEIGHT` / `CAM_PITCH` and the lock-on lift (`LOCK_CAM_HEIGHT`,
   `LOCK_PITCH_BIAS`), `COMBO_GRACE`, and the ultimate's `ULT_MAX`, `ULT_ENERGY_PER_HIT`,
   `ULT_ENERGY_ON_KILL`, `ULT_COOLDOWN`, `ULT_DURATION`, `ULT_IMPACT_TIME`, `ULT_CAM_IN`,
-  `ULT_DAMAGE` and `ULT_RADIUS`.
+  `ULT_DAMAGE` and `ULT_RADIUS`, plus the handgun's `GUN_MAX_AMMO`, `GUN_DAMAGE`,
+  `GUN_COOLDOWN`, `GUN_REGEN_PER_HIT` and `GUN_EMPTY_CLICK_CD`.
 - `scripts/main.gd` — `RELICS_ENABLED` (parked relic hunt), `GATE_UNLOCK_DELAY` (pause
   between the ghoul's death and the gate opening), `HARVEST_DURATION` / `HARVEST_RANGE`
   (holding absorb beside a husk), `CHECKPOINT_RANGE` / `CHECKPOINT_HEIGHT` (Vigil Flame
@@ -499,13 +531,17 @@ Combat constants live at the top of their scripts:
   death / dissolve timings. The ghoul is not clamped to the bridge deck.
 - `scripts/hunter_model.gd` — `_attack_cfgs`, `_apply_dodge_pose` and
   `_apply_ultimate_pose` procedural pose keyframes for every link of the chain, the roll, the
-  backstep and Vesper's Wrath, plus `snap_to_sprint()` (instant sprint stride when a roll flows
+  backstep and Vesper's Wrath, `_build_wielded_gun` / `_apply_gun_pose` for the revolver draw,
+  aim and recoil, plus `snap_to_sprint()` (instant sprint stride when a roll flows
   straight into a sprint).
 - `scripts/ultimate_gauge.gd` — `UltimateGauge` custom-drawn bottom-right dial (ring radii,
   tick count, colours, key badge, embers and the ready/active/cooldown captions);
   `hud.set_ultimate(...)` mirrors the player state onto it every frame.
+- `scripts/handgun_gauge.gd` — `HandgunGauge` custom-drawn sidearm dial beside the ultimate dial
+  (revolver emblem, round count, five cartridge pips, key badge and READY/EMPTY/fire/regen
+  flashes); `hud.set_handgun(...)` mirrors the player's cylinder onto it.
 - `scripts/combat_fx.gd` / `shaders/slash.gdshader` — crescent slash trails, impact rings,
-  hit bursts and ash puffs.
+  hit bursts, handgun tracers and ash puffs.
 
 ## What is in the project
 
@@ -578,7 +614,9 @@ scripts/
                        — plus the combat controller: raised lock-on camera, 5-hit light
                        chain, dodge roll with i-frames, vitality, hurt stun and knockback,
                        and Vesper's Wrath (ultimate charge / cooldown, dedicated cinematic
-                       front camera, 8 m / 90-damage AoE strike, invulnerability while active)
+                       front camera, 8 m / 90-damage AoE strike, invulnerability while active),
+                       plus the Victorian handgun skill (E, locked-target hitscan shot, 5-round
+                       cylinder, hit-based round regeneration)
   hunter_model.gd      Procedural dhampir hunter (wide-brim hat, split coat with
                        crimson lining, scarf ribbons, pauldron, greatsword) and
                        procedural walk / run / jump / idle / attack / roll / ultimate
@@ -589,7 +627,7 @@ scripts/
                        clawed arms, ember eyes + light), AI states, telegraphed Rake and
                        Slam attacks, stagger, death topple and ash dissolve
   combat_fx.gd         CombatFX: sword crescents for every strike, hit bursts, impact
-                       rings and ash puffs
+                       rings, handgun tracers and ash puffs
   combat_overlay.gd    CombatOverlay: floating damage numbers, EVADED callout and the
                        rotating lock-on reticle
   audio_director.gd    GameAudio: title/exploration/combat score crossfade, a pool of
@@ -599,7 +637,8 @@ scripts/
   collectible.gd       CrimsonRelic (parked relic hunt, kept for future use): crystals,
                        rune ring, beacon, motes, pickup FX
   hud.gd               Top-left hunter vitality reliquary and LEVEL/BLOOD progress label,
-                       bottom-right ultimate gauge (UltimateGauge), bottom-centre lock-on
+                       bottom-right ultimate gauge (UltimateGauge) and Victorian handgun dial
+                       (HandgunGauge) beside it, bottom-centre lock-on
                        prompt (reflects the lock_on binding), gate
                        banner, intro fade and Genesis 9:5 quote card (deferred while the title
                        screen is up), gameplay-chrome hide/show for the opening, story
@@ -614,6 +653,9 @@ scripts/
                        bar, bead rails, feather fronds, scrolls and gems
   ultimate_gauge.gd    UltimateGauge: custom-drawn circular bottom-right ultimate dial with
                        charge arc, ornate rings, Vesper star, cooldown seconds and key badge
+  handgun_gauge.gd     HandgunGauge: custom-drawn bottom-right sidearm dial next to the ultimate
+                       gauge - engraved revolver, round count, five cartridge pips,
+                       READY/EMPTY caption and handgun key badge
   ps2_post.gd          PS2 presentation pass: virtual pixel grid + posterization
                        with ordered dithering (layer below the HUD); enabled state
                        driven by GameSettings.psx_filter
@@ -758,6 +800,19 @@ godot.exe --headless --path . -- --charactertest
 # user://audio_settings.cfg, user://savegame.cfg and user://game_settings.cfg.
 godot.exe --headless --path . -- --ulttest
 
+# Handgun test: checks the default E binding (with interact on F), the
+# bottom-right sidearm dial layout (tucked left of the ultimate dial without
+# overlapping, hidden with the gameplay chrome, starts 5 / 5 READY with E),
+# ignores E without a locked target / while control is locked / during the
+# ultimate, fires one round per E press at the locked ghoul for 20 damage with
+# recoil pose, tracer/muzzle FX and layered shot audio, enforces the trigger
+# cooldown, spends exactly 5 rounds then refuses to fire and plays a dry click
+# with the gauge reading 0 / 5 EMPTY, regenerates 1 round from a landed sword
+# hit (1 / 5 READY, capped at 5) and refills the cylinder on respawn. Backs up
+# and restores any existing user://audio_settings.cfg, user://savegame.cfg and
+# user://game_settings.cfg.
+godot.exe --headless --path . -- --guntest
+
 # Story / desert test: checks that the cutscene has no dialogue lines and that the
 # Pale Shore starts hidden behind Chapter I; entering the sanctuary starts the
 # parasite cutscene synchronously (parasite on the hand, inspect / panic / raise /
@@ -807,6 +862,13 @@ godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=star
 # blood / mixed attributes. Included at the end of the default full run too.
 godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=character_menu
 
+# Handgun shots: 74_handgun_ready (locked on, full 5 / 5 cylinder and the
+# sidearm dial beside the ultimate dial), 75_handgun_shot (recoil pose, muzzle
+# burst and tracer), 76_handgun_empty (spent cylinder, EMPTY dial),
+# 77_handgun_regen (one round refilled by a landed sword hit) and
+# 78_handgun_closeup (front close-up of the hunter aiming the drawn revolver at camera).
+godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=handgun
+
 # Ultimate shots: 70_ult_ready (full bottom-right gauge over the bridge ghoul),
 # 71_ult_camera_front (dedicated camera in front during the wind-up),
 # 72_ult_strike (the AoE slam at the impact beat) and 73_ult_cooldown (gauge
@@ -833,8 +895,14 @@ Available shot names: `intro`, `spawn`, `graveyard_carriage`, `mausoleum`, `ruin
 plus the story / desert set (`ending`, `cutscene`, `desert`, `desert_ark`, `desert_poles`,
 `desert_rider`, `desert_checkpoint`, `desert_rest`, `desert_harvest`, `desert_scorpion`,
 `desert_ruin`, `desert_sky`, `desert_summit`, `desert_dialogue`, `desert_ending`), the
-character menu set (`character_menu`), the ultimate set (`ultimate`) and the opt-in `lock_hint`
-shot and `anim` contact sheet (only run when named in `--only=`).
+character menu set (`character_menu`), the handgun set (`handgun`), the ultimate set
+(`ultimate`) and the opt-in `lock_hint` shot and `anim` contact sheet (only run when named in
+`--only=`).
+The `handgun` set captures 74_handgun_ready (locked on with the 5 / 5 READY sidearm dial beside
+the ultimate dial), 75_handgun_shot (the revolver at full recoil with muzzle burst and tracer),
+76_handgun_empty (spent cylinder and EMPTY dial), 77_handgun_regen (1 / 5 after a landed
+sword hit) and 78_handgun_closeup (front view of the hunter leveling the engraved revolver with
+the muzzle flash and tracer toward camera); it runs before the ultimate and ending sets.
 The `ultimate` set captures 70_ult_ready (full gauge, READY star), 71_ult_camera_front (the
 dedicated camera in front of the coiled hunter), 72_ult_strike (the crimson-gold overhead slam
 at impact) and 73_ult_cooldown (cooldown seconds on the gauge in the normal follow camera); it

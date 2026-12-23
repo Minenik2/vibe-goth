@@ -16,6 +16,9 @@ signal ultimate_started
 signal ultimate_impact(world_pos: Vector3, radius: float)
 signal ultimate_ended
 signal ultimate_energy_changed(energy: float, max_energy: float)
+signal gun_fired(world_pos: Vector3, target_pos: Vector3, hit: bool)
+signal gun_ammo_changed(ammo: int, max_ammo: int)
+signal gun_empty(world_pos: Vector3)
 
 const WALK_SPEED := 3.15
 const RUN_SPEED := 6.35
@@ -84,6 +87,15 @@ const ULT_CAM_IN := 0.85
 const ULT_DAMAGE := 90.0
 const ULT_RADIUS := 8.0
 
+# Victorian sidearm: five chambers, one round per trigger pull, only fired
+# into the locked target. Landing sword hits (or an ultimate strike) on an
+# enemy feeds one fresh round back into the cylinder.
+const GUN_MAX_AMMO := 5
+const GUN_DAMAGE := 20.0
+const GUN_COOLDOWN := 0.45
+const GUN_REGEN_PER_HIT := 1
+const GUN_EMPTY_CLICK_CD := 0.30
+
 var model: HunterModel
 var cam_pivot: Node3D
 var spring_arm: SpringArm3D
@@ -150,6 +162,13 @@ var _ult_light: OmniLight3D = null
 var _ult_cam_from_pos := Vector3.ZERO
 var _ult_cam_from_basis := Basis.IDENTITY
 var _ult_cam_from_fov := 64.0
+
+# --- Sidearm state ----------------------------------------------------------
+# Victorian handgun: five chambers. One round per trigger pull at the locked
+# target; landed hits refill the cylinder. See GUN_* constants above.
+var gun_ammo := GUN_MAX_AMMO
+var _gun_cd := 0.0
+var _gun_empty_cd := 0.0
 
 # Instrumentation read by the automated combat self-test.
 var attack_log: Array = []
@@ -305,6 +324,88 @@ func ultimate_phase_time() -> float:
 	return _ult_time if _ult_active else 0.0
 
 
+# ---------------------------------------------------------------------------
+# Victorian handgun
+# ---------------------------------------------------------------------------
+
+## Seconds until the next round can be fired.
+func gun_cooldown_left() -> float:
+	return _gun_cd
+
+
+## Refills the cylinder to GUN_MAX_AMMO (chapter changes, save loads, respawns).
+func reset_gun() -> void:
+	_gun_cd = 0.0
+	_gun_empty_cd = 0.0
+	if gun_ammo != GUN_MAX_AMMO:
+		gun_ammo = GUN_MAX_AMMO
+		gun_ammo_changed.emit(gun_ammo, GUN_MAX_AMMO)
+
+
+## Feeds fresh rounds into the cylinder, capped at GUN_MAX_AMMO.
+func add_gun_ammo(amount: int) -> void:
+	if amount <= 0:
+		return
+	var before := gun_ammo
+	gun_ammo = mini(GUN_MAX_AMMO, gun_ammo + amount)
+	if gun_ammo != before:
+		gun_ammo_changed.emit(gun_ammo, GUN_MAX_AMMO)
+
+
+## Fires one round into the locked target. Returns true when a shot left the
+## barrel; a dry trigger pull emits `gun_empty` instead.
+func request_gun_shot() -> bool:
+	if input_locked or _ult_active or hp <= 0.0 or _hurt_time > 0.0:
+		return false
+	if not is_instance_valid(model):
+		return false
+	if model.attack_step > 0 or model.dodge_time >= 0.0:
+		return false
+	if _gun_cd > 0.0:
+		return false
+	if not _lock_active():
+		return false
+	if gun_ammo <= 0:
+		if _gun_empty_cd <= 0.0:
+			_gun_empty_cd = GUN_EMPTY_CLICK_CD
+			gun_empty.emit(global_position)
+		return false
+	_fire_gun()
+	return true
+
+
+func _fire_gun() -> void:
+	var t: Node3D = lock_target
+	var target_pos: Vector3 = t.global_position + Vector3(0.0, 1.12, 0.0)
+	var dir := _flat_dir_to(t.global_position, Vector3(sin(model.rotation.y), 0.0, cos(model.rotation.y)))
+	model.rotation.y = atan2(dir.x, dir.z)
+	gun_ammo -= 1
+	_gun_cd = GUN_COOLDOWN
+	var dealt: float = t.take_damage(GUN_DAMAGE, dir, 1)
+	var hit := dealt > 0.0
+	if hit:
+		hit_log.append({"step": 1, "damage": dealt, "gun": true})
+	# Muzzle sits slightly to the hunter's right so the flash clears the hat
+	# brim from the chase camera.
+	var muzzle_right := dir.cross(Vector3.UP)
+	if muzzle_right.length() > 0.01:
+		muzzle_right = muzzle_right.normalized()
+	var muzzle := global_position + Vector3(0.0, 1.40, 0.0) + dir * 0.68 + muzzle_right * 0.34
+	if fx_parent != null and is_instance_valid(fx_parent):
+		CombatFX.gun_muzzle_flash(fx_parent, muzzle, dir, Color(1.0, 0.80, 0.46, 0.95))
+		CombatFX.hit_burst(fx_parent, muzzle, Color(1.0, 0.84, 0.54, 0.95), 1.1)
+		if hit:
+			CombatFX.hit_burst(fx_parent, target_pos, Color(1.0, 0.72, 0.46, 0.95), 1.25)
+			CombatFX.impact_ring(fx_parent, t.global_position + Vector3(0.0, 0.1, 0.0), Color(1.0, 0.66, 0.36, 0.8), 0.9, 0.24)
+		var end_pos: Vector3 = target_pos if hit else muzzle + dir * 14.0
+		CombatFX.gun_tracer(fx_parent, muzzle, end_pos, Color(1.0, 0.86, 0.60, 0.92), 0.16 * CombatFX.fx_lifetime_scale)
+	_shake = maxf(_shake, 0.34)
+	_fov_punch = maxf(_fov_punch, 0.5)
+	model.start_gun_shot()
+	gun_ammo_changed.emit(gun_ammo, GUN_MAX_AMMO)
+	gun_fired.emit(muzzle, target_pos, hit)
+
+
 ## Adds charge to the ultimate gauge (hits call this; also a QA/capture hook).
 func add_ult_energy(amount: float) -> void:
 	if amount <= 0.0:
@@ -452,6 +553,8 @@ func _resolve_ultimate_strike() -> void:
 		var dealt: float = t.take_damage(ULT_DAMAGE, dir, 5)
 		if dealt > 0.0:
 			hit_log.append({"step": 5, "damage": dealt, "ultimate": true})
+			# A landed strike also feeds the sidearm.
+			add_gun_ammo(GUN_REGEN_PER_HIT)
 			if fx_parent != null and is_instance_valid(fx_parent):
 				CombatFX.hit_burst(fx_parent, t.global_position + Vector3(0.0, 1.25, 0.0), Color(1.0, 0.6, 0.36, 0.95), 1.8)
 				CombatFX.impact_ring(fx_parent, t.global_position, glow, 3.2, 0.5)
@@ -692,6 +795,12 @@ func _input(event: InputEvent) -> void:
 			set_mouse_captured(true)
 		else:
 			request_ultimate()
+	elif event.is_action_pressed("handgun") and not input_locked and not event.is_echo():
+		if not mouse_captured:
+			# First press while the cursor is released only recaptures it.
+			set_mouse_captured(true)
+		else:
+			request_gun_shot()
 	elif event.is_action_pressed("release_cursor"):
 		set_mouse_captured(not mouse_captured)
 
@@ -861,6 +970,8 @@ func _resolve_attack_hit(step: int, cfg: Dictionary) -> void:
 			hit_log.append({"step": step, "damage": dealt})
 			# Landing hits charges Vesper's Wrath; a killing blow gives extra.
 			add_ult_energy(ULT_ENERGY_PER_HIT + (ULT_ENERGY_ON_KILL if not t.is_alive() else 0.0))
+			# Each landed blade hit feeds a fresh round into the handgun.
+			add_gun_ammo(GUN_REGEN_PER_HIT)
 			if fx_parent != null and is_instance_valid(fx_parent):
 				var hp_pos: Vector3 = t.global_position + Vector3(0.0, 1.2, 0.0) - _attack_dir * 0.35
 				CombatFX.hit_burst(fx_parent, hp_pos, Color(glow.r, glow.g, glow.b, 0.95), 0.9 + 0.28 * float(step))
@@ -872,8 +983,10 @@ func _resolve_attack_hit(step: int, cfg: Dictionary) -> void:
 
 
 func _cancel_actions() -> void:
-	if model != null and model.is_busy():
-		model.cancel_combat()
+	if model != null:
+		model.cancel_gun_shot()
+		if model.is_busy():
+			model.cancel_combat()
 	combo_step = 0
 	combo_window = 0.0
 	_combo_buffer = false
@@ -893,6 +1006,8 @@ func _physics_process(delta: float) -> void:
 		_step_ultimate(delta)
 		return
 	_ult_cd = maxf(0.0, _ult_cd - delta)
+	_gun_cd = maxf(0.0, _gun_cd - delta)
+	_gun_empty_cd = maxf(0.0, _gun_empty_cd - delta)
 	_fall_cooldown = maxf(0.0, _fall_cooldown - delta)
 	_dodge_cd = maxf(0.0, _dodge_cd - delta)
 	_hurt_time = maxf(0.0, _hurt_time - delta)
@@ -1144,6 +1259,7 @@ func respawn() -> void:
 	velocity = Vector3.ZERO
 	_cancel_actions()
 	reset_ultimate()
+	reset_gun()
 	_hurt_time = 0.0
 	_hurt_knock = Vector3.ZERO
 	_shake = 0.0

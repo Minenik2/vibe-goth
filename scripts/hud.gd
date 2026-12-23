@@ -114,6 +114,11 @@ const UltimateGaugeScript := preload("res://scripts/ultimate_gauge.gd")
 var ultimate_root: Control
 var ultimate_gauge
 
+# Bottom-right sidearm gauge (sits just left of the ultimate dial)
+const HandgunGaugeScript := preload("res://scripts/handgun_gauge.gd")
+var handgun_root: Control
+var handgun_gauge
+
 
 func _ready() -> void:
 	layer = 10
@@ -130,6 +135,7 @@ func _ready() -> void:
 	_build_toast()
 	_build_lock_hint()
 	_build_ultimate()
+	_build_handgun()
 	_build_intro()
 	if not defer_intro:
 		play_intro()
@@ -413,6 +419,31 @@ func _build_ultimate() -> void:
 	ultimate_gauge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ultimate_root.add_child(ultimate_gauge)
 	ultimate_gauge.set_state(0.0, false, 0.0, "Q", false)
+
+
+## Bottom-right sidearm dial: Victorian handgun emblem, live round count and
+## five cartridge pips, with the current `handgun` binding on its key badge.
+func _build_handgun() -> void:
+	handgun_root = Control.new()
+	handgun_root.name = "Handgun"
+	handgun_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	handgun_root.anchor_left = 1.0
+	handgun_root.anchor_right = 1.0
+	handgun_root.anchor_top = 1.0
+	handgun_root.anchor_bottom = 1.0
+	handgun_root.offset_left = -456
+	handgun_root.offset_right = -250
+	handgun_root.offset_top = -226
+	handgun_root.offset_bottom = -22
+	add_child(handgun_root)
+	handgun_gauge = HandgunGaugeScript.new()
+	handgun_gauge.name = "HandgunGauge"
+	handgun_gauge.f_title = f_title
+	handgun_gauge.f_caps = _spaced(f_caps, 2)
+	handgun_gauge.set_anchors_preset(Control.PRESET_FULL_RECT)
+	handgun_gauge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	handgun_root.add_child(handgun_gauge)
+	handgun_gauge.set_state(5, 5, "E")
 
 
 func _build_intro() -> void:
@@ -881,6 +912,12 @@ func set_enemy_bar(title: String, ratio: float, show_bar: bool) -> void:
 func set_ultimate(energy_ratio: float, ready: bool, cooldown_seconds: float, key_text: String, active: bool = false) -> void:
 	if ultimate_gauge != null:
 		ultimate_gauge.set_state(energy_ratio, ready, cooldown_seconds, key_text, active)
+
+
+## Mirrors the hunter's sidearm rounds onto the bottom-right handgun dial.
+func set_handgun(ammo: int, max_ammo: int, key_text: String) -> void:
+	if handgun_gauge != null:
+		handgun_gauge.set_state(ammo, max_ammo, key_text)
 
 
 ## Bottom-centre lock-on prompt. Main only raises it on the first enemy

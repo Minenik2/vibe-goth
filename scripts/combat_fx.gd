@@ -5,6 +5,10 @@ extends RefCounted
 
 const SLASH_SHADER_PATH := "res://shaders/slash.gdshader"
 
+## QA/capture hook: stretches the handgun muzzle flash and tracer lifetimes so
+## screenshots can be read back after a slow rendered frame. 1.0 in gameplay.
+static var fx_lifetime_scale := 1.0
+
 
 static func _slash_material(tint: Color, energy: float = 1.9) -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
@@ -228,6 +232,122 @@ static func impact_ring(parent: Node, pos: Vector3, color: Color, end_radius: fl
 	tw.tween_method(func(v: float) -> void: mat.set_shader_parameter("fade", v), 1.0, 0.0, duration).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tw.tween_property(root, "scale", Vector3(end_radius, 1.0, end_radius), duration).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
 	tw.chain().tween_callback(root.queue_free)
+
+
+## A short-lived additive muzzle flash for the handgun: a soft billboard glow,
+## a bright forward spike and a brief warm point light so every shot reads in
+## the dark graveyard.
+static func gun_muzzle_flash(parent: Node, pos: Vector3, dir: Vector3, color: Color) -> void:
+	if parent == null or not is_instance_valid(parent):
+		return
+	var root := Node3D.new()
+	root.name = "MuzzleFlash"
+	parent.add_child(root)
+	root.global_position = pos
+	var fwd := dir.normalized() if dir.length() > 0.01 else Vector3.FORWARD
+	var glow_mat := StandardMaterial3D.new()
+	glow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	glow_mat.billboard_keep_scale = true
+	glow_mat.albedo_color = color
+	glow_mat.albedo_texture = _soft_texture()
+	glow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glow_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	glow_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	var glow_mesh := QuadMesh.new()
+	glow_mesh.size = Vector2(0.75, 0.75)
+	var glow := MeshInstance3D.new()
+	glow.name = "MuzzleGlow"
+	glow.mesh = glow_mesh
+	glow.material_override = glow_mat
+	glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(glow)
+	var core_mat := StandardMaterial3D.new()
+	core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	core_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	core_mat.billboard_keep_scale = true
+	core_mat.albedo_color = Color(1.0, 0.95, 0.82, 1.0)
+	core_mat.albedo_texture = _soft_texture()
+	core_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	core_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	core_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	var core_mesh := QuadMesh.new()
+	core_mesh.size = Vector2(0.30, 0.30)
+	var core := MeshInstance3D.new()
+	core.name = "MuzzleCore"
+	core.mesh = core_mesh
+	core.material_override = core_mat
+	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(core)
+	var spike_mat := StandardMaterial3D.new()
+	spike_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	spike_mat.albedo_color = color
+	spike_mat.emission_enabled = true
+	spike_mat.emission = color
+	spike_mat.emission_energy_multiplier = 2.8
+	spike_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	spike_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	spike_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	var spike_mesh := BoxMesh.new()
+	spike_mesh.size = Vector3(0.07, 0.07, 0.55)
+	var spike := MeshInstance3D.new()
+	spike.name = "MuzzleSpike"
+	spike.mesh = spike_mesh
+	spike.material_override = spike_mat
+	spike.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(spike)
+	var up := Vector3.UP if absf(fwd.y) < 0.9 else Vector3.RIGHT
+	spike.global_transform = Transform3D(Basis.looking_at(fwd, up), pos + fwd * 0.22)
+	var light := OmniLight3D.new()
+	light.name = "MuzzleLight"
+	light.light_color = Color(1.0, 0.80, 0.48)
+	light.light_energy = 4.2
+	light.omni_range = 6.0
+	light.omni_attenuation = 1.6
+	light.shadow_enabled = false
+	root.add_child(light)
+	var ls := maxf(fx_lifetime_scale, 0.1)
+	var tw := root.create_tween().set_parallel(true)
+	tw.tween_property(glow_mat, "albedo_color", Color(color.r, color.g, color.b, 0.0), 0.11 * ls).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(core_mat, "albedo_color", Color(1.0, 0.95, 0.82, 0.0), 0.07 * ls)
+	tw.tween_property(spike_mat, "albedo_color", Color(color.r, color.g, color.b, 0.0), 0.09 * ls)
+	tw.tween_property(spike, "scale", Vector3(0.35, 0.35, 1.35), 0.09 * ls).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(light, "light_energy", 0.0, 0.09 * ls).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.chain().tween_callback(root.queue_free)
+
+
+## A brief additive tracer streak from the handgun muzzle to the impact point.
+static func gun_tracer(parent: Node, from: Vector3, to: Vector3, color: Color, duration: float = 0.16) -> void:
+	if parent == null or not is_instance_valid(parent):
+		return
+	var delta := to - from
+	var length := delta.length()
+	if length < 0.05:
+		return
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(0.048, 0.048, length)
+	var mi := MeshInstance3D.new()
+	mi.name = "GunTracer"
+	mi.mesh = mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = color
+	mat.emission_enabled = true
+	mat.emission = color
+	mat.emission_energy_multiplier = 3.2
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	mi.material_override = mat
+	parent.add_child(mi)
+	mi.global_position = from + delta * 0.5
+	var up := Vector3.UP if absf(delta.normalized().dot(Vector3.UP)) < 0.98 else Vector3.RIGHT
+	mi.look_at(to, up)
+	var tw := mi.create_tween().set_parallel(true)
+	tw.tween_property(mat, "albedo_color", Color(color.r, color.g, color.b, 0.0), duration)
+	tw.tween_property(mi, "scale", Vector3(0.25, 0.25, 1.0), duration).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.chain().tween_callback(mi.queue_free)
 
 
 ## Slow, drifting ash/ember puff used by the ghoul's death dissolve.
