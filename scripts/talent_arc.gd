@@ -24,6 +24,13 @@ const C_INK := Color(0.10, 0.09, 0.16)
 const MAIN_ANGLES_DEG: Array[float] = [142.0, 116.0, 64.0, 38.0]
 const NODE_RADIUS := 46.0
 
+## Expanded rank pills: all read larger than the old compact tag, and the
+## clicked / selected talent's pill grows bigger still.
+const RANK_PILL_SIZE := Vector2(82.0, 28.0)
+const RANK_PILL_SELECTED_SIZE := Vector2(100.0, 36.0)
+const RANK_PILL_FONT := 15
+const RANK_PILL_SELECTED_FONT := 19
+
 var talent_data: Array = []
 var f_title: Font
 var f_caps: Font
@@ -513,21 +520,30 @@ func _draw_node_caption(index: int, p: Vector2, r: float, accent: Color) -> void
 		else:
 			draw_line(Vector2(p.x - rule_w * 0.5, p.y + r + 69.0), Vector2(p.x + rule_w * 0.5, p.y + r + 69.0), Color(accent.r, accent.g, accent.b, 0.55), 1.2, true)
 	else:
-		# Expanded: compact white rank pill tucked under each medallion.
+		# Expanded: rank pill tucked under each medallion, enlarged when the
+		# player clicks the talent so its current rank reads at a glance.
 		var pill_text := "%d/%d" % [rank, max_rank]
-		var pill_size := Vector2(66.0, 23.0)
-		var pill_pos := Vector2(p.x - pill_size.x * 0.5, p.y + r + 16.0)
+		var pill_size: Vector2 = RANK_PILL_SELECTED_SIZE if selected else RANK_PILL_SIZE
+		var pill_font_size: int = RANK_PILL_SELECTED_FONT if selected else RANK_PILL_FONT
+		var pill_pos := Vector2(p.x - pill_size.x * 0.5, p.y + r + 14.0)
 		if index == 0:
-			pill_pos = Vector2(p.x - r - 26.0 - pill_size.x * 0.5, p.y + r + 12.0)
+			pill_pos = Vector2(p.x - r - 24.0 - pill_size.x * 0.5, p.y + r + 12.0)
 		elif index == 3:
-			pill_pos = Vector2(p.x + r + 26.0 - pill_size.x * 0.5, p.y + r + 12.0)
+			pill_pos = Vector2(p.x + r + 24.0 - pill_size.x * 0.5, p.y + r + 12.0)
+		var radius := int(pill_size.y * 0.5)
+		if selected:
+			var glow := StyleBoxFlat.new()
+			glow.bg_color = Color(accent.r, accent.g, accent.b, 0.20)
+			glow.set_corner_radius_all(radius + 5)
+			draw_style_box(glow, Rect2(pill_pos - Vector2(5.0, 5.0), pill_size + Vector2(10.0, 10.0)))
 		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.96, 0.95, 0.91, 0.97) if selected else Color(0.90, 0.89, 0.90, 0.94)
-		sb.border_color = Color(accent.r, accent.g, accent.b, 0.90) if selected else Color(0.50, 0.48, 0.62, 0.72)
+		sb.bg_color = Color(0.97, 0.96, 0.92, 0.98) if selected else Color(0.90, 0.89, 0.90, 0.94)
+		sb.border_color = Color(accent.r, accent.g, accent.b, 0.95) if selected else Color(0.50, 0.48, 0.62, 0.72)
 		sb.set_border_width_all(2 if selected else 1)
-		sb.set_corner_radius_all(12)
+		sb.set_corner_radius_all(radius)
 		draw_style_box(sb, Rect2(pill_pos, pill_size))
-		_draw_text_center(f_caps, pill_text, Vector2(p.x if index == 1 or index == 2 else (pill_pos.x + pill_size.x * 0.5), pill_pos.y + 16.0), 12, Color(0.10, 0.09, 0.17, 0.95))
+		var baseline_y := pill_pos.y + pill_size.y * 0.5 + float(pill_font_size) * 0.36
+		_draw_text_center(f_caps, pill_text, Vector2(pill_pos.x + pill_size.x * 0.5, baseline_y), pill_font_size, Color(0.10, 0.09, 0.17, 0.95))
 
 
 func _draw_caption_backing(rect: Rect2, accent: Color) -> void:

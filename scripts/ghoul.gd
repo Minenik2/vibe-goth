@@ -46,6 +46,11 @@ var spawn_point := Vector3(0.0, 0.05, -27.0)
 var home_yaw := 0.0
 
 var hp := MAX_HP
+## Per-instance tuning hooks (defaults keep the bridge ghoul's behaviour).
+## The Black Spiral scales its enemies by raising `max_hp` before `_ready`
+## and naming them through `display_name`.
+var max_hp := MAX_HP
+var display_name := "BRIDGE GHOUL"
 var state: int = State.IDLE
 var state_time := 0.0
 var attack_variant := 0
@@ -302,7 +307,7 @@ func is_alive() -> bool:
 
 
 func get_bar_ratio() -> float:
-	return clampf(hp / MAX_HP, 0.0, 1.0)
+	return clampf(hp / maxf(max_hp, 1.0), 0.0, 1.0)
 
 
 func get_lock_point() -> Vector3:
@@ -310,7 +315,7 @@ func get_lock_point() -> Vector3:
 
 
 func get_enemy_name() -> String:
-	return "BRIDGE GHOUL"
+	return display_name
 
 
 func _target_valid() -> bool:
@@ -382,14 +387,14 @@ func _state_idle(delta: float, has_target: bool, dist: float) -> void:
 		model.rotation.y = rotate_toward(model.rotation.y, atan2(hd.x, hd.z), TURN_RATE * delta)
 		velocity.x = move_toward(velocity.x, hd.x * CHASE_SPEED * 0.85, 10.0 * delta)
 		velocity.z = move_toward(velocity.z, hd.z * CHASE_SPEED * 0.85, 10.0 * delta)
-		hp = minf(MAX_HP, hp + 30.0 * delta)
+		hp = minf(max_hp, hp + 30.0 * delta)
 	else:
 		_walking_home = false
 		velocity.x = move_toward(velocity.x, 0.0, 14.0 * delta)
 		velocity.z = move_toward(velocity.z, 0.0, 14.0 * delta)
 		model.rotation.y = rotate_toward(model.rotation.y, home_yaw, TURN_RATE * 0.6 * delta)
-		if hp < MAX_HP and (not has_target or dist > LEASH_RANGE):
-			hp = MAX_HP
+		if hp < max_hp and (not has_target or dist > LEASH_RANGE):
+			hp = max_hp
 
 
 func _state_chase(delta: float, has_target: bool, to_player: Vector3, dist: float) -> void:
@@ -568,7 +573,7 @@ func reset_enemy() -> void:
 		return
 	state = State.IDLE
 	state_time = 0.0
-	hp = MAX_HP
+	hp = max_hp
 	knock = Vector3.ZERO
 	velocity = Vector3.ZERO
 	global_position = spawn_point

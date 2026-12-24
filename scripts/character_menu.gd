@@ -66,7 +66,7 @@ const GEAR_ITEMS := [
 const TALENTS := [
 	{
 		"id": "basic", "badge": "LEFT CLICK", "name": "Hunter's Strike", "emblem": "blade",
-		"kind": "Basic Attack", "rank": 1, "max_rank": 5, "cost": 250, "requires": 2,
+		"kind": "Basic Attack", "rank": 1, "max_rank": 10, "cost": 250, "requires": 2,
 		"desc": "Press Basic Attack to unleash an attack of up to 5 strikes, dealing DMG.\nThe 1st and 3rd strikes grant 1 Ammunition on hit.\nThe 5th strike grants 2 Ammunition on hit.",
 		"about_header": "",
 		"about_header2": "",

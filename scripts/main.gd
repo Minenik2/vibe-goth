@@ -3876,6 +3876,10 @@ func _run_charactertest() -> void:
 				failures.append("Basic Attack detail kind reads '%s' instead of Basic Attack" % str(CharacterMenu.TALENTS[0]["kind"]))
 			if str(CharacterMenu.TALENTS[0]["about_header"]) != "":
 				failures.append("Basic Attack ABOUT should show no extra header (reads '%s')" % str(CharacterMenu.TALENTS[0]["about_header"]))
+			if int(CharacterMenu.TALENTS[0]["max_rank"]) != 10:
+				failures.append("Hunter's Strike max rank is %d instead of 10" % int(CharacterMenu.TALENTS[0]["max_rank"]))
+			if TalentArc.RANK_PILL_SELECTED_SIZE.x <= TalentArc.RANK_PILL_SIZE.x or TalentArc.RANK_PILL_SELECTED_SIZE.y <= TalentArc.RANK_PILL_SIZE.y or TalentArc.RANK_PILL_SELECTED_FONT <= TalentArc.RANK_PILL_FONT:
+				failures.append("selected rank pill is not bigger than the unselected pill")
 			for stat_id in CharacterMenu.STATS:
 				if ["str", "dex", "con"].find(str(stat_id["id"])) == -1:
 					failures.append("Character tab still lists removed attribute '%s'" % str(stat_id["id"]))

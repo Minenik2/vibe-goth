@@ -153,7 +153,7 @@ like *Zenless Zone Zero*: the new page fades in with a brief gold flash, the sta
   1. **HUNTER'S STRIKE** - badge **LEFT CLICK**, detail kind **BASIC ATTACK** - *"Press Basic
      Attack to unleash an attack of up to 5 strikes, dealing DMG. The 1st and 3rd strikes
      grant 1 Ammunition on hit. The 5th strike grants 2 Ammunition on hit."* with the flavor
-     line *"One cut is a warning. Five is the verdict."* (`1 / 5`). Its **ABOUT** tab carries
+     line *"One cut is a warning. Five is the verdict."* (`1 / 10`). Its **ABOUT** tab carries
      only that explanation plus the flavor quote, and its **DETAILS** tab lists only the five
      damage percentages (1st-5th strike DMG, computed from `HunterPlayer.ATTACKS`).
   2. **SKILL UPGRADE** - detail kind **SKILL** - *"Press skill to expend 1 Ammunition and fire
@@ -585,7 +585,8 @@ Combat constants live at the top of their scripts:
   faces, silver rims, ink blade / revolver / wrath-burst / last-round emblems), drawn as a pair
   of layered ink wings (`_draw_wing_feathers`, `_draw_wing_tip_blades`) meeting at an ink
   splatter (`_draw_ink_splatter`) around a central gothic sword (`_draw_center_sword`), rank
-  captions on dark plaques that swap to compact pills when expanded, hover glow, click/hover
+  captions on dark plaques that swap to enlarged rank pills when expanded (the clicked /
+  selected talent's pill grows bigger still), hover glow, click/hover
   hit-testing (`get_node_center`, `node_at`) and `set_expand` to slide left for the detail
   panel.
 - `scripts/save_system.gd` — `SaveSystem`: `SAVE_PATH`, `SAVE_VERSION`, `MAX_SLOTS` and the
@@ -611,6 +612,125 @@ Combat constants live at the top of their scripts:
   `hud.set_handgun(...)` mirrors the player's cylinder onto it.
 - `scripts/combat_fx.gd` / `shaders/slash.gdshader` — crescent slash trails, impact rings,
   hit bursts, handgun tracers and ash puffs.
+
+## The Black Spiral (standalone Blender environment)
+
+`assets/environments/ink_stair/` holds **The Black Spiral** — a monochrome, ink-illustrated
+gothic cathedral-maze inspired by a pen-and-ink drawing of two interlocking fan staircases,
+wheel medallions, thorned crescents and floral filigree. It is authored and generated in
+**Blender** (headless Python), exported as a single GLB and wrapped in a self-contained
+playable Godot scene. It is **not** wired into the `main.gd` campaign; launch it directly:
+
+```powershell
+godot.exe --path . res://assets/environments/ink_stair/ink_stair.tscn
+```
+
+The scene reuses the game's real `HunterPlayer`, `BridgeGhoul`, `Hud`, `CheckpointMenu`,
+`CharacterMenu`, `GameSettings`, `GameAudio`, `PS2Post` and `CombatFX`, so the controls,
+five-hit chain, handgun, ultimate, lock-on, PSX filter (F2), character menu (C), rest /
+level-up screen, blood absorption, respawn, banners and ending card all behave as in the
+main game.
+
+### The route
+
+The level is one connected, looping descent toward the crown (north is −Z in Godot; the
+Blender source is built in X = east, Y = north, Z = up and exported as `(x, z, −y)`):
+
+- **Narthex → Threshold hub** — you start at `MARKER_Start_Gate` (`0, 0.12, 55.4`) before the
+  southern stair and climb into a round hub floored with a great wheel medallion; doors
+  open west into the **Cloister** ring and east into the **Scriptorium** nave, and north
+  through the threshold gate into the atrium.
+- **Atrium** — a vast open well framed by the two interlocking spiral staircases, the
+  slowly turning **Atrium Halo** of hanging lanterns, the checkpoint **dais** with its
+  rest flame (`MARKER_Checkpoint_Dais`, `0, 0.06, 7.4`) and a lily medallion on the floor.
+  The **inner stair** climbs east to the **gallery**, the **outer stair** climbs back west
+  to the **north landing**; both are walkable, as is the surrounding gallery ring. The
+  atrium's north wall opens above the landing onto the landing corridor, clear of the
+  stair rails. Falling into the atrium abyss returns you to the last safe ground.
+- **Gallery and landing** — the upper gallery circles the atrium and feeds the landing
+  corridor north. Doorways in the corridor's side walls open into the **west / east landing
+  chambers**, which in turn have doors into the maze's south row (so the gallery can be
+  bypassed through either chamber). The corridor opens into the **Hall of the Long
+  Margin**, a looping sunken maze of stone hedges: its west wall opens into a candle-lit
+  side room, and its east wall has two doors into a long **east annex hall** that loops
+  around the maze's east column.
+- **Cloister and Scriptorium (west / east wings)** — two looping side wings opening off
+  the hub, each with its own ghoul post and lantern-lit colonnade. The cloister's inner
+  court is open through the inner-wall doorway (with a devotional bench behind the
+  spire), and the scriptorium's north-east reading alcove is a normal furnished room
+  (desk, bench, candles). The upper loop corridors return to the atrium's west / east
+  gates and each has a doorway in its outer wall into a ground-level **vestry** (west and
+  east) with a credence table, bench and candles.
+- **Grand stair → Summit** — the maze's north door opens onto the grand stair rising to
+  the crown terrace. The summit floor meets the ramp top flush across the apron, with
+  short closure rails beside the mouth, so the way forward to the **Thorn Warden** boss
+  (`MARKER_Enemy_Summit_boss`, a scaled Bridge Ghoul with its own health pool and display
+  name) and the **Summit Crown** turning rose wheel behind the throne is unobstructed.
+  `MARKER_End_Crown` sits at (`0, 27.06, −74.4`); while the Warden lives the crown stays
+  sealed behind a felled note, and once it falls the ending card plays, **R** restarts.
+
+### Hooks and markers
+
+The GLB carries 118 `MARKER_*` empties, 153 `ENV_*` visual meshes, 66 `COL_*` static
+collision shapes (layer 1) and 6 `SPIN_*` spinner parts, all flat root nodes, parsed at
+load time by `ink_stair.gd` (`ink_stair_data.gd` holds the checklists and content tables).
+The level has no secret or lore-reading systems: the former lecterns, reliquaries and
+their markers, triggers, banners and dialogue overlay code have been removed.
+
+- **Start / end / checkpoint** — `MARKER_Start_Gate`, `MARKER_End_Crown`,
+  `MARKER_Checkpoint_Dais`.
+- **Enemies** — `MARKER_Enemy_<Area>_<kind>`: `Cloister_ghoul`, `Maze_ghoul`,
+  `Scriptorium_ghoul` (standard 112 HP Bridge Ghouls) and `Summit_boss` (the Thorn
+  Warden, 495 HP, 1.34× scale). The boss marker also carries the arena and crown seal.
+- **Lights** — `MARKER_Light_<Kind>[_tag]_NN` (111 markers: 42 Ember, 50 Lantern,
+  17 Moon, 2 Relic). `ink_stair.gd` builds one unshadowed `OmniLight3D` per marker and
+  keeps only the nearest 14 active to stay inside the Compatibility renderer's light
+  budget; specs and flicker live in `Data.LIGHTS`.
+- **Spinners** — `SPIN_AtriumHalo__*` and `SPIN_SummitCrown__*` rotate around their own
+  local Y axis at the speeds in `Data.SPINNERS`.
+
+### Rebuilding and QA
+
+The Blender source is layered under `assets/environments/ink_stair/blender/`:
+`builder.py` (mesh kit + material/export wrapper), `ink_layout.py` (all dimensions and
+coordinates), `ornaments.py` (wheel roses, thorn crescents, filigree), `ink_deco.py`,
+`parts_start.py` (narthex, hub, wings), `parts_atrium.py`, `parts_wings.py`,
+`parts_maze.py`, `parts_summit.py` and `build_ink_stair.py` (scene assembly, markers,
+colliders, preview renders, `.blend` + `.glb` export). With Blender 5.x on disk:
+
+```powershell
+& "J:\SteamLibrary\steamapps\common\Blender\blender.exe" --background --python `
+  "assets\environments\ink_stair\blender\build_ink_stair.py" -- --render
+```
+
+The build rewrites `ink_stair.blend` and `ink_stair.glb`; the trailing `-- --render`
+also refreshes the 9 EEVEE presentation renders in `previews/` (omit it for a fast
+geometry-only rebuild). Reimport the project afterwards
+(`godot.exe --headless --path . --import`). `previews/gameplay/` holds 28 in-engine
+captures taken by the scene's own screenshot director.
+
+The scene ships its own automated test and shot director (run through `ink_stair.tscn`
+with user arguments after `--`):
+
+```powershell
+# 153-check QA: node/marker/light/collision counts, expanded-layout collider/light
+# checks, 13 clear-doorway probes (landing chambers, east annex, vestries, court, alcove,
+# summit mouth), nearest-light budget, player start, 105 floor colliders, atrium abyss
+# reclaim, checkpoint heal + level-up, character menu pause, PSX toggle, respawn
+# resetting living ghouls, boss seal / kill / banner / ending / dissolve cleanup and the
+# restart binding.
+godot.exe --headless --path . res://assets/environments/ink_stair/ink_stair.tscn -- --inkstairtest
+
+# 28 gameplay screenshots (world, landing chambers, maze annexes, vestries, checkpoint,
+# menus, ending, wings).
+godot.exe --path . res://assets/environments/ink_stair/ink_stair.tscn -- --inkstairshots=C:\temp\ink_shots
+```
+
+The QA run backs up and restores `user://game_settings.cfg` around its PSX/rebind checks.
+`scripts/ghoul.gd` gained only additive tuning hooks for this scene (`max_hp`,
+`display_name`, `set_frozen`, `reset_enemy` returning to its spawn post, `died` /
+`freed` signals, and `frozen` halting AI and dissolve); its defaults and the main game's
+behaviour are unchanged.
 
 ## What is in the project
 
@@ -756,6 +876,11 @@ assets/music/          Hand-made score: castle3_song (title), castle1_song (expl
 assets/sfx/            Hand-made swings (attack1-4), dash, bullet_impact handgun shot,
                        enemyHit impact, footstep and the ui_menu_hover / ui_menu_confirm menu blips
 assets/fonts/          Cinzel, Cinzel Decorative, Cormorant Garamond (SIL OFL 1.1)
+assets/environments/ink_stair/
+                       The Black Spiral: standalone Blender-built ink-cathedral maze
+                       (ink_stair.blend, ink_stair.glb, blender/ generator scripts,
+                       ink_stair.gd orchestrator, ink_stair_data.gd tables,
+                       ink_stair_qa.gd test + shot director, previews/ + previews/gameplay/)
 ```
 
 ### PS2 presentation pass
