@@ -52,6 +52,10 @@ var ult_impact_time := 1.55
 # Negative means the handgun is holstered / hidden.
 var gun_shot_time := -1.0
 var gun_shot_duration := 0.44
+# Absorb / aim stance: the left hand points straight ahead in line with the
+# camera's gothic reticle while the body squares up behind it.
+var aiming := false
+var _aim_pose_w := 0.0
 
 # Scripted story poses (the cathedral parasite scene). Empty = normal play.
 var cutscene_name := ""
@@ -694,6 +698,12 @@ func cancel_gun_shot() -> void:
 		wield_gun.visible = false
 
 
+## Enters or leaves the left-hand-forward aim stance driven by the absorb
+## binding. The overlay eases in and out on top of locomotion in animate().
+func set_aiming(on: bool) -> void:
+	aiming = on
+
+
 ## Begins the ultimate pose sequence. `impact_time` is the moment the blade
 ## comes down (matches HunterPlayer.ULT_IMPACT_TIME).
 func start_ultimate(duration: float, impact_time: float) -> void:
@@ -1260,6 +1270,23 @@ func _apply_ultimate_pose(p: float) -> void:
 		m_blade_glow.emission_energy_multiplier = glow
 
 
+## Aim overlay applied on top of the locomotion pose: the left arm extends
+## straight ahead (the blood hand pointing along the reticle line), the torso
+## turns slightly left-shoulder-forward and the head stays on the target.
+func _apply_aim_pose(delta: float) -> void:
+	var target_w := 1.0 if aiming else 0.0
+	_aim_pose_w = lerpf(_aim_pose_w, target_w, 1.0 - exp(-delta * 12.0))
+	if _aim_pose_w <= 0.001:
+		return
+	var w := _aim_pose_w
+	var point_sl := Vector3(-1.50, 0.10, -0.10)
+	var point_el := Vector3(-0.07, 0.0, 0.04)
+	shoulder_l.rotation = shoulder_l.rotation.lerp(point_sl, w)
+	elbow_l.rotation = elbow_l.rotation.lerp(point_el, w)
+	torso.rotation.y = lerp_angle(torso.rotation.y, 0.20, w * 0.7)
+	head.rotation.y = lerp_angle(head.rotation.y, -0.16, w * 0.7)
+
+
 ## Sidearm overlay applied on top of the locomotion pose: snap the right arm
 ## up to aim, kick it with recoil on the shot frame, then ease it back down.
 func _apply_gun_pose() -> void:
@@ -1486,6 +1513,7 @@ func animate(delta: float, speed: float, on_floor: bool, vertical_velocity: floa
 	elbow_r.rotation.x = clampf(er, -1.7, 0.1)
 	elbow_l.rotation.z = 0.06
 	elbow_r.rotation.z = -0.06
+	_apply_aim_pose(delta)
 	_apply_gun_pose()
 
 	# ---- Coat tails, mantle and scarf ribbons -------------------------------

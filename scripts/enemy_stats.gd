@@ -1,0 +1,51 @@
+class_name EnemyStats
+extends Resource
+## Editable combat tuning for one enemy type. Every enemy instance reads these
+## values from a `.tres` file under `res://resource/enemies/`:
+##   - `max_hp`       vitality pool
+##   - `attack`       primary / light attack damage before the hunter's DEF
+##   - `heavy_attack` secondary / heavy attack damage before the hunter's DEF
+##   - `def`          defense rating applied to hunter damage
+##
+## Defense uses hyperbolic scaling:  atk × (C / (C + DEF))
+## Change `DEFENSE_C` below to retune the curve for every enemy and the hunter.
+
+## Hyperbolic defense constant C (default 100).
+const DEFENSE_C := 100.0
+
+@export_category("Identity")
+## Name shown on the boss HUD bar / death text.
+@export var display_name := "GHOUL"
+## Felled / boss banner text.
+@export var felled := "GHOUL SLAIN"
+## Bosses keep the top-centre HUD bar and cannot be drained.
+@export var boss := false
+
+@export_category("Vitality and Defense")
+## Maximum health.
+@export_range(1.0, 100000.0, 1.0) var max_hp := 112.0
+## Defense rating used in atk × (C / (C + DEF)).
+@export_range(0.0, 100000.0, 1.0) var def := 0.0
+
+@export_category("Attacks")
+## Primary attack damage.
+@export_range(0.0, 100000.0, 0.5) var attack := 20.0
+## Secondary / heavy attack damage.
+@export_range(0.0, 100000.0, 0.5) var heavy_attack := 26.0
+
+@export_category("Reward and Spawn")
+## Blood granted when a non-boss corpse is drained (or a boss is slain).
+@export_range(0, 1000000, 1) var blood_reward := 120
+## Uniform model scale multiplier used by spawned / placed instances.
+@export_range(0.1, 10.0, 0.01) var scale := 1.0
+
+
+## Hyperbolic defense: incoming damage after the target's DEF.
+##   mitigated = atk × (C / (C + DEF))
+static func mitigate(attack_power: float, defense: float) -> float:
+	var c := maxf(DEFENSE_C, 0.0)
+	var atk := maxf(attack_power, 0.0)
+	var def_value := maxf(defense, 0.0)
+	if c <= 0.0:
+		return atk
+	return atk * (c / (c + def_value))

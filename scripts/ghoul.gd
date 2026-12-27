@@ -1,10 +1,12 @@
 class_name BridgeGhoul
 extends CharacterBody3D
-## Procedural bridge ghoul. A hunched, ember-eyed undead that shambles along
-## the Moon Bridge — and off it, chasing the hunter along the path or up the
-## cathedral stair — rakes with its claws when the hunter comes close, flinches
-## under lighter blows, staggers under heavy ones and collapses into ash when
-## slain. All motion is procedural (no imported clips).
+## Procedural ghoul. A hunched, ember-eyed undead that shambles along the Moon
+## Bridge — and off it, chasing the hunter along the path or up the cathedral
+## stair — rakes with its claws when the hunter comes close, flinches under
+## lighter blows, staggers under heavy ones and collapses when slain. Normal
+## ghouls leave a drainable husk; bosses dissolve on death. Stats come from
+## res://resource/enemies/ghoul.tres (or thorn_warden.tres for the boss).
+## All motion is procedural (no imported clips).
 
 signal damaged(amount: float, world_pos: Vector3, step: int)
 signal died(ghoul: BridgeGhoul)
@@ -46,11 +48,20 @@ var spawn_point := Vector3(0.0, 0.05, -27.0)
 var home_yaw := 0.0
 
 var hp := MAX_HP
-## Per-instance tuning hooks (defaults keep the bridge ghoul's behaviour).
-## The Black Spiral scales its enemies by raising `max_hp` before `_ready`
-## and naming them through `display_name`.
+## Per-instance stats (loaded from resource/enemies/*.tres by the spawners).
+## Defaults mirror ghoul.tres so a bare BridgeGhoul.new() still works in tests.
+var stats: EnemyStats = null
 var max_hp := MAX_HP
-var display_name := "BRIDGE GHOUL"
+var display_name := "GHOUL"
+var attack := 20.0
+var heavy_attack := 26.0
+var defense := 0.0
+var blood_reward := 120
+var boss := false
+var felled_text := "GHOUL SLAIN"
+## Slain non-boss ghouls hold their shape until the hunter drains their blood
+## (or a boss dissolves on its own); once harvested they crumble into ash.
+var harvested := false
 var state: int = State.IDLE
 var state_time := 0.0
 var attack_variant := 0
@@ -94,6 +105,7 @@ var m_claw: StandardMaterial3D
 var m_hair: StandardMaterial3D
 var m_eye: StandardMaterial3D
 var flash_mats: Array = []
+var world_bar: EnemyWorldBar = null
 
 var _t := 0.0
 var _phase := 0.0
@@ -125,6 +137,11 @@ func _ready() -> void:
 	_build_model()
 	_cur = _rest_pose(0.0)
 	_apply_pose(_cur)
+
+	world_bar = EnemyWorldBar.new()
+	world_bar.position = Vector3(0.0, 2.18, 0.0)
+	add_child(world_bar)
+	_update_world_bar()
 
 	global_position = spawn_point
 	model.rotation.y = home_yaw
@@ -297,6 +314,24 @@ func _build_leg(side: float) -> Dictionary:
 		MeshKit.cone(kn, 0.018, 0.10, Vector3((float(ti) - 1.0) * 0.042, -0.455, 0.21), m_claw, Vector3(PI * 0.5, 0, 0), 4, "ToeClaw")
 	return {"th": th, "kn": kn}
 
+## Copies editable resource stats onto this instance. Called by spawners before
+## the ghoul enters the tree (and safe to call again at runtime).
+func apply_stats(res: EnemyStats) -> void:
+	if res == null:
+		return
+	stats = res
+	max_hp = maxf(res.max_hp, 1.0)
+	hp = max_hp
+	display_name = res.display_name
+	attack = maxf(res.attack, 0.0)
+	heavy_attack = maxf(res.heavy_attack, 0.0)
+	defense = maxf(res.def, 0.0)
+	blood_reward = maxi(res.blood_reward, 0)
+	boss = res.boss
+	felled_text = res.felled
+	_update_world_bar()
+
+
 ## Holds or releases the enemy for the ultimate's frozen camera sequence.
 func set_frozen(on: bool) -> void:
 	frozen = on
@@ -304,6 +339,10 @@ func set_frozen(on: bool) -> void:
 
 func is_alive() -> bool:
 	return state != State.DEAD and hp > 0.0
+
+
+func is_boss() -> bool:
+	return boss
 
 
 func get_bar_ratio() -> float:
@@ -318,11 +357,50 @@ func get_enemy_name() -> String:
 	return display_name
 
 
+func get_felled_text() -> String:
+	return felled_text
+
+
+func get_blood_reward() -> int:
+	return blood_reward
+
+
+## Attack damage for the telegraphed variant (0 = light, 1 = heavy).
+func get_attack_damage(variant: int = 0) -> float:
+	return attack if variant == 0 else heavy_attack
+
+
+## True while a slain, non-boss ghoul lies whole and its blood can be drawn.
+func can_harvest() -> bool:
+	return state == State.DEAD and not harvested and not boss and not _dissolve_started
+
+
+func get_harvest_point() -> Vector3:
+	return global_position + Vector3(0.0, 0.65, 0.0)
+
+
+## Called when the hunter finishes absorbing the corpse's blood: the husk
+## immediately begins crumbling to ash.
+func mark_harvested() -> void:
+	if state != State.DEAD or boss:
+		return
+	harvested = true
+	death_time = maxf(death_time, DISSOLVE_START)
+
+
+func _update_world_bar() -> void:
+	if world_bar == null:
+		return
+	world_bar.set_ratio(get_bar_ratio())
+	world_bar.set_bar_visible(not boss and is_alive())
+
+
 func _target_valid() -> bool:
 	return player != null and is_instance_valid(player) and not player.input_locked
 
 
 func _process(delta: float) -> void:
+	_update_world_bar()
 	if frozen:
 		return
 	if flash > 0.0:
@@ -499,7 +577,7 @@ func _do_attack_hit(fwd: Vector3, cfg: Dictionary) -> void:
 	var ang := rad_to_deg(fwd.angle_to(to.normalized())) if d > 0.05 else 0.0
 	if ang > rad_to_deg(ATTACK_HALF_ARC):
 		return
-	var dealt: bool = player.take_damage(float(cfg["damage"]), global_position)
+	var dealt: bool = player.take_damage(get_attack_damage(attack_variant), global_position)
 	if dealt:
 		attacks_landed += 1
 	else:
@@ -529,17 +607,19 @@ func _recover_if_fallen() -> void:
 func take_damage(amount: float, hit_dir: Vector3, step: int) -> float:
 	if state == State.DEAD or hp <= 0.0:
 		return 0.0
-	hp = maxf(0.0, hp - amount)
+	var dealt := EnemyStats.mitigate(amount, defense)
+	hp = maxf(0.0, hp - dealt)
 	flash = 1.0
 	bar_timer = 4.5
+	_update_world_bar()
 	var flat := Vector3(hit_dir.x, 0.0, hit_dir.z)
 	if flat.length() > 0.001:
 		flat = flat.normalized()
 	var pos := global_position + Vector3(0.0, 1.15, 0.0) - flat * 0.2
-	damaged.emit(amount, pos, step)
+	damaged.emit(dealt, pos, step)
 	if hp <= 0.0:
 		_enter_death(flat)
-		return amount
+		return dealt
 	var heavy := step >= 4
 	if heavy or state != State.ATTACK:
 		if state == State.ATTACK:
@@ -551,7 +631,7 @@ func take_damage(amount: float, hit_dir: Vector3, step: int) -> float:
 		knock = flat * kb
 		var facing := Vector3(sin(model.rotation.y), 0.0, cos(model.rotation.y))
 		_stagger_side = 1.0 if facing.cross(flat).y >= 0.0 else -1.0
-	return amount
+	return dealt
 
 
 func _enter_death(hit_dir: Vector3) -> void:
@@ -561,8 +641,10 @@ func _enter_death(hit_dir: Vector3) -> void:
 	knock = hit_dir * 3.4
 	attack_cooldown = 99.0
 	_dissolve_started = false
+	harvested = false
 	var facing := Vector3(sin(model.rotation.y), 0.0, cos(model.rotation.y))
 	_death_sign = 1.0 if facing.cross(hit_dir).y >= 0.0 else -1.0
+	_update_world_bar()
 	died.emit(self)
 
 
@@ -574,6 +656,7 @@ func reset_enemy() -> void:
 	state = State.IDLE
 	state_time = 0.0
 	hp = max_hp
+	harvested = false
 	knock = Vector3.ZERO
 	velocity = Vector3.ZERO
 	global_position = spawn_point
@@ -592,6 +675,7 @@ func reset_enemy() -> void:
 	m_eye.emission_energy_multiplier = 5.0
 	if eye_light != null:
 		eye_light.light_energy = 0.85
+	_update_world_bar()
 
 
 func _update_animation(delta: float, dist: float) -> void:
@@ -874,8 +958,9 @@ func _physics_dead(delta: float) -> void:
 	if eye_light != null:
 		eye_light.light_energy = eye_e * 0.8
 
-	# Dissolve into drifting ash embers.
-	if death_time >= DISSOLVE_START:
+	# Normal ghouls lie whole until drained; bosses and drained husks dissolve
+	# into drifting ash embers.
+	if (harvested or boss) and death_time >= DISSOLVE_START:
 		if not _dissolve_started:
 			_dissolve_started = true
 			if fx_parent != null and is_instance_valid(fx_parent):

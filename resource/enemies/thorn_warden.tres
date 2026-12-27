@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="EnemyStats" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/enemy_stats.gd" id="1_stats"]
+
+[resource]
+script = ExtResource("1_stats")
+display_name = "THE THORN WARDEN"
+felled = "THE THORN WARDEN FALLS"
+boss = true
+max_hp = 330.0
+def = 25.0
+attack = 20.0
+heavy_attack = 26.0
+blood_reward = 420
+scale = 1.34

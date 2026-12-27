@@ -51,6 +51,9 @@ const CHECKPOINT_HEIGHT := 2.8
 const HARVEST_RANGE := 3.8
 const HARVEST_HEIGHT := 2.8
 const HARVEST_DURATION := 1.35
+## Editable enemy stat resources (HP / attack / DEF live under resource/enemies).
+const GHOUL_STATS_PATH := "res://resource/enemies/ghoul.tres"
+const SCORPION_STATS_PATH := "res://resource/enemies/dune_scorpion.tres"
 const LEVEL_UP_COST_BASE := 45
 const LEVEL_UP_COST_STEP := 20
 const STAT_IDS := ["str", "dex", "con"]
@@ -126,7 +129,7 @@ var _dialogue_line: DialogueLine
 var _dialogue_busy := false
 var _dialogue_active := false
 var _harvest_fx: BloodHarvestFX
-var _harvest_target: DesertScorpion = null
+var _harvest_target: Node3D = null
 var _harvest_progress := 0.0
 var _blood := 0
 var _level := 1
@@ -378,6 +381,9 @@ func _spawn_ghouls() -> void:
 func _spawn_ghoul() -> BridgeGhoul:
 	var ghoul := BridgeGhoul.new()
 	ghoul.name = "BridgeGhoul"
+	var res := load(GHOUL_STATS_PATH) as EnemyStats
+	if res != null:
+		ghoul.apply_stats(res)
 	ghoul.player = player
 	ghoul.fx_parent = fx_root
 	ghoul.spawn_point = GHOUL_SPAWN
@@ -472,6 +478,9 @@ func _spawn_scorpions() -> void:
 func _spawn_scorpion(world_pos: Vector3, home_yaw: float = 0.0) -> DesertScorpion:
 	var s := DesertScorpion.new()
 	s.name = "DuneScorpion%d" % scorpions.size()
+	var res := load(SCORPION_STATS_PATH) as EnemyStats
+	if res != null:
+		s.apply_stats(res)
 	s.player = player
 	s.fx_parent = fx_root
 	s.spawn_point = world_pos
@@ -518,7 +527,7 @@ func _restore_scorpions(saved: Array) -> void:
 		s.reset_enemy(false)
 		if bool(entry.get("emerged", true)):
 			s.emerge(true)
-		s.hp = clampf(float(entry.get("hp", DesertScorpion.MAX_HP)), 1.0, DesertScorpion.MAX_HP)
+		s.hp = clampf(float(entry.get("hp", s.max_hp)), 1.0, s.max_hp)
 		s.bar_timer = 0.0
 		s.passive = false
 		index += 1
@@ -552,6 +561,10 @@ func _process(delta: float) -> void:
 	_combat_music_hold = maxf(0.0, _combat_music_hold - delta)
 	audio.set_combat((_engaged_ghoul_for_bar() != null or _combat_music_hold > 0.0) \
 		and not _ending_started and not _cutscene_running and not _dialogue_active)
+	if is_instance_valid(hud) and _chapter != CHAPTER_DESERT:
+		# The Pale Shore refreshes the on-blood state in its harvest pass;
+		# elsewhere only the searching sight is shown.
+		hud.set_aim_state(player.is_aiming(), false)
 
 	if _chapter == CHAPTER_DESERT:
 		_update_desert(delta)
@@ -582,6 +595,7 @@ func _update_desert(delta: float) -> void:
 	if _final_ending or _dialogue_active or _ending_started or _cutscene_running or _rest_menu_open:
 		hud.set_interact_prompt(false)
 		hud.set_harvest_prompt(false)
+		hud.set_aim_state(false, false)
 		if _harvest_fx != null and _harvest_fx.is_active():
 			_cancel_harvest()
 		return
@@ -629,6 +643,13 @@ func _apply_player_stats() -> void:
 
 func _level_up_cost() -> int:
 	return LEVEL_UP_COST_BASE + maxi(0, _level - 1) * LEVEL_UP_COST_STEP
+
+
+## Live HP / ATK / DEF shown in the Vigil Flame upgrade menu's Base Stats panel.
+func _rest_base_stats() -> Dictionary:
+	if is_instance_valid(player) and player.stats != null:
+		return {"hp": player.max_hp, "atk": player.stats.atk, "def": player.stats.def}
+	return {}
 
 
 func _refresh_progress_hud() -> void:
@@ -698,7 +719,7 @@ func _open_checkpoint_menu() -> void:
 	if is_instance_valid(audio):
 		audio.play_ui_confirm()
 	if is_instance_valid(rest_menu):
-		rest_menu.open(_level, _blood, _stats, _level_up_cost())
+		rest_menu.open(_level, _blood, _stats, _level_up_cost(), _rest_base_stats())
 	_sync_combat_hud()
 
 
@@ -730,7 +751,7 @@ func _on_checkpoint_level_up_requested(stat_id: String) -> void:
 	_apply_player_stats()
 	_refresh_progress_hud()
 	if is_instance_valid(rest_menu):
-		rest_menu.refresh(_level, _blood, _stats, _level_up_cost())
+		rest_menu.refresh(_level, _blood, _stats, _level_up_cost(), _rest_base_stats())
 	if is_instance_valid(audio):
 		audio.play_ui_confirm()
 	if is_instance_valid(hud):
@@ -833,11 +854,15 @@ func _update_harvest(delta: float) -> void:
 		return
 	if player.input_locked:
 		_cancel_harvest()
+		hud.set_aim_state(false, false)
 		return
-	var best: DesertScorpion = null
+	var best: Node3D = null
 	var best_d := HARVEST_RANGE
-	for s in scorpions:
-		if not is_instance_valid(s) or not s.can_harvest():
+	for e in _active_enemies():
+		if not is_instance_valid(e) or not e.has_method("can_harvest") or not e.can_harvest():
+			continue
+		var s := e as Node3D
+		if s == null:
 			continue
 		var to_s := s.global_position - player.global_position
 		if absf(to_s.y) > HARVEST_HEIGHT:
@@ -846,6 +871,8 @@ func _update_harvest(delta: float) -> void:
 		if flat <= best_d:
 			best = s
 			best_d = flat
+	var aimed: bool = best != null and player.is_aiming_at(best.get_harvest_point())
+	hud.set_aim_state(player.is_aiming(), aimed)
 	var key_text := GameSettings.binding_hint_text("harvest").to_upper()
 	if best == null:
 		if _harvest_target != null or _harvest_progress > 0.0 or (_harvest_fx != null and _harvest_fx.is_active()):
@@ -858,7 +885,7 @@ func _update_harvest(delta: float) -> void:
 		_harvest_progress = 0.0
 		if _harvest_fx != null:
 			_harvest_fx.stop()
-	if Input.is_action_pressed("harvest"):
+	if aimed:
 		_harvest_progress = minf(1.0, _harvest_progress + delta / HARVEST_DURATION)
 		var hand_pos := player.global_position + Vector3(0.0, 1.15, 0.0)
 		if is_instance_valid(player.model) and player.model.hand_l != null:
@@ -875,10 +902,12 @@ func _update_harvest(delta: float) -> void:
 		_harvest_progress = 0.0
 		if _harvest_fx != null:
 			_harvest_fx.stop()
-		hud.set_harvest_prompt(true, "HOLD %s  ·  ABSORB BLOOD" % key_text, 0.0)
+		var prompt := "AIM AT THE BLOOD" if player.is_aiming() \
+			else "HOLD %s  ·  AIM AT THE BLOOD" % key_text
+		hud.set_harvest_prompt(true, prompt, 0.0)
 
 
-func _finish_harvest(target: DesertScorpion) -> void:
+func _finish_harvest(target: Node3D) -> void:
 	var was_target := target
 	_harvest_target = null
 	_harvest_progress = 0.0
@@ -886,13 +915,17 @@ func _finish_harvest(target: DesertScorpion) -> void:
 		_harvest_fx.stop()
 	if is_instance_valid(hud):
 		hud.set_harvest_prompt(false)
-	if not is_instance_valid(was_target) or not was_target.can_harvest():
+	if not is_instance_valid(was_target) or not was_target.has_method("can_harvest") \
+			or not was_target.can_harvest():
 		return
+	var reward := 0
+	if was_target.has_method("get_blood_reward"):
+		reward = int(was_target.get_blood_reward())
 	was_target.mark_harvested()
-	_blood += DesertScorpion.BLOOD_REWARD
+	_blood += reward
 	_refresh_progress_hud()
 	if is_instance_valid(hud):
-		hud.show_felled_note("BLOOD ABSORBED  ·  +%d" % DesertScorpion.BLOOD_REWARD)
+		hud.show_felled_note("BLOOD ABSORBED  ·  +%d" % reward)
 	if is_instance_valid(audio):
 		audio.play_ui_confirm()
 
@@ -1747,7 +1780,7 @@ func _restore_ghouls(saved: Array) -> void:
 		g.global_position = entry.get("pos", GHOUL_SPAWN)
 		g.velocity = Vector3.ZERO
 		g.model.rotation.y = float(entry.get("yaw", 0.0))
-		g.hp = clampf(float(entry.get("hp", BridgeGhoul.MAX_HP)), 1.0, BridgeGhoul.MAX_HP)
+		g.hp = clampf(float(entry.get("hp", g.max_hp)), 1.0, g.max_hp)
 		g.state = BridgeGhoul.State.IDLE
 		g.state_time = 0.0
 		g.attack_cooldown = 1.0
@@ -1797,14 +1830,14 @@ func _on_ghoul_damaged(amount: float, world_pos: Vector3, step: int, _ghoul: Bri
 		audio.play_enemy_hit(world_pos)
 
 
-func _on_ghoul_died(_ghoul: BridgeGhoul) -> void:
+func _on_ghoul_died(ghoul: BridgeGhoul) -> void:
 	_ghoul_slain = true
-	if is_instance_valid(hud):
-		hud.show_felled_note("BRIDGE GHOUL SLAIN")
+	# Non-boss ghouls leave a drainable husk: no automatic blood or slain note.
+	# Hold the absorb binding beside the body to bank its blood and dissolve it.
 	if is_instance_valid(audio):
-		audio.play_ghoul_death(_ghoul.global_position)
+		audio.play_ghoul_death(ghoul.global_position)
 	# Let the combat score carry the death animation before easing back.
-	_combat_music_hold = 3.6
+	_combat_music_hold = maxf(_combat_music_hold, 2.4)
 	# Felling the ghoul is what parts the doors of Chaythe.
 	if _unlock_delay < 0.0 and not world.gate_unlocked:
 		_unlock_delay = GATE_UNLOCK_DELAY
@@ -1867,12 +1900,15 @@ func _on_scorpion_freed(scorpion: DesertScorpion) -> void:
 func _engaged_ghoul_for_bar() -> Node3D:
 	if _ending_started or _cutscene_running or _dialogue_active or _final_ending:
 		return null
-	if player._lock_active():
+	if player._lock_active() and player.lock_target != null \
+			and player.lock_target.has_method("is_boss") and player.lock_target.is_boss():
 		return player.lock_target
 	var best: Node3D = null
 	var best_d := 17.0
 	for g in _active_enemies():
 		if not is_instance_valid(g) or not g.is_alive():
+			continue
+		if not g.has_method("is_boss") or not g.is_boss():
 			continue
 		var d := player.global_position.distance_to(g.global_position)
 		var engaged: bool = g.bar_timer > 0.0 or g.state == BridgeGhoul.State.ATTACK \
@@ -3337,8 +3373,12 @@ func _run_combattest() -> void:
 	await get_tree().process_frame
 	if hud.combat_overlay == null or hud.combat_overlay._lock_target != ghoul:
 		failures.append("HUD lock reticle was not attached to the locked ghoul")
-	if not is_instance_valid(hud.enemy_root) or not hud._enemy_bar_show:
-		failures.append("enemy vitality bar did not appear while locked on")
+	# Non-boss ghouls use their floating world-space hp bar above the model,
+	# never the top-centre boss bar.
+	if hud._enemy_bar_show:
+		failures.append("top-centre boss bar appeared for a non-boss ghoul")
+	if ghoul.world_bar == null or not ghoul.world_bar.is_bar_visible():
+		failures.append("ghoul world-space hp bar did not appear while alive")
 
 	# ---- 2. Ghoul walks up and attacks, lowering the hunter's vitality ------
 	if player._lock_active():
@@ -3539,6 +3579,8 @@ func _run_combattest() -> void:
 		failures.append("HUD lock reticle stayed attached after the ghoul died")
 	if hud._enemy_bar_show:
 		failures.append("enemy vitality bar stayed up after the ghoul died")
+	if ghoul.world_bar != null and ghoul.world_bar.is_bar_visible():
+		failures.append("world-space hp bar stayed visible over the dead ghoul")
 
 	if failures.is_empty():
 		print("[combattest] PASS - HUD layout ok (no title/hint panel, vitality top-left, lock-on prompt near ghoul hides on lock); lock-on acquired (yaw err %.3f rad); ghoul hit hunter for %.0f; ghoul left the bridge to chase; dodge i-frames negated a blow; roll->sprint instant (%.2fs at %.1f m/s); chain %s dealt %s, spawned %d numbers, %d swing + %d impact sfx, combat score active, felled the ghoul and reached its death pose" % [yaw_err, hp_lost, roll_t, exit_speed, str(player.attack_log), str(damages), nums_after - nums_before, swings_heard, impacts_heard])
@@ -3844,8 +3886,8 @@ func _run_charactertest() -> void:
 		if player.stats == null:
 			failures.append("hunter has no PlayerStats resource")
 		else:
-			if absf(player.stats.atk - (player.stats.base_atk + player.stats.bonus_atk)) > 0.001 or absf(player.stats.atk - 110.0) > 0.001:
-				failures.append("ATK is %.2f (base %.2f + bonus %.2f) instead of 100 + 10 from STR 12" % [player.stats.atk, player.stats.base_atk, player.stats.bonus_atk])
+			if absf(player.stats.atk - (player.stats.base_atk + player.stats.bonus_atk)) > 0.001 or absf(player.stats.atk - 102.0) > 0.001:
+				failures.append("ATK is %.2f (base %.2f + bonus %.2f) instead of 100 + 2 from STR 12" % [player.stats.atk, player.stats.base_atk, player.stats.bonus_atk])
 			if absf(player.stats.hp - (player.stats.base_hp + player.stats.bonus_hp)) > 0.001 or absf(player.stats.hp - 100.0) > 0.001 or absf(player.max_hp - 100.0) > 0.001:
 				failures.append("HP is %.2f (base %.2f + bonus %.2f), max_hp %.2f instead of 100 + 0" % [player.stats.hp, player.stats.base_hp, player.stats.bonus_hp, player.max_hp])
 			if absf(player.stats.def - (player.stats.base_def + player.stats.bonus_def)) > 0.001:
@@ -3856,8 +3898,8 @@ func _run_charactertest() -> void:
 				failures.append("CRIT DMG is %.2f instead of %.2f" % [player.stats.crit_dmg, PlayerStats.BASE_CRIT_DMG])
 			if player.stats.level != 3:
 				failures.append("PlayerStats level is %d instead of 3" % player.stats.level)
-			if absf(player.strike_damage(1) - 15.4) > 0.01 or absf(player.strike_damage(5) - 37.4) > 0.01:
-				failures.append("ATK 110 strike damage reads %.2f / %.2f instead of 15.4 / 37.4" % [player.strike_damage(1), player.strike_damage(5)])
+			if absf(player.strike_damage(1) - 14.28) > 0.01 or absf(player.strike_damage(5) - 34.68) > 0.01:
+				failures.append("ATK 102 strike damage reads %.2f / %.2f instead of 14.28 / 34.68" % [player.strike_damage(1), player.strike_damage(5)])
 		# Talents data: four paths in left-to-right order on the curved arc.
 		if CharacterMenu.TALENTS.size() != 4:
 			failures.append("Talents defined %d paths instead of 4" % CharacterMenu.TALENTS.size())
@@ -3944,17 +3986,18 @@ func _run_charactertest() -> void:
 				failures.append("Weapon tab did not switch the hunter to the weapon stance (got '%s')" % hunter.showcase_name)
 			if hunter.wield_sword == null or not hunter.wield_sword.visible or hunter.sword_rig.visible:
 				failures.append("Weapon tab did not draw the greatsword in the hunter's hand")
-			# Weapon page damage readouts follow the hunter's live ATK (110 here:
-			# 14/17/21/26/34 base strikes scale to 15/19/23/29/37).
-			var expect_weapon := ["15", "19", "23", "29", "37"]
+			# Weapon page damage readouts follow the hunter's live ATK (102 here:
+			# 14/17/21/26/34 base strikes scale to 14.28/17.34/21.42/26.52/34.68,
+			# which round to 14/17/21/27/35).
+			var expect_weapon := ["14", "17", "21", "27", "35"]
 			if character_menu._weapon_dmg_labels.size() != 5:
 				failures.append("Weapon page listed %d strike damage values instead of 5" % character_menu._weapon_dmg_labels.size())
 			else:
 				for wi in range(5):
 					if character_menu._weapon_dmg_labels[wi].text != expect_weapon[wi]:
-						failures.append("Weapon page strike %d reads %s instead of %s at ATK 110" % [wi + 1, character_menu._weapon_dmg_labels[wi].text, expect_weapon[wi]])
-			if character_menu._weapon_dmg_chip == null or character_menu._weapon_dmg_chip.text != "15 – 37":
-				failures.append("Weapon page damage chip reads '%s' instead of 15 - 37 at ATK 110" % (character_menu._weapon_dmg_chip.text if character_menu._weapon_dmg_chip != null else "<null>"))
+						failures.append("Weapon page strike %d reads %s instead of %s at ATK 102" % [wi + 1, character_menu._weapon_dmg_labels[wi].text, expect_weapon[wi]])
+			if character_menu._weapon_dmg_chip == null or character_menu._weapon_dmg_chip.text != "14 – 35":
+				failures.append("Weapon page damage chip reads '%s' instead of 14 – 35 at ATK 102" % (character_menu._weapon_dmg_chip.text if character_menu._weapon_dmg_chip != null else "<null>"))
 			_check_character_tab_visibility(character_menu, 1, failures)
 			await get_tree().create_timer(0.85).timeout
 			var pos_weapon: Vector3 = cam.global_position
@@ -6050,18 +6093,24 @@ func _run_deserttest() -> void:
 		s0.passive = true
 		await _wait_frames(2)
 		_sync_combat_hud()
-		if hud.enemy_name.text != "DUNE SCORPION":
-			failures.append("enemy bar title is not DUNE SCORPION ('%s')" % hud.enemy_name.text)
-		if not hud._enemy_bar_show:
-			failures.append("enemy bar did not show for the locked scorpion")
+		# Non-boss enemies use the floating world-space bar above the model,
+		# never the top-centre boss bar.
+		if hud._enemy_bar_show:
+			failures.append("top-centre enemy bar showed for a non-boss scorpion")
+		if s0.world_bar == null or not s0.world_bar.is_bar_visible():
+			failures.append("scorpion world-space hp bar did not show while alive")
 		var hp_before := s0.hp
 		s0.take_damage(14.0, Vector3(0.0, 0.0, -1.0), 1)
 		await _wait_frames(2)
 		if s0.hp >= hp_before:
 			failures.append("scorpion took no damage")
 		_sync_combat_hud()
-		if not hud._enemy_bar_show:
-			failures.append("enemy bar vanished while the scorpion lived")
+		if hud._enemy_bar_show:
+			failures.append("top-centre enemy bar showed after damaging a non-boss")
+		if s0.world_bar == null or not s0.world_bar.is_bar_visible():
+			failures.append("world-space hp bar vanished while the scorpion lived")
+		if s0.world_bar != null and absf(s0.world_bar.get_ratio() - s0.get_bar_ratio()) > 0.02:
+			failures.append("world-space hp bar did not follow scorpion health")
 		# The felled note is a persistent label reused by many events, so record
 		# what it held before the kill and assert the death did not write a new
 		# "slain" message over it.
@@ -6081,6 +6130,8 @@ func _run_deserttest() -> void:
 			husk_t += get_physics_process_delta_time()
 		if not is_instance_valid(s0) or not s0.can_harvest():
 			failures.append("unharvested scorpion husk did not persist")
+		if is_instance_valid(s0) and s0.world_bar != null and s0.world_bar.is_bar_visible():
+			failures.append("world-space hp bar stayed visible over the dead scorpion")
 		if scorpions.size() != DesertBuilder.SCORPION_SPOTS.size():
 			failures.append("unharvested scorpion left the roster (size=%d)" % scorpions.size())
 		if is_instance_valid(s0):
@@ -6094,9 +6145,34 @@ func _run_deserttest() -> void:
 			player.restore_full_health()
 			player.input_locked = false
 			await _wait_frames(8)
+			# Off the blood-suck point, holding absorb must not draw blood.
+			var suck_point := s0.get_harvest_point()
+			Input.action_press("harvest")
+			var off_t := 0.0
+			while off_t < 0.55:
+				await get_tree().physics_frame
+				off_t += get_physics_process_delta_time()
+			if _blood != 0 or _harvest_progress > 0.0 or not s0.can_harvest():
+				failures.append("holding absorb away from the blood-suck point drained the husk (blood=%d progress=%.2f)" % [_blood, _harvest_progress])
+			if player.is_aiming_at(suck_point):
+				failures.append("test setup accidentally aimed at the husk before aiming")
+			# Aiming at the blood-suck point lights the gothic hitmarker, draws
+			# the camera in, points the left hand and lets the binding drain.
+			player.aim_camera_at(suck_point)
+			for _aim_i in range(12):
+				await get_tree().physics_frame
+			if not player.is_aiming() or not player.is_aiming_at(suck_point):
+				failures.append("aiming at the blood-suck point did not line up the reticle (aiming=%s)" % str(player.is_aiming()))
+			if hud.combat_overlay == null or hud.combat_overlay.aim_blood_flashes <= 0:
+				failures.append("gothic hitmarker did not lock onto the blood-suck point")
+			if player.camera.fov >= 62.0 or player.spring_dist >= 5.1:
+				failures.append("holding absorb did not zoom the camera in (fov=%.2f spring=%.2f)" % [player.camera.fov, player.spring_dist])
+			if player.model.shoulder_l.rotation.x > -1.0:
+				failures.append("aim stance did not point the left hand forward (sl.x=%.2f)" % player.model.shoulder_l.rotation.x)
+			if player._shoulder_x < HunterPlayer.AIM_SHOULDER * 0.8:
+				failures.append("aim stance did not slide the camera over the right shoulder (%.2f)" % player._shoulder_x)
 			var saw_drain := false
 			var saw_hand_link := false
-			Input.action_press("harvest")
 			var harvest_t := 0.0
 			while is_instance_valid(s0) and _blood == 0 and harvest_t < HARVEST_DURATION + 1.5:
 				await get_tree().physics_frame
@@ -6163,10 +6239,34 @@ func _run_deserttest() -> void:
 	_on_menu_save_requested(0)
 	if SaveSystem.slot_count() != slots_rest:
 		failures.append("save was allowed while resting at the flame")
+	# Upgrade menu mirrors the gothic level-up ledger: Level / Blood Held /
+	# Blood Needed on the left, Base Stats (HP / ATK / DEF) on the right, and
+	# three attributes that preview their gain before Confirm spends the blood.
+	if rest_menu._level_name_label.text != "Level" or rest_menu._blood_name_label.text != "Blood Held" or rest_menu._cost_name_label.text != "Blood Needed":
+		failures.append("upgrade menu ledger labels read '%s' / '%s' / '%s'" % [rest_menu._level_name_label.text, rest_menu._blood_name_label.text, rest_menu._cost_name_label.text])
+	if rest_menu._level_label.text != "1" or rest_menu._level_preview.text != "2":
+		failures.append("upgrade menu level preview reads '%s -> %s' instead of 1 -> 2" % [rest_menu._level_label.text, rest_menu._level_preview.text])
+	if rest_menu._blood_label.text != "45" or rest_menu._blood_preview.text != "0" or rest_menu._cost_label.text != "45":
+		failures.append("upgrade menu blood rows read '%s -> %s' / needed '%s' instead of 45 -> 0 / 45" % [rest_menu._blood_label.text, rest_menu._blood_preview.text, rest_menu._cost_label.text])
+	if rest_menu._base_rows["hp"]["name"].text != "HP" or rest_menu._base_rows["atk"]["name"].text != "ATK" or rest_menu._base_rows["def"]["name"].text != "DEF":
+		failures.append("upgrade menu base stat rows are not HP / ATK / DEF")
+	if rest_menu._hp_label.text != "100" or rest_menu._atk_label.text != "100" or rest_menu._def_label.text != "0":
+		failures.append("upgrade menu base stats read HP %s / ATK %s / DEF %s instead of 100 / 100 / 0" % [rest_menu._hp_label.text, rest_menu._atk_label.text, rest_menu._def_label.text])
+	if rest_menu._rows.size() != 3:
+		failures.append("upgrade menu lists %d attributes instead of 3" % rest_menu._rows.size())
+	# STR previews +1 ATK; CON previews +5 HP and +1 DEF.
+	rest_menu._select(0)
+	if rest_menu._rows[0]["preview"].text != "11" or rest_menu._atk_preview.text != "101" or rest_menu._hp_preview.text != "100" or rest_menu._def_preview.text != "0":
+		failures.append("STR preview reads %s / ATK %s / HP %s / DEF %s instead of 11 / 101 / 100 / 0" % [rest_menu._rows[0]["preview"].text, rest_menu._atk_preview.text, rest_menu._hp_preview.text, rest_menu._def_preview.text])
+	rest_menu._select(2)
+	if rest_menu._rows[2]["preview"].text != "11" or rest_menu._hp_preview.text != "105" or rest_menu._def_preview.text != "1" or rest_menu._atk_preview.text != "100":
+		failures.append("CON preview reads %s / HP %s / DEF %s / ATK %s instead of 11 / 105 / 1 / 100" % [rest_menu._rows[2]["preview"].text, rest_menu._hp_preview.text, rest_menu._def_preview.text, rest_menu._atk_preview.text])
 	# Offer the banked blood to DEXTERITY (index 1): 45 blood buys level 2.
 	rest_menu._select(1)
 	if rest_menu._selected != 1:
 		failures.append("checkpoint menu could not select DEXTERITY")
+	if rest_menu._rows[1]["preview"].text != "11" or rest_menu._hp_preview.text != "100" or rest_menu._atk_preview.text != "100":
+		failures.append("DEX preview should leave base HP / ATK unchanged and show DEX 11")
 	rest_menu._request_level_up()
 	if _level != 2 or int(_stats.get("dex", 0)) != 11 or _blood != 0:
 		failures.append("offering blood did not raise DEX/level (level=%d dex=%d blood=%d)" % [_level, int(_stats.get("dex", 0)), _blood])
@@ -6181,8 +6281,10 @@ func _run_deserttest() -> void:
 		failures.append("level-up did not raise PlayerStats level to 2 (got %d)" % player.stats.level)
 	if _level_up_cost() != LEVEL_UP_COST_BASE + LEVEL_UP_COST_STEP:
 		failures.append("level-up cost did not rise after levelling (%d)" % _level_up_cost())
-	if rest_menu._blood_label.text != "BLOOD  0" or rest_menu._level_label.text != "SOUL LEVEL  2":
-		failures.append("checkpoint menu did not refresh after levelling ('%s' / '%s')" % [rest_menu._blood_label.text, rest_menu._level_label.text])
+	if rest_menu._level_label.text != "2" or rest_menu._level_preview.text != "2" or rest_menu._blood_label.text != "0" or rest_menu._blood_preview.text != "0" or rest_menu._cost_label.text != "65":
+		failures.append("checkpoint menu did not refresh after levelling (level %s -> %s, blood %s -> %s, needed %s)" % [rest_menu._level_label.text, rest_menu._level_preview.text, rest_menu._blood_label.text, rest_menu._blood_preview.text, rest_menu._cost_label.text])
+	if not rest_menu._offer_btn.disabled:
+		failures.append("Confirm stayed enabled without enough blood")
 	if not hud.progress_label.text.contains("LEVEL 2") or not hud.progress_label.text.contains("BLOOD 0"):
 		failures.append("HUD progress did not update after levelling ('%s')" % hud.progress_label.text)
 	if not hud.felled_label.text.contains("DEXTERITY"):
@@ -6249,6 +6351,13 @@ func _run_deserttest() -> void:
 			player.input_locked = false
 			await _wait_frames(6)
 			Input.action_press("harvest")
+			for _aim_j in range(10):
+				await get_tree().physics_frame
+			player.aim_camera_at(prey.get_harvest_point())
+			for _aim_k in range(4):
+				await get_tree().physics_frame
+			if not player.is_aiming_at(prey.get_harvest_point()):
+				failures.append("second harvest could not line up on the blood-suck point")
 			var ht2 := 0.0
 			while is_instance_valid(prey) and ht2 < HARVEST_DURATION + 1.2 and _blood == 0:
 				await get_tree().physics_frame
@@ -6512,7 +6621,7 @@ func _run_deserttest() -> void:
 
 	_restore_test_save(had_save, backup)
 	if failures.is_empty():
-		print("[deserttest] PASS - no cutscene dialogue; cutscene poses + fade + chapter card; Pale Shore wake, quest, progress HUD and terrain; scorpion ambush, lock-on, HUD bar, no slain note; hold-RMB blood drain + husk dissolve + banked blood; Vigil Flame rest, menu level-up with D&D stats, respawn at flame with enemy reset; ruin threshold; Dialogue Manager dialogue (5 lines, CONTINUE/END) + vampire; cathedral/desert save + load incl. progression; final ending + save guards")
+		print("[deserttest] PASS - no cutscene dialogue; cutscene poses + fade + chapter card; Pale Shore wake, quest, progress HUD and terrain; scorpion ambush, lock-on, floating world hp bar, no slain note; hold-RMB blood drain + husk dissolve + banked blood; Vigil Flame rest, menu level-up with D&D stats, respawn at flame with enemy reset; ruin threshold; Dialogue Manager dialogue (5 lines, CONTINUE/END) + vampire; cathedral/desert save + load incl. progression; final ending + save guards")
 		await _quit_clean(0)
 	else:
 		for f in failures:

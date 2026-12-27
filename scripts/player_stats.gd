@@ -18,15 +18,16 @@ const REFERENCE_ATK := 100.0
 
 const ATTR_BASELINE := 10
 ## Bonus granted per attribute point above ATTR_BASELINE.
-const ATK_PER_STR := 5.0
-const HP_PER_CON := 10.0
+## STR grants +1 ATK, CON grants +5 HP (and +1 DEF), DEX grants +0.5% CRIT Rate.
+const ATK_PER_STR := 1.0
+const HP_PER_CON := 5.0
 const DEF_PER_CON := 1.0
 const CRIT_RATE_PER_DEX := 0.005
 const BASE_CRIT_RATE := 0.05
 const BASE_CRIT_DMG := 1.5
-## Each point of DEF reduces incoming damage by 1% (capped at 90%).
-const DEF_MITIGATION_PER_POINT := 0.01
-const DEF_MITIGATION_CAP := 0.9
+## Defense uses hyperbolic scaling:  incoming = atk × (C / (C + DEF)).
+## The shared constant C lives in scripts/enemy_stats.gd (EnemyStats.DEFENSE_C,
+## default 100) and applies to both the hunter and every enemy.
 
 ## Soul level (starts at 1 and rises with each Vigil Flame level-up).
 @export var level := 1
@@ -78,7 +79,6 @@ static func scale_strike_damage(base_damage: float, atk_value: float) -> float:
 	return base_damage * (atk_value / REFERENCE_ATK)
 
 
-## Incoming damage after DEF mitigation.
+## Incoming damage after hyperbolic DEF mitigation: atk × (C / (C + DEF)).
 func mitigate(amount: float) -> float:
-	var reduction := clampf(def * DEF_MITIGATION_PER_POINT, 0.0, DEF_MITIGATION_CAP)
-	return maxf(0.0, amount * (1.0 - reduction))
+	return EnemyStats.mitigate(amount, def)

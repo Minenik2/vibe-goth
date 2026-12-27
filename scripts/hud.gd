@@ -935,8 +935,15 @@ func set_lock_target(target: Node3D) -> void:
 		combat_overlay.set_lock_target(target)
 
 
+## Drives the centre-screen gothic aim sight / blood hitmarker.
+func set_aim_state(aiming: bool, on_blood_point: bool = false) -> void:
+	if combat_overlay != null:
+		combat_overlay.set_aim_state(aiming, on_blood_point)
+
+
 func spawn_damage_number(world_pos: Vector3, amount: float, step: int) -> void:
 	if combat_overlay != null:
+		combat_overlay.flash_hitmarker()
 		combat_overlay.spawn_number(world_pos, amount, step)
 
 

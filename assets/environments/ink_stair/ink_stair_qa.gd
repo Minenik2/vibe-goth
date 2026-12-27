@@ -205,11 +205,34 @@ func _test_structure() -> void:
 		_check(is_equal_approx(level.boss.get_bar_ratio(), 1.0), "boss bar ratio 1.0")
 	_check(is_instance_valid(player) and player.targets.size() == level.ghouls.size(),
 		"lock-on targets mirror roster", str(player.targets.size()))
-	var names_ok := true
+	# One ghoul type: every non-boss post reads res://resource/enemies/ghoul.tres
+	# and shows a floating world-space hp bar; the boss reads thorn_warden.tres,
+	# keeps the top-centre bar only and hides its world bar.
+	var ghoul_stats := load(Data.GHOUL_STATS_PATH) as EnemyStats
+	var boss_stats := load(Data.THORN_WARDEN_STATS_PATH) as EnemyStats
+	_check(ghoul_stats != null and boss_stats != null, "enemy stat resources load",
+		"ghoul=%s boss=%s" % [str(ghoul_stats), str(boss_stats)])
+	var ghouls_ok := true
+	var non_boss_count := 0
 	for g in level.ghouls:
-		if g.display_name == "" or g.display_name == "BRIDGE GHOUL":
-			names_ok = false
-	_check(names_ok, "every ghoul has a level-specific display name")
+		if g.is_boss():
+			if g.world_bar == null or g.world_bar.is_bar_visible():
+				ghouls_ok = false
+			continue
+		non_boss_count += 1
+		if ghoul_stats == null:
+			ghouls_ok = false
+			continue
+		if g.display_name != ghoul_stats.display_name \
+				or not is_equal_approx(g.max_hp, ghoul_stats.max_hp) \
+				or not is_equal_approx(g.defense, ghoul_stats.def) \
+				or not is_equal_approx(g.attack, ghoul_stats.attack) \
+				or not is_equal_approx(g.heavy_attack, ghoul_stats.heavy_attack):
+			ghouls_ok = false
+		if g.world_bar == null or not g.world_bar.is_bar_visible():
+			ghouls_ok = false
+	_check(non_boss_count == 3, "three non-boss ghoul posts share one type", str(non_boss_count))
+	_check(ghouls_ok, "all ghouls share the ghoul resource and show world hp bars")
 
 	print("   markers: %d  ghouls: %d" % [level.markers.size(), level.ghouls.size()])
 
@@ -593,6 +616,16 @@ func _test_checkpoint_and_levelup() -> void:
 	_check(player.safe_position.distance_to(cp) < 0.001,
 		"checkpoint becomes the respawn point", str(player.safe_position))
 	_check(player.input_locked, "control locked while resting")
+	_check(level.rest_menu._blood_name_label.text == "Blood Held"
+		and level.rest_menu._cost_name_label.text == "Blood Needed",
+		"upgrade menu labels read Blood Held / Blood Needed",
+		"%s / %s" % [level.rest_menu._blood_name_label.text, level.rest_menu._cost_name_label.text])
+	_check(level.rest_menu._base_rows["hp"]["name"].text == "HP"
+		and level.rest_menu._base_rows["atk"]["name"].text == "ATK"
+		and level.rest_menu._base_rows["def"]["name"].text == "DEF",
+		"upgrade menu Base Stats lists HP / ATK / DEF")
+	_check(level.rest_menu._rows.size() == 3, "upgrade menu lists three attributes",
+		str(level.rest_menu._rows.size()))
 	level.rest_menu.close(false)
 	await _wait_frames(2)
 	_check(not level.rest_menu_open and not level.rest_menu.is_open(),
@@ -603,24 +636,48 @@ func _test_checkpoint_and_levelup() -> void:
 	level.blood = 120
 	level._refresh_progress_hud()
 	var atk0: float = player.stats.atk
+	var def0: float = player.stats.def
 	var mhp0: float = player.max_hp
 	level._open_checkpoint_menu()
 	_check(level.rest_menu_open, "checkpoint menu reopens for levelling")
 	_check(level._level_up_cost() == 45, "first offering costs 45", str(level._level_up_cost()))
+	_check(level.rest_menu._hp_label.text == "100" and level.rest_menu._atk_label.text == "100"
+		and level.rest_menu._def_label.text == "0",
+		"base stats show HP 100 / ATK 100 / DEF 0",
+		"%s / %s / %s" % [level.rest_menu._hp_label.text, level.rest_menu._atk_label.text, level.rest_menu._def_label.text])
+	level.rest_menu._select(0)
+	_check(level.rest_menu._atk_preview.text == "101" and level.rest_menu._rows[0]["preview"].text == "11",
+		"STR previews +1 ATK", "%s / %s" % [level.rest_menu._atk_preview.text, level.rest_menu._rows[0]["preview"].text])
+	level.rest_menu._select(2)
+	_check(level.rest_menu._hp_preview.text == "105" and level.rest_menu._def_preview.text == "1"
+		and level.rest_menu._rows[2]["preview"].text == "11",
+		"CON previews +5 HP",
+		"%s / %s / %s" % [level.rest_menu._hp_preview.text, level.rest_menu._def_preview.text, level.rest_menu._rows[2]["preview"].text])
+	level.rest_menu._select(0)
 	level.rest_menu.level_up_requested.emit("str")
 	_check(level.level == 2 and int(level.stats["str"]) == 11, "STR levelled to 11 at soul level 2",
 		"level %d str %d" % [level.level, int(level.stats["str"])])
 	_check(level.blood == 75, "offering deducted", str(level.blood))
-	_check(is_equal_approx(player.stats.atk, atk0 + 5.0), "ATK rises by 5 per STR",
+	_check(is_equal_approx(player.stats.atk, atk0 + 1.0), "ATK rises by 1 per STR",
 		"%.1f -> %.1f" % [atk0, player.stats.atk])
 	_check(is_equal_approx(player.max_hp, mhp0), "STR does not change vitality")
 	_check(level._level_up_cost() == 65, "next offering costs 65", str(level._level_up_cost()))
-	_check(hud.progress_label.text == "LEVEL 2   ·   BLOOD 75", "progress readout updates",
-		hud.progress_label.text)
+	_check(hud.progress_label.text.contains("LEVEL 2") and hud.progress_label.text.contains("BLOOD 75"),
+		"progress readout updates", hud.progress_label.text)
+
+	level.rest_menu.level_up_requested.emit("con")
+	_check(level.level == 3 and int(level.stats["con"]) == 11, "CON levelled to 11 at soul level 3",
+		"level %d con %d" % [level.level, int(level.stats["con"])])
+	_check(level.blood == 10, "second offering deducted", str(level.blood))
+	_check(is_equal_approx(player.max_hp, mhp0 + 5.0), "HP rises by 5 per CON",
+		"%.1f -> %.1f" % [mhp0, player.max_hp])
+	_check(is_equal_approx(player.stats.def, def0 + 1.0), "DEF rises by 1 per CON",
+		"%.1f -> %.1f" % [def0, player.stats.def])
+	_check(level._level_up_cost() == 85, "third offering costs 85", str(level._level_up_cost()))
 
 	level.blood = 10
 	level.rest_menu.level_up_requested.emit("dex")
-	_check(level.level == 2 and int(level.stats["dex"]) == 10 and level.blood == 10,
+	_check(level.level == 3 and int(level.stats["dex"]) == 10 and level.blood == 10,
 		"levelling refused when blood is short", "level %d dex %d blood %d" % [
 			level.level, int(level.stats["dex"]), level.blood])
 	level.blood = 75
@@ -628,7 +685,7 @@ func _test_checkpoint_and_levelup() -> void:
 	level.rest_menu.close(false)
 	await _wait_frames(2)
 	_check(not level.rest_menu_open and not player.input_locked, "checkpoint menu closed after levelling")
-	_check(level.blood == 75 and level.level == 2, "blood / level state consistent",
+	_check(level.blood == 75 and level.level == 3, "blood / level state consistent",
 		"level %d blood %d" % [level.level, level.blood])
 
 
@@ -749,6 +806,9 @@ func _test_boss_and_ending() -> void:
 	boss_ref.take_damage(9999.0, Vector3(0.0, 0.0, 1.0), 5)
 	_check(events.has("died"), "boss death signal fired")
 	_check(level.boss_slain, "boss_slain flag set")
+	_check(not boss_ref.can_harvest(), "boss is not harvestable")
+	_check(boss_ref.world_bar == null or not boss_ref.world_bar.is_bar_visible(),
+		"boss hides its floating world hp bar")
 	_check(level.blood == blood_before + 420, "boss awards 420 blood",
 		"%d -> %d" % [blood_before, level.blood])
 	_check(level.level == level_before, "boss kill does not change soul level")

@@ -33,6 +33,9 @@ const LIGHT_BUDGET := 14
 const LIGHT_RECHECK := 0.18
 const BOSS_NOTE_COOLDOWN := 4.0
 const SPIN_SPEEDS := {"AtriumHalo": 0.085, "SummitCrown": -0.11}
+const HARVEST_RANGE := 3.8
+const HARVEST_HEIGHT := 2.8
+const HARVEST_DURATION := 1.35
 
 var glb_root: Node3D
 var world_env: WorldEnvironment
@@ -71,6 +74,9 @@ var light_timer := 0.0
 var boss_note_cooldown := 0.0
 var _is_qa := false
 var _collision_count := 0
+var _harvest_fx: BloodHarvestFX
+var _harvest_target: Node3D = null
+var _harvest_progress := 0.0
 
 
 func _ready() -> void:
@@ -97,6 +103,8 @@ func _ready() -> void:
 	fx_root = Node3D.new()
 	fx_root.name = "CombatFX"
 	add_child(fx_root)
+	_harvest_fx = BloodHarvestFX.new()
+	fx_root.add_child(_harvest_fx)
 
 	audio = GameAudio.new()
 	audio.name = "Audio"
@@ -371,10 +379,9 @@ func _spawn_enemies() -> void:
 		var meta: Dictionary = Data.ENEMIES.get(ename, {})
 		var ghoul := BridgeGhoul.new()
 		ghoul.name = "Enemy_%s" % ename
-		var hp := float(meta.get("hp", BridgeGhoul.MAX_HP))
-		ghoul.max_hp = hp
-		ghoul.hp = hp
-		ghoul.display_name = String(meta.get("display_name", "BRIDGE GHOUL"))
+		var res := load(String(meta.get("stats_path", Data.GHOUL_STATS_PATH))) as EnemyStats
+		if res != null:
+			ghoul.apply_stats(res)
 		ghoul.player = player
 		ghoul.fx_parent = fx_root
 		ghoul.spawn_point = markers[mname]
@@ -384,13 +391,12 @@ func _spawn_enemies() -> void:
 		ghoul.attack_evaded.connect(_on_ghoul_evaded)
 		ghoul.swung.connect(_on_ghoul_swung)
 		ghoul.freed.connect(_on_ghoul_freed)
+		if res != null and not is_equal_approx(res.scale, 1.0):
+			ghoul.scale = Vector3.ONE * maxf(res.scale, 0.05)
 		enemies_root.add_child(ghoul)
-		var sc := float(meta.get("scale", 1.0))
-		if not is_equal_approx(sc, 1.0):
-			ghoul.scale = Vector3.ONE * sc
 		ghouls.append(ghoul)
 		enemy_meta[ghoul] = meta
-		if bool(meta.get("boss", false)):
+		if ghoul.is_boss():
 			boss = ghoul
 	_refresh_targets()
 
@@ -441,6 +447,7 @@ func _process(delta: float) -> void:
 			and not ending_started and not final_ending
 		audio.set_combat(in_combat)
 
+	_update_harvest(delta)
 	_update_interact_prompt()
 	_update_crown()
 
@@ -473,6 +480,7 @@ func _start_final_ending() -> void:
 		return
 	final_ending = true
 	ending_started = true
+	_cancel_harvest()
 	if is_instance_valid(player):
 		player.set_control_enabled(false)
 		player.velocity = Vector3.ZERO
@@ -508,12 +516,15 @@ func _start_final_ending() -> void:
 func _engaged_ghoul_for_bar() -> Node3D:
 	if ending_started or final_ending or not is_instance_valid(player):
 		return null
-	if player._lock_active():
+	if player._lock_active() and player.lock_target != null \
+			and player.lock_target.has_method("is_boss") and player.lock_target.is_boss():
 		return player.lock_target
 	var best: Node3D = null
 	var best_d := 17.0
 	for g in ghouls:
 		if not is_instance_valid(g) or not g.is_alive():
+			continue
+		if not g.has_method("is_boss") or not g.is_boss():
 			continue
 		var d := player.global_position.distance_to(g.global_position)
 		var engaged: bool = g.bar_timer > 0.0 or g.state == BridgeGhoul.State.ATTACK \
@@ -578,6 +589,100 @@ func _set_all_enemies_frozen(on: bool) -> void:
 
 
 # ---------------------------------------------------------------------------
+# Corpse blood absorption: hold the harvest binding beside a slain non-boss.
+# ---------------------------------------------------------------------------
+
+func _cancel_harvest() -> void:
+	_harvest_target = null
+	_harvest_progress = 0.0
+	if _harvest_fx != null and is_instance_valid(_harvest_fx):
+		_harvest_fx.stop()
+	if is_instance_valid(hud):
+		hud.set_harvest_prompt(false)
+
+
+func _update_harvest(delta: float) -> void:
+	if not is_instance_valid(hud) or not is_instance_valid(player):
+		return
+	if ending_started or final_ending or rest_menu_open or player.input_locked \
+			or player.is_ultimate_active() \
+			or (is_instance_valid(character_menu) and character_menu.is_open()):
+		_cancel_harvest()
+		hud.set_aim_state(false, false)
+		return
+	var best: Node3D = null
+	var best_d := HARVEST_RANGE
+	for g in ghouls:
+		if not is_instance_valid(g) or not g.has_method("can_harvest") or not g.can_harvest():
+			continue
+		var to_g := g.global_position - player.global_position
+		if absf(to_g.y) > HARVEST_HEIGHT:
+			continue
+		var flat := Vector2(to_g.x, to_g.z).length()
+		if flat <= best_d:
+			best = g
+			best_d = flat
+	var aimed: bool = best != null and player.is_aiming_at(best.get_harvest_point())
+	hud.set_aim_state(player.is_aiming(), aimed)
+	var key_text := GameSettings.binding_hint_text("harvest").to_upper()
+	if best == null:
+		if _harvest_target != null or _harvest_progress > 0.0 \
+				or (_harvest_fx != null and _harvest_fx.is_active()):
+			_cancel_harvest()
+		else:
+			hud.set_harvest_prompt(false)
+		return
+	if _harvest_target != best:
+		_harvest_target = best
+		_harvest_progress = 0.0
+		if _harvest_fx != null:
+			_harvest_fx.stop()
+	if aimed:
+		_harvest_progress = minf(1.0, _harvest_progress + delta / HARVEST_DURATION)
+		var hand_pos := player.global_position + Vector3(0.0, 1.15, 0.0)
+		if is_instance_valid(player.model) and player.model.hand_l != null:
+			hand_pos = player.model.hand_l.global_position
+		if _harvest_fx != null and is_instance_valid(_harvest_fx):
+			if not _harvest_fx.is_active():
+				_harvest_fx.start()
+			_harvest_fx.set_endpoints(best.get_harvest_point(), hand_pos)
+			_harvest_fx.advance(delta)
+		hud.set_harvest_prompt(true, "HOLD %s  -  ABSORB BLOOD" % key_text, _harvest_progress)
+		if _harvest_progress >= 1.0:
+			_finish_harvest(best)
+	else:
+		_harvest_progress = 0.0
+		if _harvest_fx != null and is_instance_valid(_harvest_fx):
+			_harvest_fx.stop()
+		var prompt := "AIM AT THE BLOOD" if player.is_aiming() \
+			else "HOLD %s  -  AIM AT THE BLOOD" % key_text
+		hud.set_harvest_prompt(true, prompt, 0.0)
+
+
+func _finish_harvest(target: Node3D) -> void:
+	var was_target := target
+	_harvest_target = null
+	_harvest_progress = 0.0
+	if _harvest_fx != null and is_instance_valid(_harvest_fx):
+		_harvest_fx.stop()
+	if is_instance_valid(hud):
+		hud.set_harvest_prompt(false)
+	if not is_instance_valid(was_target) or not was_target.has_method("can_harvest") \
+			or not was_target.can_harvest():
+		return
+	var reward := 0
+	if was_target.has_method("get_blood_reward"):
+		reward = int(was_target.get_blood_reward())
+	was_target.mark_harvested()
+	blood += reward
+	_refresh_progress_hud()
+	if is_instance_valid(hud):
+		hud.show_felled_note("BLOOD ABSORBED  ·  +%d" % reward)
+	if is_instance_valid(audio):
+		audio.play_ui_confirm()
+
+
+# ---------------------------------------------------------------------------
 # Progress and checkpoint
 # ---------------------------------------------------------------------------
 
@@ -589,6 +694,13 @@ func _apply_player_stats() -> void:
 
 func _level_up_cost() -> int:
 	return LEVEL_UP_COST_BASE + maxi(0, level - 1) * LEVEL_UP_COST_STEP
+
+
+## Live HP / ATK / DEF shown in the checkpoint menu's Base Stats panel.
+func _rest_base_stats() -> Dictionary:
+	if is_instance_valid(player) and player.stats != null:
+		return {"hp": player.max_hp, "atk": player.stats.atk, "def": player.stats.def}
+	return {}
 
 
 func _refresh_progress_hud() -> void:
@@ -638,6 +750,7 @@ func _open_checkpoint_menu() -> void:
 	if not _can_interact() or not _near_checkpoint():
 		return
 	rest_menu_open = true
+	_cancel_harvest()
 	player.velocity = Vector3.ZERO
 	player.stop_combat()
 	player.lock_target = null
@@ -659,7 +772,7 @@ func _open_checkpoint_menu() -> void:
 	if is_instance_valid(audio):
 		audio.play_ui_confirm()
 	if is_instance_valid(rest_menu):
-		rest_menu.open(level, blood, stats, _level_up_cost())
+		rest_menu.open(level, blood, stats, _level_up_cost(), _rest_base_stats())
 	_sync_combat_hud()
 
 
@@ -691,7 +804,7 @@ func _on_checkpoint_level_up_requested(stat_id: String) -> void:
 	_apply_player_stats()
 	_refresh_progress_hud()
 	if is_instance_valid(rest_menu):
-		rest_menu.refresh(level, blood, stats, _level_up_cost())
+		rest_menu.refresh(level, blood, stats, _level_up_cost(), _rest_base_stats())
 	if is_instance_valid(audio):
 		audio.play_ui_confirm()
 	if is_instance_valid(hud):
@@ -718,6 +831,7 @@ func _open_character_menu() -> void:
 	if not _can_open_character_menu() or not is_instance_valid(character_menu):
 		return
 	character_menu_restore_capture = player.mouse_captured
+	_cancel_harvest()
 	player.velocity = Vector3.ZERO
 	player.stop_combat()
 	player.lock_target = null
@@ -831,6 +945,7 @@ func _on_player_footstep(world_pos: Vector3, sprinting: bool) -> void:
 func _on_player_ultimate_started() -> void:
 	# Everything else in the Spiral holds its breath while the camera sweeps
 	# in front of the hunter.
+	_cancel_harvest()
 	_set_all_enemies_frozen(true)
 	if is_instance_valid(hud):
 		hud.set_lock_hint(false)
@@ -871,6 +986,7 @@ func _on_player_gun_ammo_changed(_ammo: int, _max_ammo: int) -> void:
 
 
 func _on_player_respawned() -> void:
+	_cancel_harvest()
 	_set_all_enemies_frozen(false)
 	if is_instance_valid(player):
 		player.reset_ultimate()
@@ -902,18 +1018,24 @@ func _on_ghoul_damaged(amount: float, world_pos: Vector3, step: int, _ghoul: Bri
 
 
 func _on_ghoul_died(ghoul: BridgeGhoul) -> void:
-	var meta: Dictionary = enemy_meta.get(ghoul, {})
-	var award := int(meta.get("blood", 100))
-	blood += award
-	var felled := String(meta.get("felled", "GHOUL SLAIN"))
-	if is_instance_valid(hud):
-		hud.show_felled_note("%s  ·  BLOOD +%d" % [felled, award])
+	var was_boss := ghoul.is_boss()
+	if was_boss:
+		# Bosses award their blood at once, show the felled note and banner,
+		# and cannot be drained.
+		var award := ghoul.get_blood_reward()
+		blood += award
+		var felled := ghoul.get_felled_text()
+		if is_instance_valid(hud):
+			hud.show_felled_note("%s  ·  BLOOD +%d" % [felled, award])
+		combat_music_hold = 3.6
+		_refresh_progress_hud()
+	else:
+		# Non-boss ghouls leave a drainable husk: no automatic blood or note.
+		# Hold the absorb binding beside the body to bank its blood.
+		combat_music_hold = maxf(combat_music_hold, 2.4)
 	if is_instance_valid(audio):
 		audio.play_ghoul_death(ghoul.global_position)
-	# Let the combat score carry the death throes before easing back.
-	combat_music_hold = 3.6
-	_refresh_progress_hud()
-	if ghoul == boss and not boss_slain:
+	if was_boss and not boss_slain:
 		boss_slain = true
 		if is_instance_valid(hud):
 			hud.show_banner(Data.BOSS_FALLEN_TAG, Data.BOSS_FALLEN_TITLE, Data.BOSS_FALLEN_FLAVOR)

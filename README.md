@@ -46,13 +46,15 @@ addon). The only bundled media are the hand-made score and sword/impact/footstep
 | **Esc** or **F1** | Release / recapture the mouse cursor |
 | **Left mouse** (cursor released) | Recapture the mouse |
 | **F** | Interact: speak with the stranger in the ruin, advance dialogue, or rest at the Vigil Flame |
-| **Right mouse** (hold) | Absorb blood from a fallen enemy's husk (stand beside it and hold for ~1.35 s) |
+| **Right mouse** (hold) | Aim / absorb stance: the hunter points his left hand forward, the camera eases in and slips right over his shoulder, and his walk slows; a gothic aim sight appears at centre screen. Rest it on a fallen husk's blood-suck point to drain its blood (~1.35 s) |
 | **F2** | Toggle the PS2-style pixelation / posterization filter (world and character-menu stage) |
 | **R** | Begin again (after the final ending) |
 
-At the Vigil Flame's **OFFER BLOOD** screen: **W / S**, arrow keys or the mouse select an
-attribute, **Enter** or **F** (or the **OFFER BLOOD** button) spends blood to raise it, and
-**Esc** or **Tab** (or **RISE**) closes the screen.
+At the Vigil Flame's **Level Up** screen: **W / S**, arrow keys or the mouse select an
+attribute, and **Enter** or **F** (or the **Confirm** button) spends blood to raise it. The
+left panel shows **Level**, **Blood Held** and **Blood Needed** over the three attributes
+(Strength, Dexterity, Constitution), while the right **Base Stats** panel previews the live
+**HP**, **ATK** and **DEF** totals. **Esc** or **Tab** closes the screen.
 
 These are the default bindings. Every action except **Mouse** look, **Mouse wheel** zoom,
 **Esc** back/cancel and the character menu's page keys can be rebound in **Options → Controls** —
@@ -132,8 +134,10 @@ like *Zenless Zone Zero*: the new page fades in with a brief gold flash, the sta
   and its description panel updates (highlighted with a gold bar). The attributes feed the
   hunter's `PlayerStats` resource (`scripts/player_stats.gd`): **ATK = base + bonus**
   (STR adds bonus ATK), **HP = base + bonus** (CON adds bonus HP, and HP is the hunter's
-  maximum vitality), **DEF = base + bonus** (CON adds bonus DEF; each DEF point cuts incoming
-  damage by 1%, up to 90%), plus **CRIT Rate** (DEX adds 0.5% per point above 10) and
+  maximum vitality), **DEF = base + bonus** (CON adds bonus DEF; defense uses hyperbolic
+  scaling - atk × (C / (C + DEF)), with C = 100 editable as `EnemyStats.DEFENSE_C` in
+  `scripts/enemy_stats.gd`: DEF 0 takes full damage, DEF 100 halves it, and mitigation never
+  reaches 100%), plus **CRIT Rate** (DEX adds 0.5% per point above 10) and
   **CRIT DMG** (×1.5). All start at base ATK 100 / HP 100 / DEF 0 / CRIT Rate 5% / CRIT DMG
   150%, so the starting hunter has the familiar 100 vitality and 14 / 17 / 21 / 26 / 34 base
   strike damage.
@@ -276,20 +280,27 @@ reads **FIND THE RUIN**.
 - **The Vigil Flame** shrine stands at the crossroads of the shore, ringed by a stepped
   plinth, a coiled sword and a crimson-gold flame. Walk up and press **F** to rest: vitality is
   restored, the flame becomes your respawn point, every scorpion on the shore returns fresh and
-  buried to its ambush post, and the **OFFER BLOOD** screen opens.
-- **D&D-style leveling**: the HUD shows *LEVEL n · BLOOD n*. Each slain scorpion leaves its husk
-  behind and drops no “slain” note. Stand beside a corpse and **hold the absorb action
-  (Right mouse by default, rebindable)** for about 1.35 s: crimson blood streams into the
-  hunter's left hand, the husk dissolves and the blood is banked (+45 per scorpion). At the
-  Vigil Flame, spend banked blood to raise one attribute by +1 — **STR** (adds 5 ATK),
-  **DEX** (adds 0.5% CRIT Rate) or **CON** (adds 10 HP and 1 DEF) (all start at 10, with the
-  bonuses of `PlayerStats`) — which also raises the level by 1. The cost
-  starts at 45 blood and grows by 20 per level (`45 + (level - 1) × 20`); the offering screen
-  greys out the offer when there is not enough blood. **Esc** or **Tab** leaves the menu.
+  buried to its ambush post, and the **Level Up** screen opens.
+- **D&D-style leveling**: the HUD shows *LEVEL n · BLOOD n*. Every slain non-boss enemy -
+  ghouls and dune scorpions - leaves a drainable husk behind and drops no “slain” note. Hold
+  the absorb action (**Right mouse** by default, rebindable) near a corpse to enter the aim
+  stance: the hunter points his left hand forward, the camera draws in a little and slips right over his shoulder, his walk slows
+  and a gothic reticle with a crimson hitmarker appears. The blood only flows when that reticle
+  rests on the husk's blood-suck point; keep it there for about 1.35 s and crimson blood streams
+  into the hunter's hand, the husk dissolves and the blood is banked (+45 per scorpion, +120 per
+  ghoul; bosses award blood on death and cannot be drained). Landed sword and handgun blows also
+  flash the gothic hitmarker at centre screen. At the
+  Vigil Flame, spend banked blood to raise one attribute by +1 — **STR** (adds 1 ATK),
+  **DEX** (adds 0.5% CRIT Rate) or **CON** (adds 5 HP and 1 DEF) (all start at 10, with the
+  bonuses of `PlayerStats`) — which also raises the level by 1. The Level Up screen shows
+  Level / Blood Held / Blood Needed and the three attributes on the left with a Base Stats
+  (HP / ATK / DEF) panel on the right, previewing the gain before **Confirm**. The cost
+  starts at 45 blood and grows by 20 per level (`45 + (level - 1) × 20`); Confirm is greyed
+  out when there is not enough blood. **Esc** or **Tab** leaves the menu.
 - **Dune Scorpions** lie buried at ambush spots along the pilgrim road, the hub and the two
   looping routes, and burst out as you approach. They fight like the ghoul — telegraphed pincer
-  and tail-lash strikes, a stagger, the same lock-on, dodge and 5-hit chain. The enemy bar
-  reads **DUNE SCORPION**.
+  and tail-lash strikes, a stagger, the same lock-on, dodge and 5-hit chain. A floating hp bar sits
+  above its model, and its HP / attack / DEF live in `resource/enemies/dune_scorpion.tres`.
 - **Ruined routes & the Skyward Ruin**: broken gateway arches and flanking waystones mark the
   eastern and western loop routes that leave the Vigil Flame hub, skirt the sanctuary and
   rejoin the pilgrim road. From the sanctuary's front-east corner a stone bridge reaches the
@@ -450,7 +461,8 @@ clean, uninterrupted five-hit string fells it from full, and the 1st / 3rd / 5th
 1 / 1 / 2 Ammunition into the handgun on hit. Hits 1-3 flinch the ghoul (brief stagger and knockback,
 but they never cancel a blow it has already started); hit 4 staggers it longer; hit 5
 flings it back and staggers it for almost a second. Every strike pops an escalating,
-colour-coded damage number over the ghoul and drains the top-centre enemy bar; the hunter's
+colour-coded damage number over the ghoul and drains the floating hp bar above its 3D model
+(non-boss enemies use that world-space bar; only bosses use the top-centre bar); the hunter's
 own vitality sits in the top-left corner inside an ornate silver reliquary frame — a round
 blood-orb medallion with the current vitality number, joined to a long filigree-framed crimson
 bar with engraved bead rails, feather fronds and scrollwork (drawn procedurally in
@@ -477,14 +489,17 @@ as each wind-up builds: a quick two-claw **Rake** (20 damage) and a heavier over
 ### Getting hit, falling and dying
 
 The hunter's maximum vitality is the **HP** total on `PlayerStats` - 100 at the start
-(100 base + 10 per CON point above 10) - shown top left. A ghoul's blow costs 20 or 26
-before DEF mitigation (each DEF point reduces incoming damage by 1%, up to 90%),
-interrupts the current attack, knocks the hunter back and flashes a crimson vignette. If vitality
-reaches zero, the hunter collapses and is returned to the last safe ground with full health;
-the ghoul resets to its post on the bridge. A slain ghoul stays dead — its body topples
-backward, lies still for a beat and then dissolves into drifting ash, and two seconds after
-it falls the banner **THE WAY IS OPEN — The Gate Stirs** announces the parting of Chaythe's
-doors.
+(100 base + 5 per CON point above 10) - shown top left. A ghoul's blow costs its resource
+attack value (20 Rake / 26 Slam by default) before hyperbolic DEF mitigation -
+atk × (C / (C + DEF)) with C = 100 editable in `scripts/enemy_stats.gd` - and the same
+formula reduces the hunter's blows against an enemy's resource DEF. A ghoul's HP, attack
+damage and DEF all live in `resource/enemies/ghoul.tres`. Each blow interrupts the current
+attack, knocks the hunter back and flashes a crimson vignette. If vitality reaches zero, the
+hunter collapses and is returned to the last safe ground with full health; the ghoul resets
+to its post on the bridge. A slain non-boss ghoul stays dead — its body topples backward and
+lies still as a drainable husk; hold the absorb binding beside it to draw its blood (+120 per
+ghoul) and crumble the husk into drifting ash. Two seconds after it falls the banner
+**THE WAY IS OPEN — The Gate Stirs** announces the parting of Chaythe's doors.
 
 ### Sound
 
@@ -494,8 +509,8 @@ The score and all combat audio are hand-made and live in `assets/music/` and `as
 - **Score**: `castle3_song.ogg` is the title theme, `castle1_song.ogg` the exploration theme and
   `castle2_song.ogg` the combat theme. The two decks crossfade over 1.4 s whenever the screen
   changes, the ghoul starts or stops engaging the hunter or the game begins; the combat theme is
-  held for 3.6 s through the ghoul's death animation before the exploration theme returns. All
-  loops are seamless.
+  held for 3.6 s through a boss's fall and 2.4 s after an ordinary enemy dies before the
+  exploration theme returns. All loops are seamless.
 - **Sword**: each of the first four links of the chain has its own sample (`attack1`–`attack4`),
   played positionally from the hunter with a little random pitch. The finisher reuses the
   heaviest sample pitched down for extra weight.
@@ -544,15 +559,22 @@ Combat constants live at the top of their scripts:
   sync with the hunter's level) plus base / bonus pools for `base_atk`, `bonus_atk`, `base_hp`,
   `bonus_hp`, `base_def`, `bonus_def`, `base_crit_rate`, `bonus_crit_rate`, `crit_dmg`,
   computed totals `atk`, `hp`, `def`, `crit_rate`, and the attribute scaling constants
-  (`ATK_PER_STR`, `HP_PER_CON`, `DEF_PER_CON`, `CRIT_RATE_PER_DEX`, `REFERENCE_ATK`) and DEF
-  mitigation constants.
+  (`ATK_PER_STR = 1`, `HP_PER_CON = 5`, `DEF_PER_CON = 1`, `CRIT_RATE_PER_DEX = 0.005`,
+  `REFERENCE_ATK = 100`).
+- `scripts/enemy_stats.gd` — `EnemyStats` resource shared by every enemy: editable `display_name`,
+  `felled`, `boss`, `max_hp`, `def`, `attack`, `heavy_attack`, `blood_reward` and `scale`,
+  plus `DEFENSE_C := 100.0` (the hyperbolic defense constant C) and the shared
+  `EnemyStats.mitigate(atk, def) -> atk × (C / (C + DEF))` helper. The editable `.tres` files
+  live under `resource/enemies/`: `ghoul.tres` (the one standard ghoul), `thorn_warden.tres`
+  (the boss) and `dune_scorpion.tres`.
 - `scripts/main.gd` — `RELICS_ENABLED` (parked relic hunt), `GATE_UNLOCK_DELAY` (pause
   between the ghoul's death and the gate opening), `HARVEST_DURATION` / `HARVEST_RANGE`
   (holding absorb beside a husk), `CHECKPOINT_RANGE` / `CHECKPOINT_HEIGHT` (Vigil Flame
   interaction), `STAT_IDS` / `STAT_LABELS` (the three D&D attributes STR / DEX / CON) and
   `_level_up_cost()` (`45 + (level - 1) × 20`).
-- `scripts/scorpion.gd` — `BLOOD_REWARD` (blood granted per absorbed husk, default 45),
-  `MAX_HP`, attack wind-ups and damage.
+- `scripts/scorpion.gd` — `DesertScorpion`; fallback `BLOOD_REWARD` / `MAX_HP` constants and
+  attack wind-ups/timings. Live HP, attack damage, DEF and blood reward come from
+  `resource/enemies/dune_scorpion.tres`.
 - `scripts/desert_builder.gd` — `CHECKPOINT_LOCAL`, `SCORPION_SPOTS`, the `BRANCH_*` loop
   polylines and `SKY_TIERS` / `SUMMIT_LOCAL` / `SUMMIT_TOP_Y` (Skyward Ruin layout).
 - `scripts/audio_director.gd` — `TITLE_DB`, `EXPLORE_DB`, `COMBAT_DB`, `MUSIC_FADE`,
@@ -594,10 +616,13 @@ Combat constants live at the top of their scripts:
   `create_slot`, `save_slot`, `delete_slot`, `delete_all`, `has_save`); `main.gd` builds and
   applies the snapshot (`_build_save_snapshot`, `_apply_save_snapshot`). Version-1 single-slot
   saves are read as Slot 01.
-- `scripts/ghoul.gd` — `MAX_HP`, `ATTACKS` (wind-up, strike, recovery, hit frame, damage,
-  lunge per attack), chase speed, aggro / leash / attack-trigger radii, hit reach and arc,
-  `FALL_RECLAIM_Y` (ravine fall recovery back to the bridge post), stagger durations and the
-  death / dissolve timings. The ghoul is not clamped to the bridge deck.
+- `scripts/ghoul.gd` — `BridgeGhoul`; fallback `MAX_HP`/`ATTACKS` and attack timings
+  (wind-up, strike, recovery, hit frame, lunge), chase speed, aggro / leash / attack-trigger
+  radii, hit reach and arc, harvest interface (`can_harvest` / `get_harvest_point` /
+  `mark_harvested`), the `EnemyWorldBar` floating hp bar, `FALL_RECLAIM_Y` (ravine fall
+  recovery back to the bridge post), stagger durations and the death / dissolve timings. Live
+  HP, attack damage, DEF, blood reward, name and scale come from
+  `resource/enemies/ghoul.tres`. The ghoul is not clamped to the bridge deck.
 - `scripts/hunter_model.gd` — `_attack_cfgs`, `_apply_dodge_pose` and
   `_apply_ultimate_pose` procedural pose keyframes for every link of the chain, the roll, the
   backstep and Vesper's Wrath, `_build_wielded_gun` / `_apply_gun_pose` for the revolver draw,
@@ -779,10 +804,11 @@ scripts/
                        the ruined sanctuary and lantern-lit stranger, the multi-tier
                        Skyward Ruin (eight landings + ramps, bridge, summit altar/beacon),
                        its own environment/lights, spawn and scorpion spots
-  checkpoint_menu.gd   CheckpointMenu: the Vigil Flame's OFFER BLOOD overlay - level,
-                       banked blood, offering cost and the three D&D attribute rows (STR /
-                       DEX / CON) with keyboard/mouse selection, offer/refuse state and close
-                       handling
+  checkpoint_menu.gd   CheckpointMenu: the Vigil Flame's Level Up overlay - Level / Blood
+                       Held / Blood Needed ledger and the three attribute rows (Strength /
+                       Dexterity / Constitution) on the left, live Base Stats (HP / ATK /
+                       DEF) on the right, with preview arrows, Confirm button, keyboard /
+                       mouse selection, offer/refuse state and close handling
   character_menu.gd    CharacterMenu: the C-key character screen - a 3D showcase stage
                        (SubViewport / World3D, pedestal, apse, blood moon, lights, live
                        HunterModel) on the right, the hunter's record on the left, and the
@@ -1028,7 +1054,7 @@ godot.exe --headless --path . -- --guntest
 # slays one, verifies no felled/slain note was written and that the husk persists;
 # holds the absorb binding beside the husk (crimson drain FX into the left hand,
 # husk dissolve, +45 blood); rests at the Vigil Flame (heal, checkpoint, all
-# scorpions reset buried, OFFER BLOOD menu), buys DEX +1 / level 2, confirms Esc
+# scorpions reset buried, Level Up menu), buys DEX +1 / level 2, confirms Esc
 # closes the menu, and verifies death returns to the flame with enemies reset;
 # checks the ruin threshold, the stranger's interact prompt, the Dialogue Manager
 # conversation (5 DialogueLines, CONTINUE then END hint, bound interact key, final
@@ -1134,7 +1160,7 @@ view over the cathedral and graveyard), 48_start_arrival_walk (the hunter stridi
 processional way) and 49_start_arrival_ready (the camera settled at the spawn framing); in the
 default full run the opening shots are taken right after `00_intro` and before the overview set.
 The Pale Shore set captures 37_desert_checkpoint (the Vigil Flame with its interact prompt),
-38_desert_rest (the OFFER BLOOD menu), 39_desert_harvest (draining a husk into the left hand),
+38_desert_rest (the Level Up menu), 39_desert_harvest (draining a husk into the left hand),
 44_desert_sky_ruin (the tiers rising overhead) and 45_desert_sky_summit (the summit beacon
 and vista).
 `ending` plays the full cutscene and captures 22_cutscene_parasite, 23_cutscene_panic,

@@ -2,8 +2,9 @@ class_name DesertScorpion
 extends CharacterBody3D
 ## Dune scorpion: a chitinous, eight-legged predator that lies buried under the
 ## Pale Shore's sand until the hunter draws near. It scuttles after its prey,
-## snaps with its pincers, whips its segmented tail overhead and dissolves into
-## pale sand when slain. Fully procedural, no imported clips.
+## snaps with its pincers, whips its segmented tail overhead and leaves a
+## drainable husk when slain. Stats come from res://resource/enemies/dune_scorpion.tres.
+## Fully procedural, no imported clips.
 
 signal damaged(amount: float, world_pos: Vector3, step: int)
 signal died(scorpion: DesertScorpion)
@@ -44,6 +45,17 @@ var spawn_point := Vector3.ZERO
 var home_yaw := 0.0
 
 var hp := MAX_HP
+## Per-instance stats loaded from resource/enemies/dune_scorpion.tres.
+## Defaults mirror that resource for bare DesertScorpion.new() tests.
+var stats: EnemyStats = null
+var max_hp := MAX_HP
+var display_name := "DUNE SCORPION"
+var attack := 14.0
+var heavy_attack := 21.0
+var defense := 0.0
+var blood_reward := BLOOD_REWARD
+var boss := false
+var felled_text := "DUNE SCORPION SLAIN"
 var state: int = State.IDLE
 var state_time := 0.0
 var attack_variant := 0
@@ -88,6 +100,7 @@ var m_sting: StandardMaterial3D
 var m_eye: StandardMaterial3D
 var m_sting_tip: StandardMaterial3D
 var flash_mats: Array = []
+var world_bar: EnemyWorldBar = null
 
 var _t := 0.0
 var _phase := 0.0
@@ -118,6 +131,10 @@ func _ready() -> void:
 	_build_model()
 	_cur = _rest_pose()
 	_apply_pose(_cur)
+	world_bar = EnemyWorldBar.new()
+	world_bar.position = Vector3(0.0, 1.78, 0.0)
+	add_child(world_bar)
+	_update_world_bar()
 	global_position = spawn_point
 	rotation.y = 0.0
 	rig.rotation.y = home_yaw
@@ -292,6 +309,24 @@ func _build_pincer(arm: Node3D, side: float) -> Node3D:
 	return finger
 
 
+## Copies editable resource stats onto this instance. Called by spawners before
+## the scorpion enters the tree (and safe to call again at runtime).
+func apply_stats(res: EnemyStats) -> void:
+	if res == null:
+		return
+	stats = res
+	max_hp = maxf(res.max_hp, 1.0)
+	hp = max_hp
+	display_name = res.display_name
+	attack = maxf(res.attack, 0.0)
+	heavy_attack = maxf(res.heavy_attack, 0.0)
+	defense = maxf(res.def, 0.0)
+	blood_reward = maxi(res.blood_reward, 0)
+	boss = res.boss
+	felled_text = res.felled
+	_update_world_bar()
+
+
 ## Holds or releases the enemy for the ultimate's frozen camera sequence.
 func set_frozen(on: bool) -> void:
 	frozen = on
@@ -301,13 +336,17 @@ func is_alive() -> bool:
 	return emerged and state != State.DEAD and hp > 0.0
 
 
+func is_boss() -> bool:
+	return boss
+
+
 func is_buried() -> bool:
 	return not emerged
 
 
 ## True while the corpse lies whole and its blood can still be drawn out.
 func can_harvest() -> bool:
-	return emerged and state == State.DEAD and not harvested and not _dissolve_started
+	return emerged and state == State.DEAD and not harvested and not boss and not _dissolve_started
 
 
 func get_harvest_point() -> Vector3:
@@ -317,14 +356,14 @@ func get_harvest_point() -> Vector3:
 ## Called when the hunter finishes absorbing the corpse's blood: the husk
 ## immediately begins crumbling to pale sand.
 func mark_harvested() -> void:
-	if state != State.DEAD:
+	if state != State.DEAD or boss:
 		return
 	harvested = true
 	death_time = maxf(death_time, DISSOLVE_START)
 
 
 func get_bar_ratio() -> float:
-	return clampf(hp / MAX_HP, 0.0, 1.0)
+	return clampf(hp / maxf(max_hp, 1.0), 0.0, 1.0)
 
 
 func get_lock_point() -> Vector3:
@@ -332,7 +371,27 @@ func get_lock_point() -> Vector3:
 
 
 func get_enemy_name() -> String:
-	return "DUNE SCORPION"
+	return display_name
+
+
+func get_felled_text() -> String:
+	return felled_text
+
+
+func get_blood_reward() -> int:
+	return blood_reward
+
+
+## Attack damage for the telegraphed variant (0 = light, 1 = heavy).
+func get_attack_damage(variant: int = 0) -> float:
+	return attack if variant == 0 else heavy_attack
+
+
+func _update_world_bar() -> void:
+	if world_bar == null:
+		return
+	world_bar.set_ratio(get_bar_ratio())
+	world_bar.set_bar_visible(not boss and is_alive() and emerged)
 
 
 ## Bursts out of the sand. `instant` skips the rise animation (used on load and
@@ -348,6 +407,7 @@ func emerge(instant: bool = false) -> void:
 	state_time = 0.0
 	attack_cooldown = 0.6
 	bar_timer = 3.0
+	_update_world_bar()
 	if not instant and fx_parent != null and is_instance_valid(fx_parent):
 		CombatFX.ash_puff(fx_parent, global_position + Vector3(0.0, 0.25, 0.0), Color(0.82, 0.74, 0.58, 0.88), 30)
 
@@ -357,10 +417,11 @@ func bury() -> void:
 	visible = false
 	state = State.IDLE
 	state_time = 0.0
-	hp = MAX_HP
+	hp = max_hp
 	harvested = false
 	velocity = Vector3.ZERO
 	knock = Vector3.ZERO
+	_update_world_bar()
 
 
 func _target_valid() -> bool:
@@ -368,6 +429,7 @@ func _target_valid() -> bool:
 
 
 func _process(delta: float) -> void:
+	_update_world_bar()
 	if frozen:
 		return
 	if flash > 0.0:
@@ -447,14 +509,14 @@ func _state_idle(delta: float, has_target: bool, dist: float) -> void:
 		rig.rotation.y = rotate_toward(rig.rotation.y, atan2(hd.x, hd.z), TURN_RATE * delta)
 		velocity.x = move_toward(velocity.x, hd.x * CHASE_SPEED * 0.8, 12.0 * delta)
 		velocity.z = move_toward(velocity.z, hd.z * CHASE_SPEED * 0.8, 12.0 * delta)
-		hp = minf(MAX_HP, hp + 24.0 * delta)
+		hp = minf(max_hp, hp + 24.0 * delta)
 	else:
 		_walking_home = false
 		velocity.x = move_toward(velocity.x, 0.0, 16.0 * delta)
 		velocity.z = move_toward(velocity.z, 0.0, 16.0 * delta)
 		rig.rotation.y = rotate_toward(rig.rotation.y, home_yaw, TURN_RATE * 0.6 * delta)
-		if hp < MAX_HP and (not has_target or dist > LEASH_RANGE):
-			hp = MAX_HP
+		if hp < max_hp and (not has_target or dist > LEASH_RANGE):
+			hp = max_hp
 
 
 func _state_chase(delta: float, has_target: bool, to_player: Vector3, dist: float) -> void:
@@ -558,7 +620,7 @@ func _do_attack_hit(fwd: Vector3, cfg: Dictionary) -> void:
 	var ang := rad_to_deg(fwd.angle_to(to.normalized())) if d > 0.05 else 0.0
 	if ang > rad_to_deg(ATTACK_HALF_ARC):
 		return
-	var dealt: bool = player.take_damage(float(cfg["damage"]), global_position)
+	var dealt: bool = player.take_damage(get_attack_damage(attack_variant), global_position)
 	if dealt:
 		attacks_landed += 1
 	else:
@@ -584,19 +646,21 @@ func _recover_if_fallen() -> void:
 func take_damage(amount: float, hit_dir: Vector3, step: int) -> float:
 	if not emerged or state == State.DEAD or hp <= 0.0:
 		return 0.0
-	hp = maxf(0.0, hp - amount)
+	var dealt := EnemyStats.mitigate(amount, defense)
+	hp = maxf(0.0, hp - dealt)
 	flash = 1.0
 	bar_timer = 4.5
+	_update_world_bar()
 	var flat := Vector3(hit_dir.x, 0.0, hit_dir.z)
 	if flat.length() > 0.001:
 		flat = flat.normalized()
 	var pos := global_position + Vector3(0.0, 0.9, 0.0) - flat * 0.2
-	damaged.emit(amount, pos, step)
+	damaged.emit(dealt, pos, step)
 	if hp <= 0.0:
 		_enter_death(flat)
-		return amount
+		return dealt
 	if emerge_time < EMERGE_TIME:
-		return amount
+		return dealt
 	var heavy := step >= 4
 	if heavy or state != State.ATTACK:
 		if state == State.ATTACK:
@@ -606,7 +670,7 @@ func take_damage(amount: float, hit_dir: Vector3, step: int) -> float:
 		stagger_duration = 0.22 if step <= 3 else (0.42 if step == 4 else 0.85)
 		var kb := 1.5 if step <= 3 else (3.4 if step == 4 else 6.6)
 		knock = flat * kb
-	return amount
+	return dealt
 
 
 func _enter_death(hit_dir: Vector3) -> void:
@@ -617,6 +681,7 @@ func _enter_death(hit_dir: Vector3) -> void:
 	attack_cooldown = 99.0
 	_dissolve_started = false
 	harvested = false
+	_update_world_bar()
 	died.emit(self)
 
 
@@ -625,7 +690,7 @@ func _enter_death(hit_dir: Vector3) -> void:
 func reset_enemy(emerge_now: bool = true) -> void:
 	state = State.IDLE
 	state_time = 0.0
-	hp = MAX_HP
+	hp = max_hp
 	knock = Vector3.ZERO
 	velocity = Vector3.ZERO
 	global_position = spawn_point
@@ -652,6 +717,7 @@ func reset_enemy(emerge_now: bool = true) -> void:
 	else:
 		emerged = false
 		visible = false
+	_update_world_bar()
 
 
 func _update_animation(delta: float, dist: float) -> void:
@@ -912,7 +978,7 @@ func _physics_dead(delta: float) -> void:
 	if eye_light != null:
 		eye_light.light_energy = eye_e * 0.5
 
-	if harvested and death_time >= DISSOLVE_START:
+	if (harvested or boss) and death_time >= DISSOLVE_START:
 		if not _dissolve_started:
 			_dissolve_started = true
 			if fx_parent != null and is_instance_valid(fx_parent):

@@ -41,43 +41,26 @@ const LIGHTS := {
 }
 
 ## Enemy posts, keyed by the `<Name>` in `MARKER_Enemy_<Name>_<kind>`.
-## Every post is a BridgeGhoul; `hp`, `scale`, `display_name` and `boss` are
-## applied by ink_stair.gd (BridgeGhoul keeps MAX_HP / "BRIDGE GHOUL" defaults).
+## Every post is a BridgeGhoul. All non-boss posts share the one ghoul stats
+## resource; the Summit post is the Thorn Warden boss resource. Edit HP, attack
+## and DEF in res://resource/enemies/ghoul.tres or thorn_warden.tres.
+const GHOUL_STATS_PATH := "res://resource/enemies/ghoul.tres"
+const THORN_WARDEN_STATS_PATH := "res://resource/enemies/thorn_warden.tres"
 const ENEMIES := {
 	"Cloister": {
-		"display_name": "CLOISTER GHOUL",
-		"felled": "CLOISTER GHOUL SLAIN",
-		"hp": 112.0,
-		"scale": 1.0,
-		"blood": 120,
-		"boss": false,
+		"stats_path": GHOUL_STATS_PATH,
 		"home_yaw": 2.51,
 	},
 	"Scriptorium": {
-		"display_name": "SCRIPTORIUM GHOUL",
-		"felled": "SCRIPTORIUM GHOUL SLAIN",
-		"hp": 112.0,
-		"scale": 1.0,
-		"blood": 120,
-		"boss": false,
+		"stats_path": GHOUL_STATS_PATH,
 		"home_yaw": -2.48,
 	},
 	"Maze": {
-		"display_name": "GALLERY GHOUL",
-		"felled": "GALLERY GHOUL SLAIN",
-		"hp": 112.0,
-		"scale": 1.0,
-		"blood": 140,
-		"boss": false,
+		"stats_path": GHOUL_STATS_PATH,
 		"home_yaw": 0.0,
 	},
 	"Summit": {
-		"display_name": "THE THORN WARDEN",
-		"felled": "THE THORN WARDEN FALLS",
-		"hp": 330.0,
-		"scale": 1.34,
-		"blood": 420,
-		"boss": true,
+		"stats_path": THORN_WARDEN_STATS_PATH,
 		"home_yaw": 0.0,
 	},
 }

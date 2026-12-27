@@ -24,6 +24,8 @@ signal gun_empty(world_pos: Vector3)
 const WALK_SPEED := 3.15
 const RUN_SPEED := 6.35
 const LOCKED_MOVE_SPEED := 3.35
+## Careful stalk speed while holding the absorb / aim binding.
+const AIM_MOVE_SPEED := 1.45
 const JUMP_VELOCITY := 6.3
 const GRAVITY := 19.0
 const ACCEL_GROUND := 24.0
@@ -41,6 +43,20 @@ const CAM_HEIGHT := 1.95
 const CAM_PITCH := -0.24
 const LOCK_CAM_HEIGHT := 2.18
 const LOCK_PITCH_BIAS := 0.06
+
+## Holding the absorb binding settles the hunter into an aiming stance: the
+## camera draws in a touch and slips right over the shoulder, the walk slows
+## to a careful stalk and the left hand points along the centre-screen gothic
+## reticle.
+const AIM_SPRING_PULL := 1.0
+const AIM_MIN_SPRING := 2.4
+const AIM_FOV_PULL := 7.0
+const AIM_ZOOM_RATE := 10.0
+const AIM_FACE_RATE := 16.0
+const AIM_SHOULDER := 0.58
+## How close (as a fraction of viewport height) a blood-suck point must sit to
+## the centre reticle before the hunter may draw blood from it.
+const AIM_RETICLE_TOLERANCE := 0.07
 
 # --- Combat tuning ---------------------------------------------------------
 const HURT_STUN := 0.30
@@ -130,6 +146,8 @@ var _land_smooth := 0.0
 var _fall_cooldown := 0.0
 var _step_time := 0.0
 var mouse_captured := false
+var _aiming := false
+var _aim_blend := 0.0
 
 # --- Combat state ----------------------------------------------------------
 ## Base/bonus ATK, HP, DEF and CRIT pools; bonus stats come from the D&D
@@ -302,6 +320,46 @@ func request_lock_toggle() -> void:
 		lock_target = null
 	else:
 		lock_target = _find_lock_target()
+
+
+## True while the hunter is holding the absorb / aim binding.
+func is_aiming() -> bool:
+	return _aiming
+
+
+## True when the hunter is in the aim stance and the centre-screen gothic
+## reticle rests on `world_pos`. Harvesting a husk requires aiming at its
+## `get_harvest_point()`.
+func is_aiming_at(world_pos: Vector3) -> bool:
+	if not _aiming or camera == null:
+		return false
+	if camera.is_position_behind(world_pos):
+		return false
+	var vp := get_viewport().get_visible_rect().size
+	if vp.y < 1.0 or vp.x < 1.0:
+		return false
+	var sp := camera.unproject_position(world_pos)
+	var tolerance := maxf(34.0, vp.y * AIM_RETICLE_TOLERANCE)
+	return sp.distance_to(vp * 0.5) <= tolerance
+
+
+## Rotates the camera so its centre aim ray passes through `world_pos`. Used by
+## the automated QA drivers to line up a blood-absorption shot.
+func aim_camera_at(world_pos: Vector3) -> void:
+	_update_camera_transform(0.0)
+	var shoulder := _shoulder_x
+	var sd := spring_dist
+	var h := _cam_height
+	for i in range(12):
+		var right := Vector3(cos(yaw), 0.0, -sin(yaw))
+		var pivot := global_position + Vector3(0.0, h, 0.0) + right * shoulder
+		var cam_pos := pivot + Basis.from_euler(Vector3(pitch, yaw, 0.0)) * Vector3(0.0, 0.0, sd)
+		var to := world_pos - cam_pos
+		var flat := Vector2(to.x, to.z).length()
+		if flat > 0.001:
+			yaw = atan2(-to.x, -to.z)
+		pitch = clampf(atan2(to.y, flat), PITCH_MIN, PITCH_MAX)
+	_update_camera_transform(0.0)
 
 
 ## Starts a dodge roll in `dir` (or a backstep when `dir` is zero). Used by the
@@ -834,6 +892,9 @@ func _input(event: InputEvent) -> void:
 			set_mouse_captured(true)
 		else:
 			request_gun_shot()
+	elif event.is_action_pressed("harvest") and not input_locked and not event.is_echo():
+		if not mouse_captured:
+			set_mouse_captured(true)
 	elif event.is_action_pressed("release_cursor"):
 		set_mouse_captured(not mouse_captured)
 
@@ -1019,7 +1080,9 @@ func _resolve_attack_hit(step: int, cfg: Dictionary) -> void:
 
 
 func _cancel_actions() -> void:
+	_aiming = false
 	if model != null:
+		model.set_aiming(false)
 		model.cancel_gun_shot()
 		if model.is_busy():
 			model.cancel_combat()
@@ -1052,6 +1115,12 @@ func _physics_process(delta: float) -> void:
 		combo_step = 0
 	_validate_lock()
 
+	# ---- Aim stance (hold absorb binding) ------------------------------------
+	_aiming = not input_locked and _hurt_time <= 0.0 and not _ult_active \
+		and Input.is_action_pressed("harvest")
+	if model != null:
+		model.set_aiming(_aiming)
+
 	# ---- Input direction relative to the camera -----------------------------
 	var input_vec := Vector2.ZERO
 	if not input_locked and _hurt_time <= 0.0:
@@ -1078,7 +1147,7 @@ func _physics_process(delta: float) -> void:
 	# completes, so a roll flows straight into a sprint with no pause. (Sprint
 	# is unavailable while locked on, where movement is a strafe instead.)
 	if model.dodge_time >= 0.0 and not locked and not input_locked and _hurt_time <= 0.0 \
-			and Input.is_action_pressed("sprint") and has_input \
+			and Input.is_action_pressed("sprint") and has_input and not _aiming \
 			and model.dodge_time >= model.dodge_duration * DODGE_SPRINT_CANCEL:
 		_finish_dodge(true)
 
@@ -1117,8 +1186,9 @@ func _physics_process(delta: float) -> void:
 	else:
 		var target_vel := Vector3.ZERO
 		if has_input and not input_locked:
-			sprinting = Input.is_action_pressed("sprint")
-			var max_speed := LOCKED_MOVE_SPEED if locked else (RUN_SPEED if sprinting else WALK_SPEED)
+			sprinting = Input.is_action_pressed("sprint") and not _aiming
+			var max_speed := AIM_MOVE_SPEED if _aiming \
+				else (LOCKED_MOVE_SPEED if locked else (RUN_SPEED if sprinting else WALK_SPEED))
 			target_vel = move_dir * max_speed
 		elif input_locked and cinematic_walk.length_squared() > 0.0001:
 			# Arrival cinematic: the hunter strides into the valley at the
@@ -1175,6 +1245,11 @@ func _physics_process(delta: float) -> void:
 				# Strafing around the locked target: body keeps facing it.
 				var to_t := lock_target.global_position - global_position
 				model.rotation.y = lerp_angle(model.rotation.y, atan2(to_t.x, to_t.z), 1.0 - exp(-16.0 * delta))
+			elif _aiming:
+				# Aim stance: square the body to the camera line so the pointing
+				# hand tracks the centre-screen reticle.
+				var aim_angle := atan2(-sin(yaw), -cos(yaw))
+				model.rotation.y = lerp_angle(model.rotation.y, aim_angle, 1.0 - exp(-AIM_FACE_RATE * delta))
 			elif has_input:
 				var target_angle := atan2(move_dir.x, move_dir.z)
 				model.rotation.y = lerp_angle(model.rotation.y, target_angle, 1.0 - exp(-13.0 * delta))
@@ -1245,10 +1320,17 @@ func _update_combat_timeline(delta: float) -> void:
 
 
 func _update_camera_transform(delta: float) -> void:
-	spring_dist = lerpf(spring_dist, _target_spring, 1.0 - exp(-delta * 8.0)) if delta > 0.0 else _target_spring
+	if delta > 0.0:
+		_aim_blend = lerpf(_aim_blend, 1.0 if _aiming else 0.0, 1.0 - exp(-AIM_ZOOM_RATE * delta))
+	else:
+		_aim_blend = 1.0 if _aiming else 0.0
+	var want_spring := clampf(_target_spring - AIM_SPRING_PULL * _aim_blend, AIM_MIN_SPRING, 7.6)
+	spring_dist = lerpf(spring_dist, want_spring, 1.0 - exp(-delta * 8.0)) if delta > 0.0 else want_spring
 	spring_arm.spring_length = spring_dist
 	var base_height := CAM_HEIGHT
-	var shoulder_target := 0.0
+	# The aim stance slips the eye to the hunter's right shoulder so he sits
+	# left of the gothic reticle while his pointing hand stays on the sight.
+	var shoulder_target := AIM_SHOULDER * _aim_blend
 	if delta > 0.0 and _lock_active() and not input_locked:
 		# Soft lock-on: an over-the-shoulder framing that keeps the target near
 		# the centre of view while the hunter slides to the left of the reticle.
@@ -1259,17 +1341,17 @@ func _update_camera_transform(delta: float) -> void:
 		# Sideways camera offset: full shoulder clearance at range, easing off
 		# when toe-to-toe so the view never orbits far around a close target.
 		var dist_flat := _flat_dist_to(lock_target.global_position)
-		var shoulder := clampf(dist_flat * tan(LOCK_YAW_MAX), 0.0, LOCK_SHOULDER)
+		var lock_shoulder := clampf(dist_flat * tan(LOCK_YAW_MAX), 0.0, LOCK_SHOULDER)
 		var right := Vector3(cos(yaw), 0.0, -sin(yaw))
-		var dx := focus.x - (global_position.x + right.x * shoulder)
-		var dz := focus.z - (global_position.z + right.z * shoulder)
+		shoulder_target = maxf(lock_shoulder, shoulder_target)
+		var dx := focus.x - (global_position.x + right.x * shoulder_target)
+		var dz := focus.z - (global_position.z + right.z * shoulder_target)
 		var flat := Vector2(dx, dz).length()
 		if flat > 0.05:
 			yaw = lerp_angle(yaw, atan2(-dx, -dz), 1.0 - exp(-LOCK_CAM_RATE * delta))
 		var dy := (focus.y - 0.22) - (global_position.y + base_height)
 		var want_pitch := clampf(atan2(dy, maxf(flat, 0.8)) - LOCK_PITCH_BIAS, -0.52, 0.14)
 		pitch = lerpf(pitch, want_pitch, 1.0 - exp(-7.5 * delta))
-		shoulder_target = shoulder
 	# Smooth only the vertical follow so stairs feel silky; X/Z stay tight.
 	_cam_height = lerpf(_cam_height, base_height, 1.0 - exp(-delta * 12.0)) if delta > 0.0 else base_height
 	_shoulder_x = lerpf(_shoulder_x, shoulder_target, 1.0 - exp(-delta * 9.0)) if delta > 0.0 else shoulder_target
@@ -1279,15 +1361,20 @@ func _update_camera_transform(delta: float) -> void:
 	if sh > 0.0:
 		sh_off = Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), 0.0) * sh * 0.22
 		sh_rot = Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * sh * 0.030
-	cam_pivot.position = Vector3(_shoulder_x + sh_off.x, _cam_height + sh_off.y, 0.0)
+	var cam_right := Vector3(cos(yaw), 0.0, -sin(yaw))
+	var side := _shoulder_x + sh_off.x
+	cam_pivot.position = Vector3(cam_right.x * side, _cam_height + sh_off.y, cam_right.z * side)
 	cam_pivot.rotation = Vector3(pitch + sh_rot.x, yaw + sh_rot.y, sh_rot.z)
-	# FOV kick: tightens into heavy swings and punches out on impact.
-	var target_fov := 64.0
+	# FOV kick: tightens into heavy swings and the aim stance, punches out on
+	# impact and widens slightly at full sprint.
+	var aim_fov := 64.0 - AIM_FOV_PULL * _aim_blend
+	var target_fov := aim_fov
 	if model.attack_step > 0:
-		target_fov = 64.0 - 0.55 * float(model.attack_step) - _fov_punch * 1.5
-	elif Vector2(velocity.x, velocity.z).length() > 4.5 and Input.is_action_pressed("sprint") and not _lock_active():
+		target_fov = aim_fov - 0.55 * float(model.attack_step) - _fov_punch * 1.5
+	elif Vector2(velocity.x, velocity.z).length() > 4.5 and Input.is_action_pressed("sprint") \
+			and not _lock_active() and not _aiming:
 		target_fov = 67.0
-	camera.fov = lerpf(camera.fov, target_fov, 1.0 - exp(-delta * 6.0)) if delta > 0.0 else 64.0
+	camera.fov = lerpf(camera.fov, target_fov, 1.0 - exp(-delta * 6.0)) if delta > 0.0 else target_fov
 
 
 func respawn() -> void:

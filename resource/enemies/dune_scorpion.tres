@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="EnemyStats" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/enemy_stats.gd" id="1_stats"]
+
+[resource]
+script = ExtResource("1_stats")
+display_name = "DUNE SCORPION"
+felled = "DUNE SCORPION SLAIN"
+boss = false
+max_hp = 82.0
+def = 0.0
+attack = 14.0
+heavy_attack = 21.0
+blood_reward = 45
+scale = 1.0
