@@ -137,8 +137,8 @@ like *Zenless Zone Zero*: the new page fades in with a brief gold flash, the sta
   more button. Clicking the strip (or the button) opens the **stat sheet** overlay: a dark
   centered panel with **Base Stats** rows (HP, ATK, DEF, CRIT Rate, CRIT DMG — icon, label,
   value and bonus from attributes) and an **Advanced Stats** section containing only
-  **Break Efficiency**, with a circled **i** button whose hover tooltip reads *"The higher the
-  character's break efficiency, the faster you build up the enemy's stun bar."* The sheet closes
+  **Break Efficiency**, with a circled **i** button that reveals (and hides on a second click) the
+  explanation *"The higher the character's break efficiency, the faster you build up the enemy's stun bar."* The sheet closes
   with Esc, its close button, or a click on the scrim (Esc closes the sheet first, leaving the
   character menu open). Below the strip, the page lists the three **D&D ability scores** —
   **STR**, **ERO** (Erosion), **CON** — each with its score and modifier
@@ -634,7 +634,7 @@ Combat constants live at the top of their scripts:
 - `scripts/character_menu.gd` – `TAB_RIGS` (per-tab showcase `pose`, camera `yaw` / `height` /
   `dist` / `fov` / `shift` / `focus_y` / `model_yaw`), `TABS`, `STATS` (attribute names and
   descriptions), `STAT_SUMMARY` (stat strip / Base Stats rows), `BREAK_EFFICIENCY_HELP` (the
-  Break Efficiency info tooltip), `ATTACK_NOTES`, `GEAR_ITEMS` and `TALENTS` (the four medallions in
+  Break Efficiency click-to-reveal explanation), `ATTACK_NOTES`, `GEAR_ITEMS` and `TALENTS` (the four medallions in
   left-to-right arc order: Hunter's Strike, E skill upgrade, Q ultimate upgrade, last-shot
   passive, each with badge / emblem / rank / cost / requirement / ABOUT and DETAILS copy;
   Hunter's Strike's DETAILS lines are rebuilt live from `HunterPlayer.ATTACKS` as 1st–5th
@@ -1140,7 +1140,7 @@ godot.exe --headless --path . -- --startuptest
 # locked) and checks the live record on the Character page (level 3 / 95 blood
 # / 85 cost, stat strip HP 100 / ATK 102 / DEF 0 / CRIT RATE 5.5% / CRIT DMG
 # 150.0%, clicking it opens the stat sheet with Base Stats rows and Advanced
-# Stats Break Efficiency 11 plus the hovered info tooltip, closed by Esc / the
+# Stats Break Efficiency 11 plus the click-toggled info explanation, closed by Esc / the
 # close button, three attribute rows STR 12 +1 / ERO 11 +0 / CON 10 +0,
 # PlayerStats level 3 and ATK/HP/DEF/CRIT/Break Efficiency totals, ATK-scaled strike damage,
 # Basic Attack ABOUT copy / header, ATK-scaled Weapon page damage, unlocked
@@ -1234,7 +1234,7 @@ godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=star
 # 65_talents_details (panel switched to DETAILS), then 66_talents_strike_about
 # and 67_talents_strike_details (Basic Attack ABOUT / DMG percentages), and
 # 68_character_stat_sheet / 69_character_stat_sheet_tip (the Character stat
-# sheet overlay open, then with the Break Efficiency hover tooltip showing) –
+# sheet overlay open, then with the Break Efficiency explanation clicked open) –
 # at showcase level 4 / 118 blood / mixed attributes (STR 13, ERO 12, CON 11,
 # HP 105 / ATK 103 / DEF 1 / CRIT Rate 6.0% / CRIT DMG 150.0% / Break Efficiency 12).
 # Included at the end of the default full run too.
@@ -1295,7 +1295,7 @@ view with the hunter top-centre above the ornate curved four-medallion constella
 (Basic Attack expanded on its five-strike Ammunition rules), 67_talents_strike_details (Basic
 Attack DETAILS listing the five strike DMG percentages), 68_character_stat_sheet (the stat
 sheet overlay with Base Stats and Advanced Stats Break Efficiency) and 69_character_stat_sheet_tip
-(the same sheet with the Break Efficiency info-circle hover tooltip visible); in the default
+(the same sheet with the Break Efficiency info-circle explanation clicked open); in the default
 full run it is captured last because it pauses the tree while posing.
 The opening set (`startup`, or the split names `start_quote` / `start_cine`) captures
 46_start_quote (the full-screen Genesis 9:5 card), 47_start_arrival_wide (the high establishing

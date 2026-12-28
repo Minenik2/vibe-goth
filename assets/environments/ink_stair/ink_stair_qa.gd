@@ -850,12 +850,16 @@ func _test_character_menu() -> void:
 		and (level.character_menu._stat_strip_labels["crit_rate"] as Label).text == "%.1f%%" % (player.stats.crit_rate * 100.0)
 		and (adv["value"] as Label).text == str(roundi(player.stats.break_efficiency)),
 		"stat sheet shows Break Efficiency and live CRIT RATE")
-	level.character_menu._on_break_info_hover(true)
+	level.character_menu._break_info_button.mouse_entered.emit()
+	_check(not level.character_menu._stat_sheet_tip.visible,
+		"Break Efficiency info circle ignores hover")
+	level.character_menu._break_info_button.pressed.emit()
 	_check(level.character_menu._stat_sheet_tip.visible
 		and level.character_menu._stat_sheet_tip_label.text == "The higher the character's break efficiency, the faster you build up the enemy's stun bar.",
-		"Break Efficiency info hover shows the stun-bar explanation")
-	level.character_menu._on_break_info_hover(false)
-	_check(not level.character_menu._stat_sheet_tip.visible, "Break Efficiency tooltip hides on hover exit")
+		"clicking Break Efficiency info shows the stun-bar explanation")
+	level.character_menu._break_info_button.pressed.emit()
+	_check(not level.character_menu._stat_sheet_tip.visible,
+		"clicking Break Efficiency info again hides the explanation")
 	level.character_menu._on_stat_sheet_close_pressed()
 	_check(not level.character_menu._stat_sheet_open and not level.character_menu._stat_sheet.visible,
 		"close button dismisses the stat sheet")

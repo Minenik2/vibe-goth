@@ -2810,7 +2810,8 @@ func _capture_ultimate_shots(dir: String) -> void:
 ## Screenshots of the character menu's four pages: 60_character, 61_weapon,
 ## 62_gear and 63_talents, each after its stage camera and stance settle, plus
 ## 68_character_stat_sheet / 69_character_stat_sheet_tip with the Character
-## stat sheet overlay open and its Break Efficiency hover tooltip showing,
+## stat sheet overlay open and its Break Efficiency explanation revealed by clicking
+## the info circle,
 ## 64_talents_detail / 65_talents_details with the passive medallion's panel
 ## expanded and switched to the DETAILS tab, and 66_talents_strike_about /
 ## 67_talents_strike_details with Hunter's Strike expanded on each tab.
@@ -2858,13 +2859,13 @@ func _capture_character_menu_shots(dir: String) -> void:
 	await get_tree().create_timer(0.25).timeout
 	await _save_shot(dir, "67_talents_strike_details")
 	# Character stat sheet overlay: Base Stats + Advanced Stats (Break Efficiency),
-	# then the same sheet with the info-circle hover tooltip showing.
+	# then the same sheet with the explanation revealed by clicking the info circle.
 	character_menu.select_tab(0, true)
 	await get_tree().create_timer(0.35).timeout
 	character_menu._open_stat_sheet()
 	await _wait_frames(2)
 	await _save_shot(dir, "68_character_stat_sheet")
-	character_menu._on_break_info_hover(true)
+	character_menu._break_info_button.pressed.emit()
 	await _wait_frames(2)
 	await _save_shot(dir, "69_character_stat_sheet_tip")
 	character_menu._close_stat_sheet(true)
@@ -3991,18 +3992,21 @@ func _run_charactertest() -> void:
 				if character_menu._break_info_button == null or character_menu._break_info_button.text != "i":
 					failures.append("Break Efficiency row has no circled 'i' info button")
 				else:
-					if character_menu._break_info_button.tooltip_text != expect_tip:
-						failures.append("Break Efficiency info tooltip_text reads '%s'" % character_menu._break_info_button.tooltip_text)
+					if character_menu._break_info_button.tooltip_text != "":
+						failures.append("Break Efficiency info button should not use a hover tooltip (reads '%s')" % character_menu._break_info_button.tooltip_text)
 					if character_menu._stat_sheet_tip == null or character_menu._stat_sheet_tip.visible:
-						failures.append("Break Efficiency tooltip should start hidden")
+						failures.append("Break Efficiency explanation should start hidden")
 					character_menu._break_info_button.mouse_entered.emit()
-					if character_menu._stat_sheet_tip == null or not character_menu._stat_sheet_tip.visible:
-						failures.append("hovering the Break Efficiency info button did not show the tooltip")
-					elif character_menu._stat_sheet_tip_label == null or character_menu._stat_sheet_tip_label.text != expect_tip:
-						failures.append("Break Efficiency tooltip text reads '%s' instead of the stun-bar explanation" % (character_menu._stat_sheet_tip_label.text if character_menu._stat_sheet_tip_label != null else "<null>"))
-					character_menu._break_info_button.mouse_exited.emit()
 					if character_menu._stat_sheet_tip != null and character_menu._stat_sheet_tip.visible:
-						failures.append("leaving the Break Efficiency info button did not hide the tooltip")
+						failures.append("hovering the Break Efficiency info button should no longer show the explanation")
+					character_menu._break_info_button.pressed.emit()
+					if character_menu._stat_sheet_tip == null or not character_menu._stat_sheet_tip.visible:
+						failures.append("clicking the Break Efficiency info button did not show the explanation")
+					elif character_menu._stat_sheet_tip_label == null or character_menu._stat_sheet_tip_label.text != expect_tip:
+						failures.append("Break Efficiency explanation text reads '%s' instead of the stun-bar explanation" % (character_menu._stat_sheet_tip_label.text if character_menu._stat_sheet_tip_label != null else "<null>"))
+					character_menu._break_info_button.pressed.emit()
+					if character_menu._stat_sheet_tip != null and character_menu._stat_sheet_tip.visible:
+						failures.append("clicking the Break Efficiency info button again did not hide the explanation")
 			# Esc closes the stat sheet first, leaving the character menu open.
 			await _send_key(KEY_ESCAPE)
 			await _wait_frames(2)
@@ -4430,7 +4434,7 @@ func _run_charactertest() -> void:
 	_restore_file_bytes(SaveSystem.SAVE_PATH, save_backup)
 	_restore_file_bytes(GameSettings.SETTINGS_PATH, settings_backup)
 	if failures.is_empty():
-		print("[charactertest] PASS - C opens the character menu over a paused world; Character shows live level, blood, offering cost, the HP / ATK / DEF / CRIT RATE / CRIT DMG stat strip and the three D&D attributes (STR / ERO / CON) with modifiers plus PlayerStats ATK/HP/DEF/CRIT totals; clicking the strip opens the stat sheet overlay with Base Stats (HP / ATK / DEF / CRIT Rate / CRIT DMG) and Advanced Stats (Break Efficiency only) with a circled i whose hover tooltip explains the break meter, closed by Esc / close button / scrim; Weapon shows ATK-scaled strike damage; the stage mirrors the PS2Post PSX filter (shader, tuning, F2 live toggle) on its own viewport while the menu stays crisp; D / buttons / 1-4 / A / arrows switch tabs and the 3D stage changes stance, sword visibility and eases to a new camera rig; Talents clears the left column, centres the zoomed-out camera above the hunter and curves the four ornate talent medallions (Hunter's Strike / Basic Attack, E skill, Q ultimate, last-shot passive) beneath him, with the detail panel showing Lv. and opening only on click, swapping ABOUT / DETAILS (Basic Attack explains the five strikes and Ammunition rules and DETAILS lists only the five strike DMG percentages), collapsing on re-click or background click, and W / S moving only the highlight; Esc and C close cleanly; title and pause screens block it")
+		print("[charactertest] PASS - C opens the character menu over a paused world; Character shows live level, blood, offering cost, the HP / ATK / DEF / CRIT RATE / CRIT DMG stat strip and the three D&D attributes (STR / ERO / CON) with modifiers plus PlayerStats ATK/HP/DEF/CRIT totals; clicking the strip opens the stat sheet overlay with Base Stats (HP / ATK / DEF / CRIT Rate / CRIT DMG) and Advanced Stats (Break Efficiency only) with a circled i that toggles the break-meter explanation on click (never on hover), closed by Esc / close button / scrim; Weapon shows ATK-scaled strike damage; the stage mirrors the PS2Post PSX filter (shader, tuning, F2 live toggle) on its own viewport while the menu stays crisp; D / buttons / 1-4 / A / arrows switch tabs and the 3D stage changes stance, sword visibility and eases to a new camera rig; Talents clears the left column, centres the zoomed-out camera above the hunter and curves the four ornate talent medallions (Hunter's Strike / Basic Attack, E skill, Q ultimate, last-shot passive) beneath him, with the detail panel showing Lv. and opening only on click, swapping ABOUT / DETAILS (Basic Attack explains the five strikes and Ammunition rules and DETAILS lists only the five strike DMG percentages), collapsing on re-click or background click, and W / S moving only the highlight; Esc and C close cleanly; title and pause screens block it")
 		await _quit_clean(0)
 	else:
 		for f in failures:

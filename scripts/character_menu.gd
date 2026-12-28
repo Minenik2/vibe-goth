@@ -54,7 +54,7 @@ const STAT_SUMMARY := [
 	{"id": "crit_dmg", "label": "CRIT DMG", "sheet_label": "CRIT DMG", "icon": "crit_dmg"},
 ]
 
-## Hover text for the Break Efficiency info circle in the stat sheet.
+## Explanation revealed by clicking the Break Efficiency info circle in the stat sheet.
 const BREAK_EFFICIENCY_HELP := "The higher the character's break efficiency, the faster you build up the enemy's stun bar."
 
 
@@ -1455,20 +1455,15 @@ func _set_break_tip_visible(on: bool) -> void:
 	_stat_sheet_tip.visible = on and _stat_sheet_open
 
 
-func _on_break_info_hover(inside: bool) -> void:
-	if not _stat_sheet_open:
-		return
-	_set_break_tip_visible(inside)
-
-
 func _on_break_info_pressed() -> void:
 	if _stat_sheet_open and _stat_sheet_tip != null:
 		_set_break_tip_visible(not _stat_sheet_tip.visible)
+		_play_ui("play_ui_hover")
 
 
 ## Builds the stat sheet overlay: a dark centered panel showing Base Stats
 ## (HP / ATK / DEF / CRIT Rate / CRIT DMG) and Advanced Stats (Break Efficiency
-## only, with a circled info button explaining the break meter on hover).
+## only, with a circled info button that toggles the break-meter explanation on click).
 func _build_stat_sheet() -> void:
 	_stat_sheet = Control.new()
 	_stat_sheet.name = "StatSheet"
@@ -1592,7 +1587,7 @@ func _build_stat_sheet() -> void:
 	adv_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	adv_head.add_child(adv_rule)
 
-	# Tooltip shown above the Break Efficiency row on info-button hover.
+	# Explanation shown above the Break Efficiency row when its info button is clicked.
 	_stat_sheet_tip = PanelContainer.new()
 	_stat_sheet_tip.name = "BreakEfficiencyTip"
 	_stat_sheet_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1616,9 +1611,6 @@ func _build_stat_sheet() -> void:
 	_break_efficiency_label.text = "10"
 	_break_info_button = break_row["info"] as Button
 	_break_info_button.name = "BreakInfoButton"
-	_break_info_button.tooltip_text = BREAK_EFFICIENCY_HELP
-	_break_info_button.mouse_entered.connect(_on_break_info_hover.bind(true))
-	_break_info_button.mouse_exited.connect(_on_break_info_hover.bind(false))
 	_break_info_button.pressed.connect(_on_break_info_pressed)
 	_stat_sheet_values["break"] = _break_efficiency_label
 	_stat_sheet_advanced_rows.append({"id": "break", "label": break_row["label"], "value": _break_efficiency_label, "icon": break_row["icon"], "panel": break_row["panel"], "info": _break_info_button})
