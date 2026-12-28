@@ -719,7 +719,7 @@ func _open_checkpoint_menu() -> void:
 	if is_instance_valid(audio):
 		audio.play_ui_confirm()
 	if is_instance_valid(rest_menu):
-		rest_menu.open(_level, _blood, _stats, _level_up_cost(), _rest_base_stats())
+		rest_menu.open(_level, _blood, _stats, _level_up_cost(), _rest_base_stats(), LEVEL_UP_COST_STEP)
 	_sync_combat_hud()
 
 
@@ -751,7 +751,7 @@ func _on_checkpoint_level_up_requested(stat_id: String) -> void:
 	_apply_player_stats()
 	_refresh_progress_hud()
 	if is_instance_valid(rest_menu):
-		rest_menu.refresh(_level, _blood, _stats, _level_up_cost(), _rest_base_stats())
+		rest_menu.refresh(_level, _blood, _stats, _level_up_cost(), _rest_base_stats(), LEVEL_UP_COST_STEP)
 	if is_instance_valid(audio):
 		audio.play_ui_confirm()
 	if is_instance_valid(hud):
@@ -6241,32 +6241,77 @@ func _run_deserttest() -> void:
 		failures.append("save was allowed while resting at the flame")
 	# Upgrade menu mirrors the gothic level-up ledger: Level / Blood Held /
 	# Blood Needed on the left, Base Stats (HP / ATK / DEF) on the right, and
-	# three attributes that preview their gain before Confirm spends the blood.
+	# three attributes; A / D or the row chevrons queue points before Confirm.
 	if rest_menu._level_name_label.text != "Level" or rest_menu._blood_name_label.text != "Blood Held" or rest_menu._cost_name_label.text != "Blood Needed":
 		failures.append("upgrade menu ledger labels read '%s' / '%s' / '%s'" % [rest_menu._level_name_label.text, rest_menu._blood_name_label.text, rest_menu._cost_name_label.text])
-	if rest_menu._level_label.text != "1" or rest_menu._level_preview.text != "2":
-		failures.append("upgrade menu level preview reads '%s -> %s' instead of 1 -> 2" % [rest_menu._level_label.text, rest_menu._level_preview.text])
-	if rest_menu._blood_label.text != "45" or rest_menu._blood_preview.text != "0" or rest_menu._cost_label.text != "45":
-		failures.append("upgrade menu blood rows read '%s -> %s' / needed '%s' instead of 45 -> 0 / 45" % [rest_menu._blood_label.text, rest_menu._blood_preview.text, rest_menu._cost_label.text])
+	if rest_menu._level_label.text != "1" or rest_menu._level_preview.text != "1":
+		failures.append("upgrade menu level preview reads '%s -> %s' instead of 1 -> 1 before allocating" % [rest_menu._level_label.text, rest_menu._level_preview.text])
+	if rest_menu._blood_label.text != "45" or rest_menu._blood_preview.text != "45" or rest_menu._cost_label.text != "45":
+		failures.append("upgrade menu blood rows read '%s -> %s' / needed '%s' instead of 45 -> 45 / 45 before allocating" % [rest_menu._blood_label.text, rest_menu._blood_preview.text, rest_menu._cost_label.text])
 	if rest_menu._base_rows["hp"]["name"].text != "HP" or rest_menu._base_rows["atk"]["name"].text != "ATK" or rest_menu._base_rows["def"]["name"].text != "DEF":
 		failures.append("upgrade menu base stat rows are not HP / ATK / DEF")
 	if rest_menu._hp_label.text != "100" or rest_menu._atk_label.text != "100" or rest_menu._def_label.text != "0":
 		failures.append("upgrade menu base stats read HP %s / ATK %s / DEF %s instead of 100 / 100 / 0" % [rest_menu._hp_label.text, rest_menu._atk_label.text, rest_menu._def_label.text])
 	if rest_menu._rows.size() != 3:
 		failures.append("upgrade menu lists %d attributes instead of 3" % rest_menu._rows.size())
-	# STR previews +1 ATK; CON previews +5 HP and +1 DEF.
-	rest_menu._select(0)
+	if not rest_menu._offer_btn.disabled:
+		failures.append("Confirm was enabled with no queued attribute points")
+	# D queues one STR point: +1 STR, +1 ATK, level 1 -> 2, blood 45 -> 0,
+	# and the increased attribute / base stat turn blue.
+	await _send_key(KEY_D)
+	if rest_menu._level_preview.text != "2" or rest_menu._blood_preview.text != "0" or rest_menu._cost_label.text != "45":
+		failures.append("STR allocation ledger reads level %s, blood %s, needed %s instead of 2 / 0 / 45" % [rest_menu._level_preview.text, rest_menu._blood_preview.text, rest_menu._cost_label.text])
 	if rest_menu._rows[0]["preview"].text != "11" or rest_menu._atk_preview.text != "101" or rest_menu._hp_preview.text != "100" or rest_menu._def_preview.text != "0":
 		failures.append("STR preview reads %s / ATK %s / HP %s / DEF %s instead of 11 / 101 / 100 / 0" % [rest_menu._rows[0]["preview"].text, rest_menu._atk_preview.text, rest_menu._hp_preview.text, rest_menu._def_preview.text])
+	if rest_menu._rows[0]["preview"].get_theme_color("font_color") != CheckpointMenu.C_BLUE:
+		failures.append("queued STR point did not highlight the attribute blue")
+	if rest_menu._rows[0]["name"].get_theme_color("font_color") != CheckpointMenu.C_BLUE or (rest_menu._rows[0]["panel"].get_theme_stylebox("panel") as StyleBoxFlat).bg_color != CheckpointMenu.C_BLUE_BG_SELECTED:
+		failures.append("queued STR row did not highlight blue")
+	if rest_menu._base_rows["atk"]["preview"].get_theme_color("font_color") != CheckpointMenu.C_BLUE:
+		failures.append("increased ATK base stat did not highlight blue")
+	if rest_menu._base_rows["hp"]["preview"].get_theme_color("font_color") == CheckpointMenu.C_BLUE or rest_menu._base_rows["def"]["preview"].get_theme_color("font_color") == CheckpointMenu.C_BLUE:
+		failures.append("unchanged HP / DEF base stats highlighted blue")
+	if rest_menu._offer_btn.disabled:
+		failures.append("Confirm stayed disabled with a queued STR point")
+	# A second STR point would cost 45 + 65 = 110 > 45 blood: refused.
+	await _send_key(KEY_D)
+	if rest_menu._pending_total() != 1 or rest_menu._level_preview.text != "2" or rest_menu._blood_preview.text != "0" or rest_menu._cost_label.text != "45":
+		failures.append("second STR point was queued without enough blood (pending %d, level %s, blood %s, needed %s)" % [rest_menu._pending_total(), rest_menu._level_preview.text, rest_menu._blood_preview.text, rest_menu._cost_label.text])
+	# A removes the queued point again: previews and colours return to rest.
+	await _send_key(KEY_A)
+	if rest_menu._level_preview.text != "1" or rest_menu._blood_preview.text != "45" or rest_menu._rows[0]["preview"].text != "10" or rest_menu._atk_preview.text != "100":
+		failures.append("A did not remove the queued STR point (level %s, blood %s, STR %s, ATK %s)" % [rest_menu._level_preview.text, rest_menu._blood_preview.text, rest_menu._rows[0]["preview"].text, rest_menu._atk_preview.text])
+	if rest_menu._rows[0]["preview"].get_theme_color("font_color") == CheckpointMenu.C_BLUE or rest_menu._base_rows["atk"]["preview"].get_theme_color("font_color") == CheckpointMenu.C_BLUE:
+		failures.append("blue highlight lingered after removing the queued point")
+	# Clicking the right chevron queues CON (+5 HP / +1 DEF preview), and the
+	# left chevron removes it again.
 	rest_menu._select(2)
+	rest_menu._rows[2]["chev_r"].pressed.emit()
 	if rest_menu._rows[2]["preview"].text != "11" or rest_menu._hp_preview.text != "105" or rest_menu._def_preview.text != "1" or rest_menu._atk_preview.text != "100":
-		failures.append("CON preview reads %s / HP %s / DEF %s / ATK %s instead of 11 / 105 / 1 / 100" % [rest_menu._rows[2]["preview"].text, rest_menu._hp_preview.text, rest_menu._def_preview.text, rest_menu._atk_preview.text])
-	# Offer the banked blood to DEXTERITY (index 1): 45 blood buys level 2.
+		failures.append("CON chevron preview reads %s / HP %s / DEF %s / ATK %s instead of 11 / 105 / 1 / 100" % [rest_menu._rows[2]["preview"].text, rest_menu._hp_preview.text, rest_menu._def_preview.text, rest_menu._atk_preview.text])
+	if rest_menu._base_rows["hp"]["preview"].get_theme_color("font_color") != CheckpointMenu.C_BLUE or rest_menu._base_rows["def"]["preview"].get_theme_color("font_color") != CheckpointMenu.C_BLUE:
+		failures.append("CON allocation did not highlight HP / DEF blue")
+	if rest_menu._base_rows["def"]["name"].get_theme_color("font_color") != CheckpointMenu.C_BLUE:
+		failures.append("increased DEF base stat label did not highlight blue")
+	rest_menu._rows[2]["chev_l"].pressed.emit()
+	if rest_menu._rows[2]["preview"].text != "10" or rest_menu._hp_preview.text != "100" or rest_menu._def_preview.text != "0":
+		failures.append("CON left chevron did not remove the queued point")
+	# Queue DEXTERITY (index 1) with the Right arrow key, remove it with Left,
+	# then queue it again via its right chevron: 45 blood buys level 2.
 	rest_menu._select(1)
 	if rest_menu._selected != 1:
 		failures.append("checkpoint menu could not select DEXTERITY")
-	if rest_menu._rows[1]["preview"].text != "11" or rest_menu._hp_preview.text != "100" or rest_menu._atk_preview.text != "100":
-		failures.append("DEX preview should leave base HP / ATK unchanged and show DEX 11")
+	await _send_key(KEY_RIGHT)
+	if rest_menu._rows[1]["preview"].text != "11" or rest_menu._blood_preview.text != "0" or rest_menu._cost_label.text != "45":
+		failures.append("Right arrow did not queue a DEX point (DEX %s, blood %s, needed %s)" % [rest_menu._rows[1]["preview"].text, rest_menu._blood_preview.text, rest_menu._cost_label.text])
+	await _send_key(KEY_LEFT)
+	if rest_menu._rows[1]["preview"].text != "10" or rest_menu._blood_preview.text != "45" or rest_menu._cost_label.text != "45":
+		failures.append("Left arrow did not remove the queued DEX point (DEX %s, blood %s, needed %s)" % [rest_menu._rows[1]["preview"].text, rest_menu._blood_preview.text, rest_menu._cost_label.text])
+	rest_menu._rows[1]["chev_r"].pressed.emit()
+	if rest_menu._rows[1]["preview"].text != "11" or rest_menu._hp_preview.text != "100" or rest_menu._atk_preview.text != "100" or rest_menu._def_preview.text != "0":
+		failures.append("DEX preview should leave base HP / ATK / DEF unchanged and show DEX 11")
+	if rest_menu._base_rows["atk"]["preview"].get_theme_color("font_color") == CheckpointMenu.C_BLUE or rest_menu._base_rows["hp"]["preview"].get_theme_color("font_color") == CheckpointMenu.C_BLUE:
+		failures.append("DEX allocation highlighted unchanged base stats blue")
 	rest_menu._request_level_up()
 	if _level != 2 or int(_stats.get("dex", 0)) != 11 or _blood != 0:
 		failures.append("offering blood did not raise DEX/level (level=%d dex=%d blood=%d)" % [_level, int(_stats.get("dex", 0)), _blood])

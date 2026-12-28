@@ -51,7 +51,10 @@ addon). The only bundled media are the hand-made score and sword/impact/footstep
 | **R** | Begin again (after the final ending) |
 
 At the Vigil Flame's **Level Up** screen: **W / S**, arrow keys or the mouse select an
-attribute, and **Enter** or **F** (or the **Confirm** button) spends blood to raise it. The
+attribute; **D** / **Right** (or the **>** chevron beside the selected attribute) queues a point
+and **A** / **Left** (or **<**) removes one, so several points can be spread across attributes
+before committing. Queued gains and the **Base Stats** they raise highlight blue. **Enter**,
+**F**, **Space** or the **Confirm** button spends the total blood for every queued point. The
 left panel shows **Level**, **Blood Held** and **Blood Needed** over the three attributes
 (Strength, Dexterity, Constitution), while the right **Base Stats** panel previews the live
 **HP**, **ATK** and **DEF** totals. **Esc** or **Tab** closes the screen.
@@ -290,13 +293,17 @@ reads **FIND THE RUIN**.
   into the hunter's hand, the husk dissolves and the blood is banked (+45 per scorpion, +120 per
   ghoul; bosses award blood on death and cannot be drained). Landed sword and handgun blows also
   flash the gothic hitmarker at centre screen. At the
-  Vigil Flame, spend banked blood to raise one attribute by +1 — **STR** (adds 1 ATK),
+  Vigil Flame, spend banked blood to raise attributes by +1 each — **STR** (adds 1 ATK),
   **DEX** (adds 0.5% CRIT Rate) or **CON** (adds 5 HP and 1 DEF) (all start at 10, with the
-  bonuses of `PlayerStats`) — which also raises the level by 1. The Level Up screen shows
+  bonuses of `PlayerStats`). Queue points before committing with **D** / **Right** (or the **>**
+  chevron) to add and **A** / **Left** (or **<**) to remove, spreading them across attributes if
+  you like; every queued point raises the level by 1. The Level Up screen shows
   Level / Blood Held / Blood Needed and the three attributes on the left with a Base Stats
-  (HP / ATK / DEF) panel on the right, previewing the gain before **Confirm**. The cost
-  starts at 45 blood and grows by 20 per level (`45 + (level - 1) × 20`); Confirm is greyed
-  out when there is not enough blood. **Esc** or **Tab** leaves the menu.
+  (HP / ATK / DEF) panel on the right, previewing the combined gains before **Confirm** and
+  highlighting the queued attributes and any increased base stats in blue. The first point
+  costs 45 blood and each subsequent level costs 20 more, so queued points cost the escalating
+  total (`45 + (level - 1) × 20` for each point); **Confirm** is greyed out when nothing is
+  queued or the banked blood cannot cover the whole total. **Esc** or **Tab** leaves the menu.
 - **Dune Scorpions** lie buried at ambush spots along the pilgrim road, the hub and the two
   looping routes, and burst out as you approach. They fight like the ghoul — telegraphed pincer
   and tail-lash strikes, a stagger, the same lock-on, dodge and 5-hit chain. A floating hp bar sits
@@ -881,8 +888,9 @@ scripts/
   checkpoint_menu.gd   CheckpointMenu: the Vigil Flame's Level Up overlay - Level / Blood
                        Held / Blood Needed ledger and the three attribute rows (Strength /
                        Dexterity / Constitution) on the left, live Base Stats (HP / ATK /
-                       DEF) on the right, with preview arrows, Confirm button, keyboard /
-                       mouse selection, offer/refuse state and close handling
+                       DEF) on the right, with preview arrows, A / D / arrow-key and clickable
+                       chevron point allocation, multi-point blue highlighting, Confirm
+                       button, keyboard / mouse selection, offer/refuse state and close handling
   character_menu.gd    CharacterMenu: the C-key character screen - a 3D showcase stage
                        (SubViewport / World3D, pedestal, apse, blood moon, lights, live
                        HunterModel) on the right, the hunter's record on the left, and the

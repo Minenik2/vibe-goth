@@ -670,7 +670,8 @@ func _test_checkpoint_and_levelup() -> void:
 		"checkpoint menu closes and reports back")
 	_check(not player.input_locked, "control restored after resting")
 
-	# Levelling: STR +1 for 45 blood, then a refused purchase when broke.
+	# Levelling: queue multiple points with the row chevrons before Confirm,
+	# preview the escalating total, and commit every queued point at once.
 	level.blood = 120
 	level._refresh_progress_hud()
 	var atk0: float = player.stats.atk
@@ -683,35 +684,107 @@ func _test_checkpoint_and_levelup() -> void:
 		and level.rest_menu._def_label.text == "0",
 		"base stats show HP 100 / ATK 100 / DEF 0",
 		"%s / %s / %s" % [level.rest_menu._hp_label.text, level.rest_menu._atk_label.text, level.rest_menu._def_label.text])
+	_check(level.rest_menu._level_preview.text == "1" and level.rest_menu._blood_preview.text == "120"
+		and level.rest_menu._cost_label.text == "45" and level.rest_menu._offer_btn.disabled,
+		"no queued points leaves previews unchanged and Confirm disabled",
+		"level %s blood %s cost %s disabled %s" % [
+			level.rest_menu._level_preview.text, level.rest_menu._blood_preview.text,
+			level.rest_menu._cost_label.text, str(level.rest_menu._offer_btn.disabled)])
+
+	# One STR point via the right chevron: +1 STR / +1 ATK, level 1 -> 2,
+	# blood 120 -> 75, and the boosted attribute / ATK turn blue.
 	level.rest_menu._select(0)
-	_check(level.rest_menu._atk_preview.text == "101" and level.rest_menu._rows[0]["preview"].text == "11",
-		"STR previews +1 ATK", "%s / %s" % [level.rest_menu._atk_preview.text, level.rest_menu._rows[0]["preview"].text])
+	level.rest_menu._rows[0]["chev_r"].pressed.emit()
+	_check(level.rest_menu._atk_preview.text == "101" and level.rest_menu._rows[0]["preview"].text == "11"
+		and level.rest_menu._level_preview.text == "2" and level.rest_menu._blood_preview.text == "75"
+		and level.rest_menu._cost_label.text == "45" and not level.rest_menu._offer_btn.disabled,
+		"queued STR previews +1 ATK / level 2 / 75 blood",
+		"%s / %s / level %s / blood %s / cost %s" % [
+			level.rest_menu._atk_preview.text, level.rest_menu._rows[0]["preview"].text,
+			level.rest_menu._level_preview.text, level.rest_menu._blood_preview.text,
+			level.rest_menu._cost_label.text])
+	_check(level.rest_menu._rows[0]["preview"].get_theme_color("font_color") == CheckpointMenu.C_BLUE
+		and level.rest_menu._base_rows["atk"]["preview"].get_theme_color("font_color") == CheckpointMenu.C_BLUE
+		and level.rest_menu._base_rows["hp"]["preview"].get_theme_color("font_color") != CheckpointMenu.C_BLUE
+		and level.rest_menu._base_rows["def"]["preview"].get_theme_color("font_color") != CheckpointMenu.C_BLUE,
+		"queued STR highlights the attribute and increased ATK blue")
+	# Second STR point via the right chevron: escalating cost 45 + 65 = 110.
+	level.rest_menu._rows[0]["chev_r"].pressed.emit()
+	_check(level.rest_menu._rows[0]["preview"].text == "12" and level.rest_menu._atk_preview.text == "102"
+		and level.rest_menu._level_preview.text == "3" and level.rest_menu._blood_preview.text == "10"
+		and level.rest_menu._cost_label.text == "110",
+		"second queued STR point previews STR 12 / ATK 102 / level 3 / 10 blood / cost 110",
+		"%s / %s / level %s / blood %s / cost %s" % [
+			level.rest_menu._rows[0]["preview"].text, level.rest_menu._atk_preview.text,
+			level.rest_menu._level_preview.text, level.rest_menu._blood_preview.text,
+			level.rest_menu._cost_label.text])
+	# Left chevron removes one queued point again.
+	level.rest_menu._rows[0]["chev_l"].pressed.emit()
+	_check(level.rest_menu._rows[0]["preview"].text == "11" and level.rest_menu._atk_preview.text == "101"
+		and level.rest_menu._level_preview.text == "2" and level.rest_menu._cost_label.text == "45",
+		"left chevron removes one queued STR point")
+	# Queue CON as a second attribute (total cost still 110): CON previews
+	# +5 HP / +1 DEF while ATK keeps its +1 from STR.
 	level.rest_menu._select(2)
+	level.rest_menu._rows[2]["chev_r"].pressed.emit()
 	_check(level.rest_menu._hp_preview.text == "105" and level.rest_menu._def_preview.text == "1"
-		and level.rest_menu._rows[2]["preview"].text == "11",
-		"CON previews +5 HP",
-		"%s / %s / %s" % [level.rest_menu._hp_preview.text, level.rest_menu._def_preview.text, level.rest_menu._rows[2]["preview"].text])
-	level.rest_menu._select(0)
-	level.rest_menu.level_up_requested.emit("str")
-	_check(level.level == 2 and int(level.stats["str"]) == 11, "STR levelled to 11 at soul level 2",
-		"level %d str %d" % [level.level, int(level.stats["str"])])
-	_check(level.blood == 75, "offering deducted", str(level.blood))
+		and level.rest_menu._atk_preview.text == "101" and level.rest_menu._rows[2]["preview"].text == "11"
+		and level.rest_menu._level_preview.text == "3" and level.rest_menu._blood_preview.text == "10"
+		and level.rest_menu._cost_label.text == "110",
+		"CON + STR previews HP 105 / DEF 1 / ATK 101 / level 3 / cost 110",
+		"%s / %s / %s / level %s / blood %s / cost %s" % [
+			level.rest_menu._hp_preview.text, level.rest_menu._def_preview.text,
+			level.rest_menu._atk_preview.text, level.rest_menu._level_preview.text,
+			level.rest_menu._blood_preview.text, level.rest_menu._cost_label.text])
+	_check(level.rest_menu._base_rows["hp"]["preview"].get_theme_color("font_color") == CheckpointMenu.C_BLUE
+		and level.rest_menu._base_rows["def"]["preview"].get_theme_color("font_color") == CheckpointMenu.C_BLUE
+		and level.rest_menu._base_rows["atk"]["preview"].get_theme_color("font_color") == CheckpointMenu.C_BLUE,
+		"STR + CON highlight HP / ATK / DEF blue")
+	_check(level.rest_menu._rows[0]["name"].get_theme_color("font_color") == CheckpointMenu.C_BLUE
+		and level.rest_menu._rows[2]["name"].get_theme_color("font_color") == CheckpointMenu.C_BLUE,
+		"both queued attribute rows stay blue while unselected")
+	_check((level.rest_menu._rows[0]["panel"].get_theme_stylebox("panel") as StyleBoxFlat).bg_color == CheckpointMenu.C_BLUE_BG
+		and (level.rest_menu._rows[2]["panel"].get_theme_stylebox("panel") as StyleBoxFlat).bg_color == CheckpointMenu.C_BLUE_BG_SELECTED,
+		"queued rows use blue panel backgrounds (selected brighter)")
+	# A third point (DEX) would cost 45 + 65 + 85 = 195 > 120 blood: refused.
+	level.rest_menu._select(1)
+	level.rest_menu._add_point(1)
+	_check(level.rest_menu._pending_total() == 2 and level.rest_menu._pending_of("dex") == 0
+		and level.rest_menu._cost_label.text == "110" and level.rest_menu._blood_preview.text == "10"
+		and level.rest_menu._rows[1]["preview"].text == "10",
+		"unaffordable third point is refused",
+		"pending %d dex %d cost %s blood %s" % [
+			level.rest_menu._pending_total(), level.rest_menu._pending_of("dex"),
+			level.rest_menu._cost_label.text, level.rest_menu._blood_preview.text])
+	# Confirm commits every queued point: STR +1 and CON +1, level 1 -> 3,
+	# blood 120 -> 10 (45 + 65), next offering 85.
+	level.rest_menu._request_level_up()
+	_check(level.level == 3 and int(level.stats["str"]) == 11 and int(level.stats["con"]) == 11
+		and int(level.stats["dex"]) == 10,
+		"Confirm committed STR +1 and CON +1 at soul level 3",
+		"level %d str %d dex %d con %d" % [
+			level.level, int(level.stats["str"]), int(level.stats["dex"]), int(level.stats["con"])])
+	_check(level.blood == 10, "Confirm deducted the escalating total (110)", str(level.blood))
 	_check(is_equal_approx(player.stats.atk, atk0 + 1.0), "ATK rises by 1 per STR",
 		"%.1f -> %.1f" % [atk0, player.stats.atk])
-	_check(is_equal_approx(player.max_hp, mhp0), "STR does not change vitality")
-	_check(level._level_up_cost() == 65, "next offering costs 65", str(level._level_up_cost()))
-	_check(hud.progress_label.text.contains("LEVEL 2") and hud.progress_label.text.contains("BLOOD 75"),
-		"progress readout updates", hud.progress_label.text)
-
-	level.rest_menu.level_up_requested.emit("con")
-	_check(level.level == 3 and int(level.stats["con"]) == 11, "CON levelled to 11 at soul level 3",
-		"level %d con %d" % [level.level, int(level.stats["con"])])
-	_check(level.blood == 10, "second offering deducted", str(level.blood))
 	_check(is_equal_approx(player.max_hp, mhp0 + 5.0), "HP rises by 5 per CON",
 		"%.1f -> %.1f" % [mhp0, player.max_hp])
 	_check(is_equal_approx(player.stats.def, def0 + 1.0), "DEF rises by 1 per CON",
 		"%.1f -> %.1f" % [def0, player.stats.def])
 	_check(level._level_up_cost() == 85, "third offering costs 85", str(level._level_up_cost()))
+	_check(level.rest_menu._pending_total() == 0 and level.rest_menu._level_preview.text == "3"
+		and level.rest_menu._blood_preview.text == "10" and level.rest_menu._cost_label.text == "85"
+		and level.rest_menu._offer_btn.disabled,
+		"Confirm clears the queue and refreshes the ledger",
+		"pending %d level %s blood %s cost %s disabled %s" % [
+			level.rest_menu._pending_total(), level.rest_menu._level_preview.text,
+			level.rest_menu._blood_preview.text, level.rest_menu._cost_label.text,
+			str(level.rest_menu._offer_btn.disabled)])
+	_check(level.rest_menu._rows[0]["preview"].get_theme_color("font_color") != CheckpointMenu.C_BLUE
+		and level.rest_menu._base_rows["atk"]["preview"].get_theme_color("font_color") != CheckpointMenu.C_BLUE,
+		"blue highlights clear after Confirm")
+	_check(hud.progress_label.text.contains("LEVEL 3") and hud.progress_label.text.contains("BLOOD 10"),
+		"progress readout updates", hud.progress_label.text)
 
 	level.blood = 10
 	level.rest_menu.level_up_requested.emit("dex")

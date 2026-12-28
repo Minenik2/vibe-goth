@@ -5,8 +5,11 @@ extends CanvasLayer
 ## raises the hunter's soul level. Laid out in two dark, translucent panels
 ## like a gothic RPG level-up ledger: the left lists Level / Blood Held / Blood
 ## Needed and the three attributes, the right lists the resulting Base Stats
-## (HP / ATK / DEF). Selecting a row previews the gain before Confirm spends
-## the blood. Built entirely in code to match the game's type and palette.
+## (HP / ATK / DEF). Allocate points with A / D, the left / right arrow keys,
+## or by clicking the chevrons beside the selected attribute; allocated gains
+## and the Base Stats they raise highlight blue, and Confirm spends the total
+## blood for every queued point. Built entirely in code to match the game's
+## type and palette.
 
 signal level_up_requested(stat_id: String)
 signal closed
@@ -17,6 +20,10 @@ const C_CRIMSON := Color(0.82, 0.24, 0.24)
 const C_MUTED := Color(0.68, 0.62, 0.58, 0.82)
 const C_NEEDED := Color(0.92, 0.34, 0.32, 1.0)
 const C_ARROW := Color(0.72, 0.66, 0.58, 0.85)
+const C_BLUE := Color(0.46, 0.72, 1.0, 1.0)
+const C_BLUE_BORDER := Color(0.46, 0.72, 1.0, 0.72)
+const C_BLUE_BG_SELECTED := Color(0.10, 0.20, 0.38, 0.82)
+const C_BLUE_BG := Color(0.07, 0.13, 0.25, 0.58)
 
 const STATS := [
 	{"id": "str", "abbr": "STR", "name": "STRENGTH", "title": "Strength", "desc": "Raw might. The arm that carries the greatsword."},
@@ -26,7 +33,7 @@ const STATS := [
 
 const ROW_VALUE_W := 56
 const ROW_ARROW_W := 26
-const ROW_CHEVRON_W := 14
+const ROW_CHEVRON_W := 20
 const PANEL_LEFT_W := 470
 const PANEL_RIGHT_W := 420
 const PANEL_MIN_H := 398
@@ -65,6 +72,9 @@ var _blood := 0
 var _stats: Dictionary = {}
 var _base_stats: Dictionary = {}
 var _cost := 45
+var _cost_step := 20
+## Queued attribute points per stat id; Confirm spends them all at once.
+var _pending: Dictionary = {}
 
 
 func _ready() -> void:
@@ -118,6 +128,30 @@ func _button(text: String, font: Font, size: int) -> Button:
 	b.add_theme_stylebox_override("pressed", _panel_style(Color(0.18, 0.10, 0.08, 0.98), Color(0.95, 0.76, 0.50, 1.0), 1, 1))
 	b.add_theme_stylebox_override("focus", _panel_style(Color(0.10, 0.08, 0.06, 0.0), Color(0.86, 0.68, 0.44, 0.8), 1, 1))
 	b.add_theme_stylebox_override("disabled", _panel_style(Color(0.035, 0.030, 0.025, 0.72), Color(0.30, 0.26, 0.22, 0.40), 1, 1))
+	return b
+
+
+## Small flat chevron button used to add / remove pending points on a row.
+func _chevron_button(glyph: String, callback: Callable) -> Button:
+	var b := Button.new()
+	b.text = glyph
+	b.focus_mode = Control.FOCUS_NONE
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.custom_minimum_size = Vector2(ROW_CHEVRON_W, 26)
+	b.add_theme_font_override("font", f_body)
+	b.add_theme_font_size_override("font_size", 20)
+	b.add_theme_color_override("font_color", C_GOLD)
+	b.add_theme_color_override("font_hover_color", Color(1.0, 0.92, 0.76))
+	b.add_theme_color_override("font_pressed_color", C_BLUE)
+	b.add_theme_color_override("font_focus_color", C_GOLD)
+	b.add_theme_color_override("font_disabled_color", Color(0.55, 0.50, 0.45, 0.55))
+	var empty := StyleBoxEmpty.new()
+	b.add_theme_stylebox_override("normal", empty)
+	b.add_theme_stylebox_override("hover", empty)
+	b.add_theme_stylebox_override("pressed", empty)
+	b.add_theme_stylebox_override("focus", empty)
+	b.add_theme_stylebox_override("disabled", empty)
+	b.pressed.connect(callback)
 	return b
 
 
@@ -313,18 +347,16 @@ func _build() -> void:
 		arrow.name = "StatArrow"
 		arrow.custom_minimum_size = Vector2(ROW_ARROW_W, 0)
 		h.add_child(arrow)
-		var chev_l := _label("<", f_body, 17, C_GOLD, 3, HORIZONTAL_ALIGNMENT_CENTER)
+		var chev_l := _chevron_button("<", _remove_point.bind(i))
 		chev_l.name = "StatChevronLeft"
-		chev_l.custom_minimum_size = Vector2(ROW_CHEVRON_W, 0)
 		chev_l.visible = false
 		h.add_child(chev_l)
 		var prev := _label("10", f_body, 19, C_IVORY, 3, HORIZONTAL_ALIGNMENT_CENTER)
 		prev.name = "StatPreview"
 		prev.custom_minimum_size = Vector2(ROW_VALUE_W, 0)
 		h.add_child(prev)
-		var chev_r := _label(">", f_body, 17, C_GOLD, 3, HORIZONTAL_ALIGNMENT_CENTER)
+		var chev_r := _chevron_button(">", _add_point.bind(i))
 		chev_r.name = "StatChevronRight"
-		chev_r.custom_minimum_size = Vector2(ROW_CHEVRON_W, 0)
 		chev_r.visible = false
 		h.add_child(chev_r)
 		row.gui_input.connect(_on_row_gui_input.bind(i))
@@ -401,21 +433,22 @@ func _build() -> void:
 	base_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	right_v.add_child(base_fill)
 
-	_hint_label = _label("W / S  ·  CHOOSE        ENTER / F  ·  CONFIRM        ESC / TAB  ·  LEAVE", f_caps, 10, Color(0.72, 0.64, 0.60, 0.9), 3, HORIZONTAL_ALIGNMENT_CENTER)
+	_hint_label = _label("W / S  ·  CHOOSE        A / D  OR  < / >  ·  POINTS        ENTER / F  ·  CONFIRM        ESC / TAB  ·  LEAVE", f_caps, 10, Color(0.72, 0.64, 0.60, 0.9), 3, HORIZONTAL_ALIGNMENT_CENTER)
 	_hint_label.name = "HintLabel"
 	content.add_child(_hint_label)
 
 
-func open(level: int, blood: int, stats: Dictionary, cost: int, base_stats: Dictionary = {}) -> void:
+func open(level: int, blood: int, stats: Dictionary, cost: int, base_stats: Dictionary = {}, cost_step: int = 20) -> void:
 	_open = true
 	_selected = 0
 	visible = true
-	refresh(level, blood, stats, cost, base_stats)
+	refresh(level, blood, stats, cost, base_stats, cost_step)
 
 
 func close(silent: bool = false) -> void:
 	_open = false
 	visible = false
+	_reset_pending()
 	if not silent:
 		closed.emit()
 
@@ -424,11 +457,13 @@ func is_open() -> bool:
 	return _open
 
 
-func refresh(level: int, blood: int, stats: Dictionary, cost: int, base_stats: Dictionary = {}) -> void:
+func refresh(level: int, blood: int, stats: Dictionary, cost: int, base_stats: Dictionary = {}, cost_step: int = 20) -> void:
 	_level = maxi(1, level)
 	_blood = maxi(0, blood)
 	_stats = stats.duplicate()
 	_cost = maxi(1, cost)
+	_cost_step = maxi(0, cost_step)
+	_reset_pending()
 	if base_stats.is_empty():
 		_base_stats = _derive_base_stats()
 	else:
@@ -442,8 +477,29 @@ func _derive_base_stats() -> Dictionary:
 	return {"hp": ps.hp, "atk": ps.atk, "def": ps.def}
 
 
-func _can_afford() -> bool:
-	return _blood >= _cost
+func _reset_pending() -> void:
+	_pending = {}
+	for entry in STATS:
+		_pending[str(entry["id"])] = 0
+
+
+func _pending_of(stat_id: String) -> int:
+	return int(_pending.get(stat_id, 0))
+
+
+func _pending_total() -> int:
+	var total := 0
+	for entry in STATS:
+		total += _pending_of(str(entry["id"]))
+	return total
+
+
+## Blood needed for `points` queued offerings from the current level; every
+## offering raises the level and therefore the price of the next one.
+func _cost_for_points(points: int) -> int:
+	if points <= 0:
+		return 0
+	return points * _cost + _cost_step * points * (points - 1) / 2
 
 
 func _fmt_stat(value: float) -> String:
@@ -453,10 +509,11 @@ func _fmt_stat(value: float) -> String:
 
 
 func _redraw() -> void:
-	var affordable := _can_afford()
-	var sel_id := str(STATS[clampi(_selected, 0, STATS.size() - 1)]["id"])
-	var level_next := _level + 1 if affordable else _level
-	var blood_next := _blood - _cost if affordable else _blood
+	var total_points := _pending_total()
+	var total_cost := _cost_for_points(total_points)
+	var affordable := total_points > 0 and _blood >= total_cost
+	var level_next := _level + total_points if total_points > 0 else _level
+	var blood_next := maxi(0, _blood - total_cost) if total_points > 0 else _blood
 	if _level_label != null:
 		_level_label.text = str(_level)
 	if _level_preview != null:
@@ -466,12 +523,12 @@ func _redraw() -> void:
 	if _blood_preview != null:
 		_blood_preview.text = str(blood_next)
 	if _cost_label != null:
-		_cost_label.text = str(_cost)
+		_cost_label.text = str(total_cost if total_points > 0 else _cost)
 
 	for i in range(_rows.size()):
 		var stat_id := str(STATS[i]["id"])
 		var score := int(_stats.get(stat_id, 10))
-		var next_score := score + 1 if (affordable and i == _selected) else score
+		var next_score := score + _pending_of(stat_id)
 		var val: Label = _rows[i]["value"]
 		val.text = str(score)
 		var prev: Label = _rows[i]["preview"]
@@ -481,16 +538,9 @@ func _redraw() -> void:
 	var hp_cur := float(_base_stats.get("hp", 100.0))
 	var atk_cur := float(_base_stats.get("atk", PlayerStats.REFERENCE_ATK))
 	var def_cur := float(_base_stats.get("def", 0.0))
-	var hp_next := hp_cur
-	var atk_next := atk_cur
-	var def_next := def_cur
-	if affordable:
-		match sel_id:
-			"str":
-				atk_next += PlayerStats.ATK_PER_STR
-			"con":
-				hp_next += PlayerStats.HP_PER_CON
-				def_next += PlayerStats.DEF_PER_CON
+	var hp_next := hp_cur + PlayerStats.HP_PER_CON * _pending_of("con")
+	var atk_next := atk_cur + PlayerStats.ATK_PER_STR * _pending_of("str")
+	var def_next := def_cur + PlayerStats.DEF_PER_CON * _pending_of("con")
 	_set_base_row("hp", hp_cur, hp_next)
 	_set_base_row("atk", atk_cur, atk_next)
 	_set_base_row("def", def_cur, def_next)
@@ -508,6 +558,16 @@ func _set_base_row(key: String, current: float, next_value: float) -> void:
 	var prev_label: Label = info["preview"]
 	cur_label.text = _fmt_stat(current)
 	prev_label.text = _fmt_stat(next_value)
+	var increased := next_value > current + 0.0001
+	var tint := C_BLUE if increased else C_IVORY
+	var nm: Label = info["name"]
+	if nm != null:
+		nm.add_theme_color_override("font_color", tint)
+	cur_label.add_theme_color_override("font_color", tint)
+	prev_label.add_theme_color_override("font_color", tint)
+	var arrow: Label = info["arrow"]
+	if arrow != null:
+		arrow.add_theme_color_override("font_color", C_BLUE if increased else C_ARROW)
 
 
 func _paint_row(i: int) -> void:
@@ -515,9 +575,14 @@ func _paint_row(i: int) -> void:
 		return
 	var row: PanelContainer = _rows[i]["panel"]
 	var selected := i == _selected
+	var stat_id := str(STATS[i]["id"])
+	var boosted := _pending_of(stat_id) > 0
 	var bg := Color(0.055, 0.048, 0.040, 0.30)
 	var border := Color(0.42, 0.36, 0.29, 0.14)
-	if selected:
+	if boosted:
+		bg = C_BLUE_BG_SELECTED if selected else C_BLUE_BG
+		border = C_BLUE_BORDER if selected else Color(0.46, 0.72, 1.0, 0.45)
+	elif selected:
 		bg = Color(0.30, 0.26, 0.21, 0.72)
 		border = Color(0.72, 0.62, 0.46, 0.48)
 	var sb := _panel_style(bg, border, 1, 1)
@@ -526,15 +591,33 @@ func _paint_row(i: int) -> void:
 	sb.content_margin_top = 4
 	sb.content_margin_bottom = 4
 	row.add_theme_stylebox_override("panel", sb)
+	var text_color := C_BLUE if boosted else (Color(1.0, 0.92, 0.78) if selected else C_IVORY)
 	var nm: Label = _rows[i]["name"]
 	if nm != null:
-		nm.add_theme_color_override("font_color", Color(1.0, 0.92, 0.78) if selected else C_IVORY)
-	var chev_l: Label = _rows[i]["chev_l"]
-	var chev_r: Label = _rows[i]["chev_r"]
-	if chev_l != null:
-		chev_l.visible = selected
-	if chev_r != null:
-		chev_r.visible = selected
+		nm.add_theme_color_override("font_color", text_color)
+	var val: Label = _rows[i]["value"]
+	if val != null:
+		val.add_theme_color_override("font_color", text_color)
+	var prev: Label = _rows[i]["preview"]
+	if prev != null:
+		prev.add_theme_color_override("font_color", C_BLUE if boosted else C_IVORY)
+	var arrow: Label = _rows[i]["arrow"]
+	if arrow != null:
+		arrow.add_theme_color_override("font_color", C_BLUE if boosted else C_ARROW)
+	var chev_l = _rows[i]["chev_l"]
+	var chev_r = _rows[i]["chev_r"]
+	for chev in [chev_l, chev_r]:
+		if chev != null:
+			chev.visible = selected
+			chev.add_theme_color_override("font_color", C_BLUE if boosted else C_GOLD)
+			chev.add_theme_color_override("font_hover_color", Color(1.0, 0.92, 0.76) if not boosted else Color(0.72, 0.86, 1.0))
+
+
+func _play_ui_sound(method_name: String) -> void:
+	if is_instance_valid(Engine.get_main_loop()):
+		var audio := (Engine.get_main_loop() as SceneTree).root.get_node_or_null("Audio")
+		if audio != null and audio.has_method(method_name):
+			audio.call(method_name)
 
 
 func _select(i: int) -> void:
@@ -542,19 +625,61 @@ func _select(i: int) -> void:
 		return
 	_selected = i
 	_redraw()
-	if is_instance_valid(Engine.get_main_loop()):
-		var audio := (Engine.get_main_loop() as SceneTree).root.get_node_or_null("Audio")
-		if audio != null and audio.has_method("play_ui_hover"):
-			audio.call("play_ui_hover")
+	_play_ui_sound("play_ui_hover")
+
+
+## Queue one more point into attribute row `i`, capped by the total blood
+## the hunter can currently afford across every queued offering.
+func _add_point(i: int) -> void:
+	if not _open or i < 0 or i >= _rows.size():
+		return
+	_selected = i
+	var total := _pending_total()
+	if _blood < _cost_for_points(total + 1):
+		_shake_cost()
+		_redraw()
+		return
+	var stat_id := str(STATS[i]["id"])
+	_pending[stat_id] = _pending_of(stat_id) + 1
+	_redraw()
+	_play_ui_sound("play_ui_hover")
+
+
+## Remove one queued point from attribute row `i` (never below zero).
+func _remove_point(i: int) -> void:
+	if not _open or i < 0 or i >= _rows.size():
+		return
+	_selected = i
+	var stat_id := str(STATS[i]["id"])
+	var queued := _pending_of(stat_id)
+	if queued <= 0:
+		_redraw()
+		return
+	_pending[stat_id] = queued - 1
+	_redraw()
+	_play_ui_sound("play_ui_hover")
 
 
 func _request_level_up() -> void:
 	if not _open:
 		return
-	if _blood < _cost:
+	var total_points := _pending_total()
+	if total_points <= 0:
+		return
+	var total_cost := _cost_for_points(total_points)
+	if _blood < total_cost:
 		_shake_cost()
 		return
-	level_up_requested.emit(str(STATS[_selected]["id"]))
+	var queue: Array[String] = []
+	for entry in STATS:
+		var stat_id := str(entry["id"])
+		for _k in range(_pending_of(stat_id)):
+			queue.append(stat_id)
+	for stat_id in queue:
+		level_up_requested.emit(stat_id)
+	if _open and _pending_total() > 0:
+		_reset_pending()
+		_redraw()
 
 
 func _request_close() -> void:
@@ -589,7 +714,20 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey:
 		var key := event as InputEventKey
-		if not key.pressed or key.echo:
+		if not key.pressed:
+			return
+		# A / D (and Left / Right) allocate or remove queued attribute points;
+		# key repeat is allowed so holding the key keeps adding points.
+		match key.keycode:
+			KEY_A, KEY_LEFT:
+				get_viewport().set_input_as_handled()
+				_remove_point(_selected)
+				return
+			KEY_D, KEY_RIGHT:
+				get_viewport().set_input_as_handled()
+				_add_point(_selected)
+				return
+		if key.echo:
 			return
 		match key.keycode:
 			KEY_ESCAPE, KEY_TAB:

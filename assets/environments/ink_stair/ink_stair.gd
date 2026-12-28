@@ -841,7 +841,7 @@ func _open_checkpoint_menu() -> void:
 	if is_instance_valid(audio):
 		audio.play_ui_confirm()
 	if is_instance_valid(rest_menu):
-		rest_menu.open(level, blood, stats, _level_up_cost(), _rest_base_stats())
+		rest_menu.open(level, blood, stats, _level_up_cost(), _rest_base_stats(), LEVEL_UP_COST_STEP)
 	_sync_combat_hud()
 
 
@@ -873,7 +873,7 @@ func _on_checkpoint_level_up_requested(stat_id: String) -> void:
 	_apply_player_stats()
 	_refresh_progress_hud()
 	if is_instance_valid(rest_menu):
-		rest_menu.refresh(level, blood, stats, _level_up_cost(), _rest_base_stats())
+		rest_menu.refresh(level, blood, stats, _level_up_cost(), _rest_base_stats(), LEVEL_UP_COST_STEP)
 	if is_instance_valid(audio):
 		audio.play_ui_confirm()
 	if is_instance_valid(hud):
