@@ -39,6 +39,8 @@ import parts_atrium
 import parts_wings
 import parts_maze
 import parts_summit
+import parts_method
+import parts_additions
 
 
 # ---------------------------------------------------------------------------
@@ -191,6 +193,14 @@ def build_scene():
     parts_maze.build_maze(b, kit)
     parts_summit.build_grand_stair(b, kit)
     parts_summit.build_summit(b, kit)
+    # Methodology layer: shortcut posterns, Scribe's Loft vantage, Margin Seal
+    # (built last so the existing light-marker numbering is left untouched).
+    parts_method.build_posterns(b, kit)
+    parts_method.build_loft(b, kit)
+    parts_method.build_margin_seal(b, kit)
+    # Hand-placed additions (east-gateway wall + Scriptorium north platform),
+    # built here so marker / light numbering stays untouched.
+    parts_additions.build_manual_additions(b, kit)
     parts_summit.build_spinners(b)
 
     tris, nmark = assemble(b, mats)
@@ -225,6 +235,17 @@ PREVIEW_VIEWS = [
     ("07_grand_stair", (0.0, 32.6, 17.0), (0.0, 49.0, 22.5), 18.0),
     ("08_summit", (0.0, 57.6, 28.8), (0.0, 72.0, 31.6), 17.0),
     ("09_atrium_top", (0.0, -24.5, 23.0), (0.0, -8.0, 9.0), 18.0),
+    # Methodology layer: shortcut posterns (closed at build), Margin Seal
+    # (closed), Scribe's Loft skybridge + vantage balcony over the hub.
+    ("10_postern_west", (-8.0, -44.6, 2.3), (-20.9, -44.6, 1.9), 15.0),
+    ("11_postern_east", (8.0, -44.6, 2.3), (20.7, -44.6, 1.9), 15.0),
+    ("12_margin_seal", (0.0, 28.8, 16.6), (0.0, 32.6, 16.4), 15.0),
+    ("13_scribe_loft", (-1.15, -19.6, 16.2), (-1.15, -28.6, 15.5), 14.0),
+    ("14_loft_vantage", (0.3, -29.5, 16.9), (0.0, -39.5, 1.5), 14.0),
+    # Hand-placed additions: wall closing the Atrium east gateway and the
+    # platform bridging the Scriptorium north doorway to the east loop corridor.
+    ("15_east_gate_wall", (5.8, -8.0, 3.2), (18.41, -8.03, 6.4), 16.0),
+    ("16_scriptorium_north_platform", (32.5, -35.6, 3.0), (32.5, -27.4, 0.7), 15.0),
 ]
 
 

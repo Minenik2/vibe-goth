@@ -123,11 +123,19 @@ def build_hub(b, kit):
         b.annulus((cx, cy, -0.0025), rr - w * 0.5, rr + w * 0.5, "InkBlack", G, normal=(0, 0, 1), seg=64)
     b.annulus((cx, cy, -0.0025), 7.74, 7.86, "PaleGold", G, normal=(0, 0, 1), seg=64)
     orn.ring_scroll_band(b, HUB_C, 6.3, -0.002, 16, 1.15, group="ENV_HubFloor", mat="InkBlack")
-    # ---- circular wall ----
-    arcs = [(d_we, 90 - d_n), (90 + d_n, 180 - d_we), (180 + d_we, 270 - d_s), (270 + d_s, 360 - d_we)]
+    # ---- circular wall (gated with the two postern shortcuts) ----
+    pw0, pw1 = POSTER_HUB_W_DEG
+    pe0, pe1 = POSTER_HUB_E_DEG
+    arcs = [(d_we, 90 - d_n), (90 + d_n, 180 - d_we),
+            (180 + d_we, pw0), (pw1, 270 - d_s),
+            (270 + d_s, pe0), (pe1, 360 - d_we)]
     for a0, a1 in arcs:
         arc_wall(b, HUB_C, R, a0, a1, 0.0, H, HUB_WALL, "StonePale", G,
                  col_name="COL_HubWalls", seg_per_deg=0.45)
+    # wall carried above the two postern mouths up to the full hub height
+    for a0, a1 in ((pw0, pw1), (pe0, pe1)):
+        arc_wall(b, HUB_C, R, a0, a1, POSTER_LINTEL_Z, H, HUB_WALL, "StonePale", G,
+                 col_name="COL_HubWalls", seg_per_deg=0.45, trim=False)
     # pilasters along each arc
     for a0, a1 in arcs:
         span = a1 - a0
@@ -141,15 +149,16 @@ def build_hub(b, kit):
         a_lo, a_hi = gate_span(cdeg, half, R)
         arc_gate_arch(b, HUB_C, R, a_lo, a_hi, HUB_GATE_H, rise, jamb_mat="StoneAsh")
     # ---- wall decoration ----
-    # roses on three diagonal piers, banner on the fourth (NW)
-    for ad in (45.0, 221.0, 316.0):
+    # roses on three diagonal piers, banner on the fourth (NW).  The two rose
+    # piers stay clear of the postern cuts (213.2-232.9 and 307.1-326.8 deg).
+    for ad in (45.0, 242.5, 336.5):
         wall_rose(b, HUB_C, R, ad, 5.4, 1.3, spokes=14, scrolls=7)
     orn.banner(b, (cx + math.cos(135.2 * D2R) * (R - 0.08), cy + math.sin(135.2 * D2R) * (R - 0.08), 8.6),
                2.1, 4.2, group="ENV_Props",
                normal=(-math.cos(135.2 * D2R), -math.sin(135.2 * D2R), 0.0), style=1)
-    # vines
-    for ad, ln, zz, hh, wv in ((25.0, 6.2, 1.15, 2.5, 1.6), (203.0, 6.4, 1.1, 2.6, 1.7),
-                               (296.0, 6.0, 1.2, 2.4, 1.5), (292.0, 5.0, 3.6, 2.0, 1.2)):
+    # vines (kept inside wall arcs, clear of the gateways and postern mouths)
+    for ad, ln, zz, hh, wv in ((57.0, 4.0, 1.15, 2.5, 1.6), (190.0, 6.4, 1.1, 2.6, 1.7),
+                               (297.5, 2.6, 1.2, 2.4, 1.5), (150.0, 5.0, 3.6, 2.0, 1.2)):
         wall_vine_on_arc(b, HUB_C, R, ad, zz, ln, hh, flip=1, waves=wv, curls=2, curl_r=0.55)
     # ---- the Scribe's Needle (central monument) ----
     b.cylinder_between((cx, cy, 0.0), (cx, cy, 0.30), 2.05, 2.0, "StoneAsh", G, seg=8)

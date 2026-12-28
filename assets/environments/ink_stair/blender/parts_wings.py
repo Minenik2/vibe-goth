@@ -49,12 +49,16 @@ def build_cloister(b, kit):
     b.annulus((cx, cy, -0.010), 10.25, 10.6, "StoneDark", G, seg=72)
     orn.ring_scroll_band(b, (cx, cy, -0.008), 9.2, -0.0, 28, 1.0, group=G, mat="InkBlack")
 
-    # ---- outer ring wall with east (hub) and north (loop) openings ----
-    for a0, a1 in ((d_hub, 90.0 - d_n), (90.0 + d_n, 360.0 - d_hub)):
+    # ---- outer ring wall: east (hub) and north (loop) openings + postern ----
+    pg0, pg1 = POSTER_CLO_DEG
+    for a0, a1 in ((d_hub, 90.0 - d_n), (90.0 + d_n, pg0), (pg1, 360.0 - d_hub)):
         arc_wall(b, C, R_out, a0, a1, 0.0, H, t_out, "StonePale", G,
                  col_name="COL_CloisterWalls", seg_per_deg=0.4)
+    # wall above the postern mouth up to the full cloister height
+    arc_wall(b, C, R_out, pg0, pg1, POSTER_LINTEL_Z, H, t_out, "StonePale", G,
+             col_name="COL_CloisterWalls", seg_per_deg=0.4, trim=False)
     # pilasters on the outer wall
-    for ad in (27.0, 46.0, 63.0, 118.0, 146.0, 174.0, 230.0, 258.0, 286.0, 314.0, 338.0):
+    for ad in (27.0, 46.0, 63.0, 118.0, 146.0, 174.0, 230.0, 258.0, 286.0, 338.0):
         arc_pilaster(b, C, R_out, ad, 0.0, H - 0.4, w=0.62, depth=0.28, mat="StonePale")
     # inner court wall with the open doorway into the court
     arc_wall(b, C, R_in, g1, g0 + 360.0, 0.0, Hc, cw, "StoneAsh", G,
@@ -74,7 +78,7 @@ def build_cloister(b, kit):
     p1 = Vector((polar(C, R_in + 0.1, ga1)[0], polar(C, R_in + 0.1, ga1)[1], 3.9))
     orn.arch_rib(b, p0, p1, 0.95, mat="InkBlack", group="ENV_Arches", thick=0.15, second=True)
     # crossing ribs from the court wall to the outer wall
-    for ad in (34.0, 58.0, 114.0, 170.0, 206.0, 242.0, 278.0, 314.0, 340.0):
+    for ad in (34.0, 58.0, 114.0, 170.0, 206.0, 242.0, 278.0, 340.0):
         po = polar(C, R_out - 0.08, ad)
         pi = polar(C, R_in + cw + 0.06, ad)
         orn.arch_rib(b, (po[0], po[1], 6.5), (pi[0], pi[1], 4.15), 1.35,
@@ -82,11 +86,11 @@ def build_cloister(b, kit):
 
     # ---- decorative roses, vines, banners ----
     for ad, zz, R in ((46.0, 4.3, 1.45), (140.0, 4.1, 1.35), (214.0, 4.3, 1.45),
-                      (298.0, 4.3, 1.45), (334.0, 4.3, 1.3)):
+                      (298.0, 4.3, 1.45), (338.4, 4.3, 1.3)):
         wall_rose(b, C, R_out, ad, zz, R, spokes=14, scrolls=7, seed=int(ad))
     for ad, ln, zz, hh, wv in ((22.0, 4.6, 1.1, 2.2, 1.2), (120.0, 4.2, 1.1, 2.2, 1.3),
                                (186.0, 4.0, 3.0, 2.0, 1.1), (264.0, 4.4, 1.1, 2.2, 1.2),
-                               (318.0, 4.0, 1.0, 2.2, 1.2)):
+                               (337.3, 2.4, 1.0, 2.2, 1.2)):
         wall_vine_on_arc(b, C, R_out, ad, zz, ln, hh, flip=1, waves=wv, curls=2, curl_r=0.5)
     for sgn, ad in ((1, 14.0), (-1, 106.0), (1, 196.0), (-1, 300.0)):
         px, py = polar(C, R_out - 0.1, ad)
@@ -127,7 +131,7 @@ def build_cloister(b, kit):
     orn.candle_cluster(b, (rb[0], rb[1], 0.74), count=5, spread=0.3, seed=41, scale=0.85)
 
     # ---- props on the ring ----
-    for ad in (52.0, 200.0, 322.0):
+    for ad in (52.0, 200.0, 300.0):
         px, py = polar(C, 10.25, ad)
         brazier_with_col(kit, b, (px, py, 0.0), scale=0.9, tag="Cloister")
     for ad in (126.0, 178.0, 250.0, 290.0):
@@ -232,7 +236,15 @@ def build_scriptorium(b, kit):
     ex = x1 + cw            # 40.5 east wall centre
     sy = y0 - cw            # -47.1 south wall centre
     ny = y1 + cw            # -28.1 north wall centre
-    wall_run(b, 'y', wx, y0 - 1.0, y1 + 0.3, [(yc - 2.7, yc + 2.7)], 0.0, H, 1.0, "StonePale", G, colw)
+    wall_run(b, 'y', wx, y0 - 1.0, y1 + 0.3,
+             [(yc - 2.7, yc + 2.7), (POSTER_Y_S, POSTER_Y_N)], 0.0, H, 1.0, "StonePale", G, colw)
+    # lintel above the postern doorway (from the arch apex up to the hall wall head)
+    b.box((wx, (POSTER_Y_S + POSTER_Y_N) * 0.5, (POSTER_LINTEL_Z + H) * 0.5),
+          (1.0, POSTER_Y_N - POSTER_Y_S, H - POSTER_LINTEL_Z), "StonePale", G,
+          col=True, col_name=colw)
+    # postern doorway arch inside the hall (on the west wall, south of the hub door)
+    orn.arch_rib(b, (x0 + 0.06, POSTER_Y_S, 3.15), (x0 + 0.06, POSTER_Y_N, 3.15), 0.85,
+                 mat="InkBlack", group="ENV_Arches", thick=0.15, second=True)
     wall_run(b, 'x', sy, x0 - 1.0, x1 + 1.0, [], 0.0, H, 1.0, "StonePale", G, colw)
     wall_run(b, 'x', ny, x0 - 1.0, alc_x1 + 0.8, [(28.4, 33.6)], 0.0, H, 1.0, "StonePale", G, colw)
     wall_run(b, 'y', ex, y0 - 1.0, y1 + 0.5, [(alc_y0 - 0.05, y1 + 0.6)], 0.0, H, 1.0, "StonePale", G, colw)
@@ -268,7 +280,7 @@ def build_scriptorium(b, kit):
     # east wall rose above the alcove approach
     rose_xy(b, (x1 - 0.22, yc, 5.9), "W", 1.85, spokes=18, scrolls=9, seed=23)
     # west wall roses flanking the hub door (higher up)
-    rose_xy(b, (x0 + 0.22, yc - 5.4, 6.1), "E", 1.35, spokes=14, scrolls=7, seed=29)
+    rose_xy(b, (x0 + 0.22, yc - 3.9, 6.1), "E", 1.35, spokes=14, scrolls=7, seed=29)
     rose_xy(b, (x0 + 0.22, yc + 5.4, 6.1), "E", 1.35, spokes=14, scrolls=7, seed=31)
     # vines on the south / north walls
     for xs, yy, nrm, ln, zz, hh, wv in ((22.6, y0 + 0.2, 1, 3.4, 1.2, 2.4, 1.3), (29.4, y0 + 0.2, 1, 3.6, 3.3, 2.2, 1.1),

@@ -98,6 +98,7 @@ func run_test() -> void:
 	await _test_psx_toggle()
 	await _test_respawn_resets_enemies()
 	await _test_boss_and_ending()
+	await _test_methodology_and_gates()
 	await _test_restart_binding()
 
 	_restore_settings(backup)
@@ -117,7 +118,9 @@ func _test_structure() -> void:
 	_check(level.glb_root != null, "level GLB instantiated")
 	_check(level.markers.size() == int(exp["markers"]), "marker count",
 		"%d / %d" % [level.markers.size(), int(exp["markers"])])
-	for mn in ["MARKER_Start_Gate", "MARKER_End_Crown", "MARKER_Checkpoint_Dais"]:
+	for mn in ["MARKER_Start_Gate", "MARKER_End_Crown", "MARKER_Checkpoint_Dais",
+			"MARKER_Gate_PosternW", "MARKER_Gate_PosternE", "MARKER_Gate_MarginSeal",
+			"MARKER_Vantage_Loft"]:
 		_check(level.markers.has(mn), "marker " + mn,
 			str(level.markers.get(mn, Vector3.ZERO)))
 	for en in ["MARKER_Enemy_Cloister_ghoul", "MARKER_Enemy_Maze_ghoul",
@@ -259,14 +262,23 @@ func _test_layout() -> void:
 	for want_col in ["COL_LandingChambers", "COL_LandingChamberWalls", "COL_LandingChamberProps",
 			"COL_MazeEastAnnexFloor", "COL_MazeWalls", "COL_VestryFloors", "COL_VestryWalls",
 			"COL_VestryProps", "COL_SummitApron", "COL_SummitFloor", "COL_SummitParapet",
-			"COL_CloisterCourt", "COL_ScriptoriumAlcove", "COL_MazeAnnexFloor"]:
+			"COL_CloisterCourt", "COL_ScriptoriumAlcove", "COL_MazeAnnexFloor",
+			"COL_PosternWFloor", "COL_PosternWWalls", "COL_PosternWGate",
+			"COL_PosternEFloor", "COL_PosternEWalls", "COL_PosternEGate",
+			"COL_LoftBridge", "COL_LoftBalcony", "COL_LoftRails", "COL_LoftProps",
+			"COL_MarginSeal", "COL_MarginSealFrame",
+			"COL_AtriumEastGateWall", "COL_ScriptoriumNorthPlatform"]:
 		_check(col_names.has(want_col), "area collider present: " + want_col)
 
 	# Light markers for the new rooms and the re-opened wings.
 	for want_m in ["MARKER_Light_Moon_ChamberE_05", "MARKER_Light_Moon_ChamberW_04",
 			"MARKER_Light_Moon_MazeEast_13", "MARKER_Light_Moon_MazeAnnex_12",
 			"MARKER_Light_Moon_VestryE_11", "MARKER_Light_Moon_VestryW_09",
-			"MARKER_Light_Lantern_ScriptAlcove_28"]:
+			"MARKER_Light_Lantern_ScriptAlcove_28",
+			"MARKER_Light_Lantern_Postern_51", "MARKER_Light_Lantern_Postern_54",
+			"MARKER_Light_Lantern_Loft_55", "MARKER_Light_Lantern_Loft_56",
+			"MARKER_Light_Lantern_Seal_57", "MARKER_Light_Lantern_Seal_58",
+			"MARKER_Light_Moon_Loft_18", "MARKER_Light_Moon_Seal_19"]:
 		_check(level.markers.has(want_m), "marker " + want_m)
 
 	# Doorways and the summit mouth must be clear of static geometry.
@@ -290,6 +302,11 @@ func _test_layout() -> void:
 		["summit mouth centre", Vector3(0.0, 27.9, -56.95)],
 		["summit mouth east", Vector3(2.5, 27.9, -56.95)],
 		["summit mouth west", Vector3(-2.5, 27.9, -56.95)],
+		["west postern hub mouth", Vector3(-9.0, 1.0, 44.6)],
+		["east postern hub mouth", Vector3(9.0, 1.0, 44.6)],
+		["loft bridge mouth at gallery rim", Vector3(-1.15, 15.4, 22.45)],
+		["loft balcony interior", Vector3(0.0, 15.4, 28.75)],
+		["scriptorium north doorway", Vector3(31.0, 1.0, 28.1)],
 	]
 	var blocked: Array = []
 	for d in doors:
@@ -303,6 +320,19 @@ func _test_layout() -> void:
 					names.append(String(c.name))
 			blocked.append("%s -> %s" % [String(d[0]), str(names)])
 	_check(blocked.is_empty(), "all %d opened doorways are clear" % doors.size(), str(blocked))
+
+	# The hand-placed wall must seal the Atrium's east gateway all the way up
+	# (Godot x 18.41, z 5.00..11.06, y -0.44..20.94) with its own collider.
+	var wall_probes := [
+		Vector3(18.41, 1.0, 8.03), Vector3(18.41, 15.0, 8.03),
+		Vector3(18.41, 1.0, 5.45), Vector3(18.41, 1.0, 10.60),
+	]
+	var wall_hits := 0
+	for wp in wall_probes:
+		if not _hits_collider(wp, "COL_AtriumEastGateWall", 0.65):
+			wall_hits += 1
+	_check(wall_hits == 0, "east-gateway wall collider blocks the closed east gate",
+		"%d / %d probes" % [wall_probes.size() - wall_hits, wall_probes.size()])
 
 
 # ---------------------------------------------------------------------------
@@ -448,6 +478,8 @@ func _floor_probes() -> Array:
 		["scriptorium west door", Vector3(23.0, 0.0, 37.6)],
 		["scriptorium nave", Vector3(28.0, 0.0, 37.6)],
 		["scriptorium north door", Vector3(31.0, 0.0, 29.0)],
+		["scriptorium north doorway", Vector3(31.0, 0.0, 28.1)],
+		["scriptorium north platform", Vector3(31.0, 0.0, 27.6)],
 		["scriptorium reading alcove", Vector3(43.0, 0.0, 30.5)],
 		["scriptorium alcove doorway", Vector3(40.9, 0.0, 30.9)],
 		["east loop top", Vector3(31.0, 0.0, 24.0)],
@@ -499,6 +531,12 @@ func _floor_probes() -> Array:
 		["landing east chamber door", Vector3(2.45, 14.5, -14.9)],
 		["landing east chamber", Vector3(5.7, 14.5, -15.1)],
 		["landing east chamber to maze", Vector3(4.95, 14.5, -18.2)],
+		# -- methodology layer: shortcut posterns (hub side of the closed gates) --
+		["west postern floor", Vector3(-15.0, 0.0, 44.6)],
+		["east postern floor", Vector3(14.0, 0.0, 44.6)],
+		# -- Scribe's Loft (skybridge + vantage balcony over the hub) --
+		["loft bridge", Vector3(-1.15, 14.5, 24.6)],
+		["loft balcony", Vector3(0.0, 14.5, 28.75)],
 		# -- hall of the long margin (maze) + annex --
 		["maze south mouth", Vector3(0.0, 14.5, -18.8)],
 		["maze cell 2,0", Vector3(0.0, 14.5, -20.025)],
@@ -872,6 +910,197 @@ func _test_boss_and_ending() -> void:
 	await _wait_frames(20)
 
 
+# ---------------------------------------------------------------------------
+# Methodology layer: shortcut posterns, Scribe's Loft, Margin Seal
+# ---------------------------------------------------------------------------
+
+func _query_hits(pos: Vector3, radius: float = 0.38) -> Array:
+	var space := level.get_viewport().world_3d.direct_space_state
+	var sph := SphereShape3D.new()
+	sph.radius = radius
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = sph
+	q.collision_mask = 1
+	q.transform = Transform3D(Basis(), pos)
+	return space.intersect_shape(q, 8)
+
+
+func _hit_names(hits: Array) -> Array:
+	var names: Array = []
+	for h in hits:
+		var c = h.get("collider")
+		if c != null and not names.has(String(c.name)):
+			names.append(String(c.name))
+	return names
+
+
+func _hits_collider(pos: Vector3, col_name: String, radius: float = 0.38) -> bool:
+	return _hit_names(_query_hits(pos, radius)).has(col_name)
+
+
+func _test_methodology_and_gates() -> void:
+	print("-- methodology layer --")
+	# Closed-gate probe points (Godot coords: x, y, z = Blender x, z, -y).
+	var gate_probe := {
+		"PosternW": Vector3(-20.9, 1.8, 44.6),
+		"PosternE": Vector3(20.7, 1.8, 44.6),
+		"MarginSeal": Vector3(0.0, 16.2, -32.6),
+	}
+	var gids := ["PosternW", "PosternE", "MarginSeal"]
+
+	# Every gate starts closed with its own visible group and active collider,
+	# and physically blocks a probe at its plane.
+	for gid in gids:
+		var meta: Dictionary = Data.GATES[gid]
+		var vis: Array = level.gate_visuals.get(gid, [])
+		_check(vis.size() >= 2, gid + " visual group collected", str(vis.size()))
+		_check(not level.gate_is_open(gid), gid + " closed at boot")
+		var body: StaticBody3D = level._gate_body(gid)
+		_check(body != null and body.collision_layer == 1 and body.collision_mask == 0,
+			gid + " collider active at boot", str(body))
+		var all_visible := true
+		for nd in vis:
+			if not (nd as Node3D).visible:
+				all_visible = false
+		_check(all_visible, gid + " gate visuals visible at boot")
+		_check(_hits_collider(gate_probe[gid], String(meta["collider"])),
+			gid + " blocks a probe while closed", str(_hit_names(_query_hits(gate_probe[gid]))))
+	# The three groups are disjoint: no node is shared between gates.
+	var shared := 0
+	for i in range(gids.size()):
+		for j in range(i + 1, gids.size()):
+			for nd in level.gate_visuals[gids[i]]:
+				if level.gate_visuals[gids[j]].has(nd):
+					shared += 1
+	_check(shared == 0, "gate visual groups are disjoint", str(shared))
+
+	# Scribe's Loft: vantage marker, deck colliders, rails and open mouth.
+	var vpos: Vector3 = level.marker_pos("MARKER_Vantage_Loft")
+	_check(vpos.distance_to(Vector3(0.0, 14.56, 28.75)) < 0.06,
+		"MARKER_Vantage_Loft sits on the balcony", str(vpos))
+	_check(_hits_collider(Vector3(-1.15, 14.35, 24.6), "COL_LoftBridge", 0.30),
+		"loft bridge deck collider")
+	_check(_hits_collider(Vector3(0.0, 14.35, 28.75), "COL_LoftBalcony", 0.30),
+		"loft balcony deck collider")
+	_check(_hits_collider(Vector3(-2.35, 15.25, 24.6), "COL_LoftRails", 0.28),
+		"bridge west rail collider")
+	_check(_hits_collider(Vector3(0.0, 15.25, 24.6), "COL_LoftRails", 0.28),
+		"bridge east rail collider")
+	_check(_hits_collider(Vector3(-3.0, 15.25, 27.2), "COL_LoftRails", 0.28),
+		"balcony atrium-side rail (west of mouth) collider")
+	_check(_hits_collider(Vector3(1.8, 15.25, 27.2), "COL_LoftRails", 0.28),
+		"balcony atrium-side rail (east of mouth) collider")
+	_check(_hits_collider(Vector3(0.0, 15.25, 30.2), "COL_LoftRails", 0.28),
+		"balcony far rail collider")
+	var bridge_span := _hit_names(_query_hits(Vector3(-1.15, 15.35, 24.6), 0.30))
+	_check(bridge_span.is_empty(), "loft bridge span clear of geometry", str(bridge_span))
+	var bal_span := _hit_names(_query_hits(Vector3(0.0, 15.35, 28.75), 0.30))
+	_check(bal_span.is_empty(), "loft balcony span clear of geometry", str(bal_span))
+	var mouth_hits := _hit_names(_query_hits(Vector3(-1.15, 15.35, 22.45), 0.30))
+	_check(not mouth_hits.has("COL_GalleryRail") and mouth_hits.is_empty(),
+		"gallery outer rail opens at the loft bridge mouth", str(mouth_hits))
+
+	# Gate opening fireworks: each linked ghoul raises exactly its gate on
+	# death, leaves a drainable husk (no automatic blood or note), then yields
+	# its blood when absorbed and dissolves. The opening banner still shows.
+	var ghoul_stats := load(Data.GHOUL_STATS_PATH) as EnemyStats
+	var steps := [
+		["PosternW", "Cloister", "Enemy_Cloister"],
+		["PosternE", "Scriptorium", "Enemy_Scriptorium"],
+		["MarginSeal", "Maze", "Enemy_Maze"],
+	]
+	var opened := {}
+	for step in steps:
+		var gid: String = step[0]
+		var enemy_key: String = step[1]
+		var ghoul := level.enemies_root.get_node_or_null(String(step[2])) as BridgeGhoul
+		_check(ghoul != null and ghoul.is_alive(), gid + " ghoul alive before its kill")
+		if ghoul == null:
+			continue
+		var blood_before: int = level.blood
+		var award := ghoul_stats.blood_reward if ghoul_stats != null else 120
+		var felled_before := hud.felled_label.text if hud.felled_label != null else ""
+		ghoul.take_damage(9999.0, Vector3(0.0, 0.0, 1.0), 5)
+		opened[gid] = true
+		_check(level.gate_is_open(gid), gid + " opens immediately on its ghoul's death")
+		_check(level.blood == blood_before, gid + " ghoul death does not auto-award blood",
+			"%d -> %d" % [blood_before, level.blood])
+		var felled_after := hud.felled_label.text if hud.felled_label != null else ""
+		_check(felled_after == felled_before, gid + " ghoul death shows no slain/blood note",
+			felled_after)
+		_check(ghoul.can_harvest(), gid + " ghoul leaves a drainable husk")
+		_check(ghoul.world_bar != null and not ghoul.world_bar.is_bar_visible(),
+			gid + " ghoul world hp bar hidden on death")
+		level._finish_harvest(ghoul)
+		_check(level.blood == blood_before + award, gid + " absorbed husk banks its blood",
+			"%d -> %d" % [blood_before, level.blood])
+		_check(ghoul.harvested and not ghoul.can_harvest(),
+			gid + " absorbed ghoul marked harvested")
+		_check(hud.felled_label.text == "BLOOD ABSORBED  ·  +%d" % award,
+			gid + " absorb note names the blood", hud.felled_label.text)
+		var body: StaticBody3D = level._gate_body(gid)
+		_check(body != null and body.collision_layer == 0 and body.collision_mask == 0,
+			gid + " collider switched off (layer/mask 0)",
+			str(body.collision_layer) if body != null else "no body")
+		var shapes_off := body != null
+		if body != null:
+			for c in body.get_children():
+				if c is CollisionShape3D and not c.disabled:
+					shapes_off = false
+		_check(shapes_off, gid + " collision shape disabled")
+		var still_visible := 0
+		for nd in level.gate_visuals[gid]:
+			if (nd as Node3D).visible:
+				still_visible += 1
+		_check(still_visible == 0, gid + " gate visuals hidden", str(still_visible))
+		# Other gates stay in their own state until their own ghoul falls.
+		for other in gids:
+			if other == gid:
+				continue
+			_check(level.gate_is_open(other) == bool(opened.get(other, false)),
+				"%s state untouched when %s opens" % [other, gid])
+		await _wait_frames(2)
+		var after_hits := _hit_names(_query_hits(gate_probe[gid]))
+		_check(not after_hits.has(String(Data.GATES[gid]["collider"])),
+			gid + " passage clear after opening", str(after_hits))
+		var txt: Dictionary = Data.GATES[gid]
+		_check(hud.toast_tag.text == String(txt["tag"])
+			and hud.toast_title.text == String(txt["title"]).to_upper()
+			and hud.toast_flavor.text == "\"%s\"" % String(txt["flavor"]),
+			gid + " opening banner text", hud.toast_tag.text + " / " + hud.toast_title.text)
+
+	# Opening is idempotent and stays open through a respawn.
+	_check(not level.open_gate("PosternW"), "opening an already open gate is a no-op")
+	level._on_player_respawned()
+	# Every gate ghoul has fallen and been absorbed; unfreeze so dissolve runs.
+	await _wait_frames(4)
+	var persist_ok := true
+	for gid in gids:
+		var body2: StaticBody3D = level._gate_body(gid)
+		if not level.gate_is_open(gid) or body2 == null or body2.collision_layer != 0:
+			persist_ok = false
+		for nd in level.gate_visuals[gid]:
+			if (nd as Node3D).visible:
+				persist_ok = false
+	_check(persist_ok, "opened gates persist through respawn")
+	await _wait_frames(2)
+	for gid in gids:
+		var names := _hit_names(_query_hits(gate_probe[gid]))
+		_check(not names.has(String(Data.GATES[gid]["collider"])),
+			gid + " stays clear after respawn", str(names))
+
+	# The three absorbed ghoul husks dissolve and leave the roster like the Warden.
+	await _wait_frames(400)
+	var alive_gate_ghouls := 0
+	for g in level.ghouls:
+		if is_instance_valid(g) and g.is_alive():
+			alive_gate_ghouls += 1
+	_check(level.ghouls.is_empty() and alive_gate_ghouls == 0,
+		"fallen gate ghouls freed from the roster", str(level.ghouls.size()))
+	_check(player.targets.size() == level.ghouls.size(),
+		"lock targets shrink with the freed gate ghouls", str(player.targets.size()))
+
+
 func _test_restart_binding() -> void:
 	print("-- restart binding --")
 	_check(InputMap.has_action("restart"), "restart action exists")
@@ -1024,6 +1253,46 @@ func run_shots(dir: String) -> void:
 	await _capture(dir, "27_west_vestry")
 	await _place_player(Vector3(31.0, 0.12, 18.0), -1.56, 0.04, 5.8)
 	await _capture(dir, "28_east_vestry")
+
+	# 29-35: methodology layer - shortcut posterns, Margin Seal, Scribe's Loft.
+	_clear_transient_hud()
+	await _place_player(Vector3(-13.6, 0.12, 44.6), PI * 0.5, 0.03, 4.6)
+	await _capture(dir, "29_postern_west_closed")
+	var cghoul := level.enemies_root.get_node_or_null("Enemy_Cloister") as BridgeGhoul
+	if cghoul != null:
+		cghoul.take_damage(9999.0, Vector3(0.0, 0.0, 1.0), 5)
+	await _wait_frames(80)
+	_clear_transient_hud()
+	await _place_player(Vector3(-13.6, 0.12, 44.6), PI * 0.5, 0.03, 4.6)
+	await _capture(dir, "30_postern_west_open")
+	var sghoul := level.enemies_root.get_node_or_null("Enemy_Scriptorium") as BridgeGhoul
+	if sghoul != null:
+		sghoul.take_damage(9999.0, Vector3(0.0, 0.0, 1.0), 5)
+	await _wait_frames(80)
+	_clear_transient_hud()
+	await _place_player(Vector3(13.6, 0.12, 44.6), -PI * 0.5, 0.03, 4.6)
+	await _capture(dir, "31_postern_east_open")
+	await _place_player(Vector3(0.0, 14.62, -28.6), 0.0, 0.02, 4.8)
+	await _capture(dir, "32_margin_seal_closed")
+	var mghoul := level.enemies_root.get_node_or_null("Enemy_Maze") as BridgeGhoul
+	if mghoul != null:
+		mghoul.take_damage(9999.0, Vector3(0.0, 0.0, 1.0), 5)
+	await _wait_frames(80)
+	_clear_transient_hud()
+	await _place_player(Vector3(0.0, 14.62, -28.6), 0.0, 0.02, 4.8)
+	await _capture(dir, "33_margin_seal_open")
+	await _place_player(Vector3(-1.15, 14.62, 25.6), PI, 0.06, 4.8)
+	await _capture(dir, "34_loft_bridge")
+	await _place_player(Vector3(-0.9, 14.62, 28.7), PI, -0.34, 4.8)
+	await _capture(dir, "35_loft_vantage")
+
+	# 36-37: hand-placed additions - east-gateway wall and Scriptorium north
+	# doorway platform into the east loop corridor.
+	_clear_transient_hud()
+	await _place_player(Vector3(7.0, 0.12, 8.0), -PI * 0.5, 0.18, 5.0)
+	await _capture(dir, "36_east_gate_wall")
+	await _place_player(Vector3(31.0, 0.12, 22.6), PI, 0.06, 5.4)
+	await _capture(dir, "37_scriptorium_north_platform")
 
 	_restore_settings(backup)
 	print("=== INKSTAIR SHOTS: done ===")

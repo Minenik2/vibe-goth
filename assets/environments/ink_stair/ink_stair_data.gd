@@ -68,12 +68,46 @@ const ENEMIES := {
 ## Expected content counts (also asserted by ink_stair_qa.gd so a partial
 ## Blender export can never silently ship).
 const EXPECTED := {
-	"markers": 118,
-	"lights": 111,
+	"markers": 132,
+	"lights": 121,
 	"spinners": 6,
 	"enemies": 4,
-	"collision": 66,
-	"light_kinds": {"Ember": 42, "Lantern": 50, "Moon": 17, "Relic": 2},
+	"collision": 80,
+	"light_kinds": {"Ember": 42, "Lantern": 58, "Moon": 19, "Relic": 2},
+}
+
+## Enemy post -> the shortcut / seal gate it raises when felled.  The keys are
+## the `<Name>` in `MARKER_Enemy_<Name>_<kind>` / the `Enemy_<Name>` node.
+const GATE_BY_ENEMY := {
+	"Cloister": "PosternW",
+	"Scriptorium": "PosternE",
+	"Maze": "MarginSeal",
+}
+
+## Each gate's visual group (all `ENV_<Group>__<Mat>` nodes vanish when it
+## opens), collider body to switch off, and the banner shown on opening.
+const GATES := {
+	"PosternW": {
+		"group": "ENV_PosternWGate",
+		"collider": "COL_PosternWGate",
+		"tag": "SHORTCUT OPENED  ·  WEST POSTERN",
+		"title": "THE CLOISTER PORTCULLIS RISES",
+		"flavor": "The hub and the Thorn Cloister now meet by the south passage.",
+	},
+	"PosternE": {
+		"group": "ENV_PosternEGate",
+		"collider": "COL_PosternEGate",
+		"tag": "SHORTCUT OPENED  ·  EAST POSTERN",
+		"title": "THE SCRIPTORIUM PORTCULLIS RISES",
+		"flavor": "The hub and the Scriptorium now meet by the south passage.",
+	},
+	"MarginSeal": {
+		"group": "ENV_MarginSeal",
+		"collider": "COL_MarginSeal",
+		"tag": "SEAL BROKEN  ·  THE GRAND STAIR",
+		"title": "THE MARGIN SEAL PARTS",
+		"flavor": "The thorn-and-veil gate opens onto the stair of the Warden.",
+	},
 }
 
 ## Ending card shown at `MARKER_End_Crown` once the Thorn Warden has fallen.

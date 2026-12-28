@@ -57,6 +57,12 @@ var enemy_meta: Dictionary = {}
 var boss: BridgeGhoul = null
 var boss_slain := false
 
+## Methodology-layer gates: closed at boot, opened when their ghoul falls.
+## `gate_visuals[gid]` = ENV_* mesh nodes of that gate's own visual group;
+## `gate_open[gid]` mirrors the collider state for QA / debug reads.
+var gate_visuals: Dictionary = {"PosternW": [], "PosternE": [], "MarginSeal": []}
+var gate_open: Dictionary = {"PosternW": false, "PosternE": false, "MarginSeal": false}
+
 var blood := 0
 var level := 1
 var stats: Dictionary = {"str": 10, "dex": 10, "con": 10}
@@ -183,6 +189,15 @@ func _load_level() -> void:
 				continue
 			var spin_name := n.split("__")[0].substr(5)
 			spinners.append({"node": sn, "speed": float(SPIN_SPEEDS.get(spin_name, 0.0))})
+		elif n.begins_with("ENV_"):
+			# Gate pieces live in per-gate ENV groups so only that gate hides.
+			for gid in Data.GATES.keys():
+				var prefix := String(Data.GATES[gid]["group"]) + "__"
+				if n.begins_with(prefix):
+					var gn := nd as Node3D
+					if gn != null:
+						gate_visuals[gid].append(gn)
+					break
 
 
 func _build_collision() -> void:
@@ -413,6 +428,60 @@ func _refresh_targets() -> void:
 
 func marker_pos(mname: String, fallback: Vector3 = Vector3.ZERO) -> Vector3:
 	return markers.get(mname, fallback)
+
+
+## True once the named gate ("PosternW" / "PosternE" / "MarginSeal") is open.
+func gate_is_open(gid: String) -> bool:
+	return bool(gate_open.get(gid, false))
+
+
+func _gate_body(gid: String) -> StaticBody3D:
+	var meta: Dictionary = Data.GATES.get(gid, {})
+	if meta.is_empty():
+		return null
+	var col_root := get_node_or_null("Collision")
+	if col_root == null:
+		return null
+	return col_root.get_node_or_null(String(meta["collider"])) as StaticBody3D
+
+
+## Raises a gate: hides its own visual group, parks it below the floor and
+## switches off its collider immediately (layer/mask 0 + disabled shape), so a
+## probe right after the death signal sees the passage open.  Idempotent.
+func open_gate(gid: String, announce: bool = true) -> bool:
+	if not gate_open.has(gid) or bool(gate_open[gid]):
+		return false
+	gate_open[gid] = true
+	var body := _gate_body(gid)
+	if body != null:
+		body.collision_layer = 0
+		body.collision_mask = 0
+		body.set_deferred("collision_layer", 0)
+		body.set_deferred("collision_mask", 0)
+		for c in body.get_children():
+			if c is CollisionShape3D:
+				c.disabled = true
+				c.set_deferred("disabled", true)
+	for nd in gate_visuals.get(gid, []):
+		var n3 := nd as Node3D
+		if n3 != null and is_instance_valid(n3):
+			n3.visible = false
+			n3.position.y -= 8.0
+	if announce:
+		var txt: Dictionary = Data.GATES.get(gid, {})
+		if is_instance_valid(hud) and not txt.is_empty():
+			hud.show_banner(String(txt["tag"]), String(txt["title"]), String(txt["flavor"]))
+		if is_instance_valid(audio):
+			audio.play_ui_confirm()
+	return true
+
+
+## Opens the gate bound to an enemy `<Name>` (empty string if none).
+func open_gate_for_enemy(ename: String) -> bool:
+	var gid := String(Data.GATE_BY_ENEMY.get(ename, ""))
+	if gid == "":
+		return false
+	return open_gate(gid)
 
 
 # ---------------------------------------------------------------------------
@@ -1035,6 +1104,10 @@ func _on_ghoul_died(ghoul: BridgeGhoul) -> void:
 		combat_music_hold = maxf(combat_music_hold, 2.4)
 	if is_instance_valid(audio):
 		audio.play_ghoul_death(ghoul.global_position)
+	# Shortcut posterns / Margin Seal: felling the linked ghoul raises its gate
+	# immediately on death.
+	var ename := String(ghoul.name).trim_prefix("Enemy_")
+	open_gate_for_enemy(ename)
 	if was_boss and not boss_slain:
 		boss_slain = true
 		if is_instance_valid(hud):
@@ -1087,4 +1160,3 @@ func _run_qa_test() -> void:
 func _run_qa_shots(dir: String) -> void:
 	var qa = InkStairQA.new(self)
 	await qa.run_shots(dir)
-

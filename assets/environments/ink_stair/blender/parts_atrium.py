@@ -391,7 +391,7 @@ def build_atrium_stairs(b, kit):
     rail_arc(b, C, GAL_R1 - 0.02, 99.0, 179.1, GAL_Z, GAL_Z, "ENV_GalleryRail",
              "InkBlack", "COL_GalleryRail", spike_every=5.0, spike_len=0.42, spike_side=1,
              col_height=1.22, seg_per_deg=0.8)
-    rail_arc(b, C, GAL_R1 - 0.02, 190.9, GAL_A1, GAL_Z, GAL_Z, "ENV_GalleryRail",
+    rail_arc(b, C, GAL_R1 - 0.02, 190.9, LOFT_RAIL_GAP_DEG, GAL_Z, GAL_Z, "ENV_GalleryRail",
              "InkBlack", "COL_GalleryRail", spike_every=5.0, spike_len=0.42, spike_side=1,
              col_height=1.22, seg_per_deg=0.8)
     # closing spoke rail at the south end of the gallery

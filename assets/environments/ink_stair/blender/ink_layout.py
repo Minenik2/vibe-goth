@@ -138,6 +138,65 @@ SUM_OPEN_HALF_DEG = 18.6     # = asin(3.7 / 11.6)
 SUM_PARAPET_H = 1.15
 
 # ---------------------------------------------------------------------------
+# Methodology layer: shortcut posterns, Scribe's Loft, Margin Seal
+# ---------------------------------------------------------------------------
+# Narrow service passages linking the Scribe's Crossroads to each wing.  They
+# are gated at the wing end; slaying that wing's ghoul raises the portcullis,
+# turning the long hub -> corridor -> wing route into a nested micro-loop.
+POSTER_Y = -44.6
+POSTER_HALF = 1.3
+POSTER_H = 3.8
+POSTER_WALL_H = 4.4
+POSTER_LINTEL_Z = 4.1                     # underside of wall above each postern mouth (arch apex)
+POSTER_Y_S = POSTER_Y - POSTER_HALF      # -45.9 (south edge)
+POSTER_Y_N = POSTER_Y + POSTER_HALF      # -43.3 (north edge)
+POSTER_W_X0, POSTER_W_X1 = -24.2, -6.4   # west postern floor extents
+POSTER_E_X0, POSTER_E_X1 = 6.4, 22.4     # east postern floor extents
+POSTER_W_GATE_X = -20.9                  # portcullis plane (west, near cloister)
+POSTER_E_GATE_X = 20.7                   # portcullis plane (east, near scriptorium)
+# straight wall runs (x extents at the wall centre lines y = -42.9 / -46.3)
+POSTER_W_NWALL_X = (-21.2, -8.8)
+POSTER_W_SWALL_X = (-22.9, -6.9)
+POSTER_E_NWALL_X = (8.85, 21.85)
+POSTER_E_SWALL_X = (6.85, 21.85)
+# angular cuts (deg) where the postern walls meet the hub / cloister circles
+POSTER_HUB_W_DEG = (213.2, 232.9)
+POSTER_HUB_E_DEG = (307.1, 326.8)
+POSTER_CLO_DEG = (311.0, 328.8)
+
+# Scribe's Loft: an open-air skybridge from the gallery's south tip to a
+# cantilevered balcony over the north rim of the hub (vantage point).
+LOFT_Z = GAL_Z
+LOFT_BR_X0, LOFT_BR_X1 = -2.35, 0.0      # bridge deck x span (gallery side)
+LOFT_BR_Y_S = -22.1                      # south end, overlapping gallery floor
+LOFT_BR_Y_N = -27.2                      # north end, meets the balcony
+LOFT_BAL_X0, LOFT_BAL_X1 = -3.6, 3.6
+LOFT_BAL_Y_S = -27.2                     # bridge side of the balcony
+LOFT_BAL_Y_N = -30.2                     # far (hub-side) edge
+LOFT_RAIL_H = 1.15
+LOFT_RAIL_GAP_DEG = 260.2                # outer gallery rim rail opens here to the loft
+
+# Margin Seal: thorn-and-veil gate across the grand-stair landing at the
+# maze's north exit.  Opens when the Gallery Ghoul (MARKER_Enemy_Maze_ghoul) falls.
+SEAL_Y = 32.6
+SEAL_HALF = 3.45                         # spans the landing between the stair rails
+SEAL_H = 3.8
+
+# ---------------------------------------------------------------------------
+# Hand-placed additions (Blender edit of 2026-12-27)
+# ---------------------------------------------------------------------------
+# Full-height wall closing the Atrium's east gateway, where the east loop
+# corridor meets the atrium (Blender bbox; Godot z = -y).
+EGW_X0, EGW_X1 = 17.934383, 18.895073
+EGW_Y0, EGW_Y1 = -11.059024, -4.996888
+EGW_Z0, EGW_Z1 = -0.440392, 20.938545
+# Floor platform bridging the Scriptorium's north doorway (x 28.4..33.6) to the
+# east loop corridor; its visual top sits at the usual floor offset (~ -0.027).
+SCRN_X0, SCRN_X1 = 28.301373, 33.679585
+SCRN_Y0, SCRN_Y1 = -28.621225, -26.621225
+SCRN_Z0, SCRN_Z1 = -0.277954, -0.026888
+
+# ---------------------------------------------------------------------------
 # Small helpers
 # ---------------------------------------------------------------------------
 def polar(center, r, deg):

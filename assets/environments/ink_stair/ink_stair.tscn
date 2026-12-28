@@ -1,6 +1,10 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://c6nchjnaegsjt"]
 
-[ext_resource type="Script" path="res://assets/environments/ink_stair/ink_stair.gd" id="1_level"]
+[ext_resource type="Script" uid="uid://c8djrgfxgn4o1" path="res://assets/environments/ink_stair/ink_stair.gd" id="1_level"]
+[ext_resource type="PackedScene" uid="uid://cqx00h30ve8nt" path="res://assets/environments/ink_stair/ink_stair.glb" id="2_0drhx"]
 
-[node name="InkStair" type="Node3D"]
+[node name="InkStair" type="Node3D" unique_id=942308152]
 script = ExtResource("1_level")
+
+[node name="ink_stair" parent="." unique_id=1204068688 instance=ExtResource("2_0drhx")]
+visible = false

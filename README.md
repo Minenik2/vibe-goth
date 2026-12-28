@@ -658,59 +658,90 @@ main game.
 
 ### The route
 
-The level is one connected, looping descent toward the crown (north is −Z in Godot; the
+The level is one connected, looping climb toward the crown (north is −Z in Godot; the
 Blender source is built in X = east, Y = north, Z = up and exported as `(x, z, −y)`):
 
 - **Narthex → Threshold hub** — you start at `MARKER_Start_Gate` (`0, 0.12, 55.4`) before the
   southern stair and climb into a round hub floored with a great wheel medallion; doors
   open west into the **Cloister** ring and east into the **Scriptorium** nave, and north
-  through the threshold gate into the atrium.
+  through the threshold gate into the atrium. Two narrow service **posterns** also leave the
+  hub's south-west and south-east walls (flanked by the old hub/ wing wall cuts) toward the
+  wings, each sealed at the wing end by an iron portcullis until that wing's ghoul falls.
 - **Atrium** — a vast open well framed by the two interlocking spiral staircases, the
   slowly turning **Atrium Halo** of hanging lanterns, the checkpoint **dais** with its
   rest flame (`MARKER_Checkpoint_Dais`, `0, 0.06, 7.4`) and a lily medallion on the floor.
   The **inner stair** climbs east to the **gallery**, the **outer stair** climbs back west
   to the **north landing**; both are walkable, as is the surrounding gallery ring. The
   atrium's north wall opens above the landing onto the landing corridor, clear of the
-  stair rails. Falling into the atrium abyss returns you to the last safe ground.
+  stair rails. The **east gateway** of the atrium is sealed by a full-height wall
+  (`ENV_AtriumEastGateWall`, added by hand and rebuilt with its own collider), so the atrium
+  connects to the east side of the level through the hub and the east wing instead of the
+  east loop corridor. Falling into the atrium abyss returns you to the last safe ground.
+  At the gallery's south tip a gap in the outer rim rail opens onto **Scribe's Loft**: an
+  open-air skybridge to a railed, lantern-lit balcony cantilevered over the hub's north rim
+  (`MARKER_Vantage_Loft`, `0, 14.56, 28.75`), a safe vantage over the wheel floor and both
+  postern mouths.
 - **Gallery and landing** — the upper gallery circles the atrium and feeds the landing
   corridor north. Doorways in the corridor's side walls open into the **west / east landing
   chambers**, which in turn have doors into the maze's south row (so the gallery can be
   bypassed through either chamber). The corridor opens into the **Hall of the Long
   Margin**, a looping sunken maze of stone hedges: its west wall opens into a candle-lit
   side room, and its east wall has two doors into a long **east annex hall** that loops
-  around the maze's east column.
+  around the maze's east column. The ghoul posted at `MARKER_Enemy_Maze_ghoul` holds the
+  maze, and the maze's north exit reaches the **Margin Seal** (`MARKER_Gate_MarginSeal`,
+  `0, 14.6, −32.6`): a thorn-and-veil gate spanning the grand-stair landing, closed until the
+  ghoul posted in the maze falls.
 - **Cloister and Scriptorium (west / east wings)** — two looping side wings opening off
   the hub, each with its own ghoul post and lantern-lit colonnade. The cloister's inner
   court is open through the inner-wall doorway (with a devotional bench behind the
   spire), and the scriptorium's north-east reading alcove is a normal furnished room
-  (desk, bench, candles). The upper loop corridors return to the atrium's west / east
-  gates and each has a doorway in its outer wall into a ground-level **vestry** (west and
-  east) with a credence table, bench and candles.
-- **Grand stair → Summit** — the maze's north door opens onto the grand stair rising to
+  (desk, bench, candles). The upper loop corridors each have a doorway in their outer wall
+  into a ground-level **vestry** (west and east) with a credence table, bench and candles.
+  The west loop corridor returns to the atrium's west gate; the east loop corridor is
+  entered from the scriptorium's north doorway across a floor platform
+  (`ENV_ScriptoriumNorthPlatform`, added by hand) and ends at the walled-shut east gateway.
+  All non-boss posts are the same ghoul type (`resource/enemies/ghoul.tres`) with a floating
+  hp bar and a drainable husk. Felling the ghoul posted in the Cloister raises the
+  west postern (a second route back to the hub across the cloister's south-east side);
+  felling the Scriptorium's ghoul likewise raises the east postern.
+- **Grand stair → Summit** — the Margin Seal's landing opens onto the grand stair rising to
   the crown terrace. The summit floor meets the ramp top flush across the apron, with
   short closure rails beside the mouth, so the way forward to the **Thorn Warden** boss
-  (`MARKER_Enemy_Summit_boss`, a scaled Bridge Ghoul with its own health pool and display
-  name) and the **Summit Crown** turning rose wheel behind the throne is unobstructed.
+  (`MARKER_Enemy_Summit_boss`, scaled from `resource/enemies/thorn_warden.tres`, keeps the
+  top-centre boss bar and cannot be drained) and the **Summit Crown** turning rose wheel behind
+  the throne is unobstructed.
   `MARKER_End_Crown` sits at (`0, 27.06, −74.4`); while the Warden lives the crown stays
   sealed behind a felled note, and once it falls the ending card plays, **R** restarts.
 
+The full design rationale — beat sheet, route flowchart, metrics, the Shape–Space–Environment
+deconstruction and how each loop/gate maps to the reference methodology — is in
+[`assets/environments/ink_stair/docs/level_design_methodology.md`](assets/environments/ink_stair/docs/level_design_methodology.md).
+
 ### Hooks and markers
 
-The GLB carries 118 `MARKER_*` empties, 153 `ENV_*` visual meshes, 66 `COL_*` static
-collision shapes (layer 1) and 6 `SPIN_*` spinner parts, all flat root nodes, parsed at
+The GLB carries 132 `MARKER_*` empties, 186 `ENV_*` visual meshes, 80 `COL_*` static
+collision shapes (layer 1) and 6 `SPIN_*` spinner parts (404 flat root nodes), all parsed at
 load time by `ink_stair.gd` (`ink_stair_data.gd` holds the checklists and content tables).
 The level has no secret or lore-reading systems: the former lecterns, reliquaries and
 their markers, triggers, banners and dialogue overlay code have been removed.
 
 - **Start / end / checkpoint** — `MARKER_Start_Gate`, `MARKER_End_Crown`,
-  `MARKER_Checkpoint_Dais`.
-- **Enemies** — `MARKER_Enemy_<Area>_<kind>`: `Cloister_ghoul`, `Maze_ghoul`,
-  `Scriptorium_ghoul` (standard 112 HP Bridge Ghouls) and `Summit_boss` (the Thorn
-  Warden, 495 HP, 1.34× scale). The boss marker also carries the arena and crown seal.
-- **Lights** — `MARKER_Light_<Kind>[_tag]_NN` (111 markers: 42 Ember, 50 Lantern,
-  17 Moon, 2 Relic). `ink_stair.gd` builds one unshadowed `OmniLight3D` per marker and
-  keeps only the nearest 14 active to stay inside the Compatibility renderer's light
-  budget; specs and flicker live in `Data.LIGHTS`.
+  `MARKER_Checkpoint_Dais`, the gate posts `MARKER_Gate_PosternW`, `MARKER_Gate_PosternE`,
+  `MARKER_Gate_MarginSeal` and the vantage point `MARKER_Vantage_Loft`.
+- **Enemies** — `MARKER_Enemy_<Area>_<kind>`: `Cloister_ghoul`, `Maze_ghoul` and
+  `Scriptorium_ghoul` are all the one standard ghoul from `resource/enemies/ghoul.tres`
+  (112 HP, 120 blood, DEF 0, floating world-space hp bar, drainable husk) and `Summit_boss`
+  is the Thorn Warden boss from `resource/enemies/thorn_warden.tres` (330 HP, 1.34× scale,
+  DEF 25, 420 blood on death, top-centre boss bar only, never harvestable). The boss marker
+  also carries the arena and crown seal. `ink_stair_data.gd::GATES` / `GATE_BY_ENEMY` bind
+  `Enemy_Cloister → PosternW`, `Enemy_Scriptorium → PosternE` and `Enemy_Maze → MarginSeal`:
+  each linked ghoul raises its gate when it dies (banner, visuals hidden, collider layer/mask
+  0 + shape disabled); gates start closed and stay open through respawn.
+- **Lights** — `MARKER_Light_<Kind>[_tag]_NN` (121 markers: 42 Ember, 58 Lantern,
+  19 Moon, 2 Relic, including the postern, loft and seal lanterns/moon shafts).
+  `ink_stair.gd` builds one unshadowed `OmniLight3D` per marker and keeps only the nearest
+  14 active to stay inside the Compatibility renderer's light budget; specs and flicker live
+  in `Data.LIGHTS`.
 - **Spinners** — `SPIN_AtriumHalo__*` and `SPIN_SummitCrown__*` rotate around their own
   local Y axis at the speeds in `Data.SPINNERS`.
 
@@ -719,9 +750,13 @@ their markers, triggers, banners and dialogue overlay code have been removed.
 The Blender source is layered under `assets/environments/ink_stair/blender/`:
 `builder.py` (mesh kit + material/export wrapper), `ink_layout.py` (all dimensions and
 coordinates), `ornaments.py` (wheel roses, thorn crescents, filigree), `ink_deco.py`,
-`parts_start.py` (narthex, hub, wings), `parts_atrium.py`, `parts_wings.py`,
-`parts_maze.py`, `parts_summit.py` and `build_ink_stair.py` (scene assembly, markers,
-colliders, preview renders, `.blend` + `.glb` export). With Blender 5.x on disk:
+`parts_start.py` (narthex, hub), `parts_atrium.py` (atrium, stairs, gallery, chambers),
+`parts_wings.py` (cloister, scriptorium, loop corridors, vestries), `parts_maze.py`,
+`parts_summit.py`, `parts_method.py` (methodology layer: shortcut posterns, Scribe's Loft
+skybridge/balcony over the hub, Margin Seal gate), `parts_additions.py` (hand-placed east
+gateway wall and Scriptorium north doorway platform, with their colliders) and
+`build_ink_stair.py` (scene assembly, markers, colliders, preview renders, `.blend` + `.glb`
+export). With Blender 5.x on disk:
 
 ```powershell
 & "J:\SteamLibrary\steamapps\common\Blender\blender.exe" --background --python `
@@ -729,25 +764,35 @@ colliders, preview renders, `.blend` + `.glb` export). With Blender 5.x on disk:
 ```
 
 The build rewrites `ink_stair.blend` and `ink_stair.glb`; the trailing `-- --render`
-also refreshes the 9 EEVEE presentation renders in `previews/` (omit it for a fast
-geometry-only rebuild). Reimport the project afterwards
-(`godot.exe --headless --path . --import`). `previews/gameplay/` holds 28 in-engine
-captures taken by the scene's own screenshot director.
+also refreshes the 16 EEVEE presentation renders in `previews/` (10–14 cover the new
+posterns, Margin Seal, Scribe's Loft skybridge and loft vantage, 15–16 the hand-placed
+east-gateway wall and Scriptorium north platform; omit the flag for a fast geometry-only
+rebuild). Reimport the project afterwards
+(`godot.exe --headless --path . --import`). `previews/gameplay/` holds 37 in-engine
+captures taken by the scene's own screenshot director (29–35 show the gates closed/open,
+the loft bridge and the vantage over the hub; 36–37 show the east-gateway wall and the
+Scriptorium north doorway platform).
 
 The scene ships its own automated test and shot director (run through `ink_stair.tscn`
 with user arguments after `--`):
 
 ```powershell
-# 153-check QA: node/marker/light/collision counts, expanded-layout collider/light
-# checks, 13 clear-doorway probes (landing chambers, east annex, vestries, court, alcove,
-# summit mouth), nearest-light budget, player start, 105 floor colliders, atrium abyss
-# reclaim, checkpoint heal + level-up, character menu pause, PSX toggle, respawn
-# resetting living ghouls, boss seal / kill / banner / ending / dissolve cleanup and the
-# restart binding.
+# 247-check QA: node/marker/light/collision counts, expanded-layout collider/light
+# checks, 18 clear-doorway probes (landing chambers, east annex, vestries, court, alcove,
+# summit mouth, both postern mouths, loft balcony, Scriptorium north doorway),
+# east-gateway wall blocking probes, nearest-light budget, player start, 111 floor
+# colliders (incl. postern passages, loft bridge/balcony, Margin Seal landing, Scriptorium
+# north platform), atrium abyss reclaim, checkpoint heal + level-up, character menu pause,
+# PSX toggle, respawn resetting living ghouls, boss seal / kill / banner / ending /
+# dissolve cleanup, restart binding, and the methodology gates (gate groups
+# disjoint/visible at boot, blocked at each gate plane, each linked ghoul kill raising its
+# gate, visuals hidden, collider layer/mask 0 + shape disabled, banner/blood,
+# persistence through respawn, idempotent re-open, freed gates).
 godot.exe --headless --path . res://assets/environments/ink_stair/ink_stair.tscn -- --inkstairtest
 
-# 28 gameplay screenshots (world, landing chambers, maze annexes, vestries, checkpoint,
-# menus, ending, wings).
+# 37 gameplay screenshots (world, landing chambers, maze annexes, vestries, checkpoint,
+# menus, ending, wings, gated posterns and Margin Seal, loft bridge + vantage, east-gateway
+# wall, Scriptorium north doorway platform).
 godot.exe --path . res://assets/environments/ink_stair/ink_stair.tscn -- --inkstairshots=C:\temp\ink_shots
 ```
 
@@ -757,11 +802,40 @@ The QA run backs up and restores `user://game_settings.cfg` around its PSX/rebin
 `freed` signals, and `frozen` halting AI and dissolve); its defaults and the main game's
 behaviour are unchanged.
 
+## The Testing Ground (`res://test.tscn`)
+
+A standalone enemy sandbox for trying every enemy in the game without touching the campaign.
+Run it from the editor or with `godot.exe --path . res://test.tscn`. It builds a walled,
+moonlit arena and wires the real hunter, HUD, audio, combat FX, lock-on, ultimate freeze,
+death/respawn and scorpion blood absorption systems around an on-screen **Enemy Spawner**
+(`scripts/enemy_spawner.gd`, UI in canvas layer 20).
+
+| Input | Action |
+| --- | --- |
+| **1** | Spawn Ghoul (112 HP, the one standard ghoul; slay it, hold absorb and aim at its blood-suck point to drain its husk) |
+| **2** | Spawn The Thorn Warden (330 HP, 1.34x scale boss; top-centre bar, cannot be drained) |
+| **3** | Spawn Dune Scorpion (82 HP, bursts from the sand; hold absorb and aim at its blood-suck point to drain its husk) |
+| **B** / **0** / **R** | Spawn one of every enemy / clear enemies / reset arena (tallies + hunter) |
+| **Esc** or **F1** | Release or recapture the cursor; click the panel's spawn buttons while released |
+| **F2** | Toggle the PS2 filter |
+
+The same controls are clickable in the spawner panel (buttons never take keyboard focus, and
+the hunter ignores raw combat input while the cursor is released so clicking a button never
+swings the sword or recaptures the mouse). Each spawn reads its stats straight from
+`resource/enemies/*.tres` - the same ghoul, Thorn Warden boss and Dune Scorpion resources
+the campaign and Black Spiral use. Non-boss enemies show a floating hp bar above the model
+and leave a harvestable husk on death (blood is banked only when absorbed); the Thorn Warden
+keeps the top-centre boss bar, awards its blood and banner on death and cannot be drained.
+On the hunter's death the living enemies return to their posts at full health, and dead
+ones stay dead. Enemy bar, lock hint, hit numbers, status readout, music combat switch and
+cleanup on `freed` all mirror the campaign scenes.
+
 ## What is in the project
 
 ```
 project.godot          Godot 4.8 project configuration (GL Compatibility, Jolt)
 main.tscn              Main scene: a single Node3D running scripts/main.gd
+test.tscn              The Testing Ground: enemy spawner sandbox (scripts/test_arena.gd)
 default_bus_layout.tres  Audio buses: Master ← Sound (SFX) and Music (score)
 icon.svg               Hand-drawn project icon
 dialogue/
@@ -832,6 +906,15 @@ scripts/
                        a pale eye; latches onto the hunter's hand for the cutscene
   mesh_kit.gd          Geometry helpers: primitives, colliders, pointed arches,
                        lancet outlines, extruded polygons, lathe, tubes
+  test_arena.gd        The Testing Ground (res://test.tscn): procedural moonlit arena,
+                       player / HUD / audio / combat-FX wiring, cursor capture gating,
+                       hotkeys and clean quit
+  enemy_spawner.gd     EnemySpawner: every enemy in the game (the one Ghoul, Thorn
+                       Warden boss, Dune Scorpion), spawn buttons + hotkeys 1-3 / B / 0 / R,
+                       stats loaded from res://resource/enemies/*.tres, live lock targets,
+                       floating world hp bars for non-bosses, boss top-centre bar + lock
+                       hint, non-boss husk blood absorption, SLAIN / BLOOD tallies, CLEAR
+                       and RESET ARENA, panel UI
   player.gd            CharacterBody3D controller: raised orbit camera above the hunter
                        + spring arm, movement, sprint, coyote time, jump buffering, respawn
                        — plus the combat controller: raised lock-on camera, 5-hit light
@@ -906,7 +989,8 @@ assets/environments/ink_stair/
                        The Black Spiral: standalone Blender-built ink-cathedral maze
                        (ink_stair.blend, ink_stair.glb, blender/ generator scripts,
                        ink_stair.gd orchestrator, ink_stair_data.gd tables,
-                       ink_stair_qa.gd test + shot director, previews/ + previews/gameplay/)
+                       ink_stair_qa.gd test + shot director, previews/ + previews/gameplay/,
+                       docs/level_design_methodology.md design beat sheet + metrics)
 ```
 
 ### PS2 presentation pass
