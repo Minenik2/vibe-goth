@@ -251,7 +251,7 @@ Save slots live in the main and pause menus (not in Options) and are stored toge
 Where to change volumes in dB:
 - **Per sound** — the constants at the top of `scripts/audio_director.gd`: `ATTACK_DB`,
   `ENEMY_HIT_DB`, `HURT_DB`, `ENEMY_SWING_DB`, `GHOST_DEATH_DB`, `DODGE_DB`,
-  `FOOTSTEP_WALK_DB`, `FOOTSTEP_SPRINT_DB`, `UI_HOVER_DB`, `UI_CONFIRM_DB` for sound effects,
+  `FOOTSTEP_WALK_DB`, `FOOTSTEP_SPRINT_DB`, `UI_HOVER_DB`, `UI_CONFIRM_DB`, `BREAK_DB` for sound effects,
   and `TITLE_DB`, `EXPLORE_DB`, `COMBAT_DB` for the music. Lower a value by N to make that
   sound N dB quieter, e.g. `FOOTSTEP_WALK_DB := -12.0` for footfalls 5 dB softer.
 - **Whole buses** — open the **Audio** tab at the bottom of the Godot editor and drag the
@@ -405,6 +405,19 @@ enemy is stunned or vulnerable. Break Efficiency starts at **10** and rises by *
 point above 10**; the break stun length, vulnerability length, damage multiplier and base gain
 rate live in `EnemyStats` (`BREAK_STUN_TIME`, `VULNERABLE_TIME`, `VULNERABLE_DAMAGE_MULT`) and
 `PlayerStats` (`BREAK_GAIN_PER_DAMAGE`).
+
+Filling the meter lands as a **break detonation**: a world-space `BreakBurstFX`
+(twin gold/crimson ground shockwaves, a white-gold core flash with an eight-blade
+shard star, an ember spray and a brief warm light), a white-hot flash and eye flare
+on the broken ghoul or scorpion, a golden slash with sparks across its floating
+break bar, a gold screen-edge surge (`break_flash` on `vignette.gdshader`), a
+`BREAK!` callout with expanding shock rings and ragged shard rays drawn in
+`CombatOverlay`, a flare across the HUD break bar, a camera kick (`0.86` shake /
+`1.8` FOV punch via `HunterPlayer.add_shake`) and a layered break stinger
+(`GameAudio.play_break`: low-pitched `enemyHit.ogg`, two pitched blade samples and
+a flat confirm-bell voice). These are purely cosmetic - the meter still resets to
+zero the instant the enemy breaks and the stun / vulnerability timings are
+unchanged.
 
 ### Ultimate — Vesper's Wrath
 
@@ -679,7 +692,8 @@ Combat constants live at the top of their scripts:
   chambers, hanging fleur filigree, key badge and fire/regen/empty feedback);
   `hud.set_handgun(...)` mirrors the player's cylinder onto it.
 - `scripts/combat_fx.gd` / `shaders/slash.gdshader` — crescent slash trails, impact rings,
-  hit bursts, handgun tracers and ash puffs.
+  hit bursts, handgun tracers, ash puffs and the enemy break detonation (twin
+  shockwaves, flash star, ember shards and light).
 
 ## The Black Spiral (standalone Blender environment)
 
@@ -1092,6 +1106,8 @@ godot.exe --headless --path . -- --walktest
 # hit on the hunter, that the ghoul can follow the hunter off the bridge, dodge
 # i-frames negating a blow, Shift held through a roll snapping straight into a
 # full sprint, the white break meter filling under the HP bar and triggering a
+# break detonation (world burst FX, world/HUD/overlay break-bar flare + BREAK!
+# callout, camera kick and layered break stinger), a
 # 1 s stun + 5 s 1.5x vulnerability that pauses/refills on reset, the 5-hit
 # chain damage table and damage numbers, that every
 # swing and impact played its sample with the combat score engaged, and the

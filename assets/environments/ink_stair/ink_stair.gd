@@ -402,6 +402,7 @@ func _spawn_enemies() -> void:
 		ghoul.spawn_point = markers[mname]
 		ghoul.home_yaw = float(meta.get("home_yaw", 0.0))
 		ghoul.damaged.connect(_on_ghoul_damaged.bind(ghoul))
+		ghoul.broke.connect(_on_ghoul_broke)
 		ghoul.died.connect(_on_ghoul_died)
 		ghoul.attack_evaded.connect(_on_ghoul_evaded)
 		ghoul.swung.connect(_on_ghoul_swung)
@@ -1086,6 +1087,17 @@ func _on_ghoul_damaged(amount: float, world_pos: Vector3, step: int, _ghoul: Bri
 		hud.spawn_damage_number(world_pos, amount, step)
 	if is_instance_valid(audio):
 		audio.play_enemy_hit(world_pos)
+
+
+## Break impact: camera kick, golden screen surge + BREAK! callout + HUD
+## break-bar flare, and the layered break stinger.
+func _on_ghoul_broke(world_pos: Vector3) -> void:
+	if is_instance_valid(player):
+		player.add_shake(0.86, 1.8)
+	if is_instance_valid(hud):
+		hud.flash_enemy_break(world_pos)
+	if is_instance_valid(audio):
+		audio.play_break(world_pos)
 
 
 func _on_ghoul_died(ghoul: BridgeGhoul) -> void:

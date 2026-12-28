@@ -389,6 +389,7 @@ func _spawn_ghoul() -> BridgeGhoul:
 	ghoul.spawn_point = GHOUL_SPAWN
 	ghoul.home_yaw = 0.0
 	ghoul.damaged.connect(_on_ghoul_damaged.bind(ghoul))
+	ghoul.broke.connect(_on_ghoul_broke)
 	ghoul.died.connect(_on_ghoul_died)
 	ghoul.attack_evaded.connect(_on_ghoul_evaded)
 	ghoul.swung.connect(_on_ghoul_swung)
@@ -486,6 +487,7 @@ func _spawn_scorpion(world_pos: Vector3, home_yaw: float = 0.0) -> DesertScorpio
 	s.spawn_point = world_pos
 	s.home_yaw = home_yaw
 	s.damaged.connect(_on_scorpion_damaged.bind(s))
+	s.broke.connect(_on_scorpion_broke)
 	s.died.connect(_on_scorpion_died)
 	s.attack_evaded.connect(_on_scorpion_evaded)
 	s.swung.connect(_on_scorpion_swung)
@@ -1830,6 +1832,25 @@ func _on_ghoul_damaged(amount: float, world_pos: Vector3, step: int, _ghoul: Bri
 		hud.spawn_damage_number(world_pos, amount, step)
 	if is_instance_valid(audio):
 		audio.play_enemy_hit(world_pos)
+
+
+## Shared break-impact beat for every enemy: camera kick, screen flash +
+## BREAK! callout + HUD break-bar flare, and layered break audio.
+func _on_enemy_broke(world_pos: Vector3) -> void:
+	if is_instance_valid(player):
+		player.add_shake(0.86, 1.8)
+	if is_instance_valid(hud):
+		hud.flash_enemy_break(world_pos)
+	if is_instance_valid(audio):
+		audio.play_break(world_pos)
+
+
+func _on_ghoul_broke(world_pos: Vector3) -> void:
+	_on_enemy_broke(world_pos)
+
+
+func _on_scorpion_broke(world_pos: Vector3) -> void:
+	_on_enemy_broke(world_pos)
 
 
 func _on_ghoul_died(ghoul: BridgeGhoul) -> void:
@@ -3538,9 +3559,42 @@ func _run_combattest() -> void:
 	ghoul.take_damage(10.0, break_dir, 3, PlayerStats.BASE_BREAK_EFFICIENCY)
 	if ghoul.is_stunned() or ghoul.is_vulnerable() or absf(ghoul.break_meter - 90.0) > 0.01:
 		failures.append("break meter should sit at 90 and still be unbroken before the last 10")
+	# Break impact hooks: camera kick, HUD/overlay flash, world burst + audio.
+	player._shake = 0.0
+	player._fov_punch = 0.0
+	var break_hud_before: int = hud.break_flash_count
+	var break_overlay_before: int = hud.combat_overlay.break_flashes
+	var break_bar_before: int = ghoul.world_bar.break_flash_count
+	var break_callouts_before: int = hud.combat_overlay.callouts_spawned
+	var break_sfx_before: int = audio.play_log.size()
 	ghoul.take_damage(10.0, break_dir, 3, PlayerStats.BASE_BREAK_EFFICIENCY)
 	if not ghoul.is_stunned() or not ghoul.is_vulnerable():
 		failures.append("filling the break meter did not stun and make the ghoul vulnerable")
+	if ghoul.break_flash <= 0.0:
+		failures.append("ghoul break did not trigger its white-hot body flash")
+	if not ghoul.world_bar.is_break_flashing() or ghoul.world_bar.break_flash_count != break_bar_before + 1:
+		failures.append("world break bar did not flare when the meter filled")
+	if fx_root.get_node_or_null("BreakBurstFX") == null:
+		failures.append("break detonation world FX was not spawned")
+	if hud.break_flash_count != break_hud_before + 1 or not hud.is_break_bar_flashing():
+		failures.append("HUD did not flash its break bar on a full break")
+	if hud.combat_overlay.break_flashes != break_overlay_before + 1:
+		failures.append("combat overlay did not trigger its break shockwave")
+	if hud.combat_overlay.callouts_spawned != break_callouts_before + 1 or hud.combat_overlay.last_break_callout != "BREAK!":
+		failures.append("break did not spawn the BREAK! callout (last %s)" % hud.combat_overlay.last_break_callout)
+	if player._shake < 0.8 or player._fov_punch < 1.5:
+		failures.append("break did not kick the camera (shake %.2f, fov %.2f)" % [player._shake, player._fov_punch])
+	var break_audio := {"enemyHit": 0, "attack": 0, "ui": 0}
+	for i in range(break_sfx_before, audio.play_log.size()):
+		var bpath: String = audio.play_log[i]
+		if bpath == "res://assets/sfx/enemyHit.ogg":
+			break_audio["enemyHit"] += 1
+		elif bpath.begins_with("res://assets/sfx/attack"):
+			break_audio["attack"] += 1
+		elif bpath == "res://assets/sfx/ui_menu_confirm.ogg":
+			break_audio["ui"] += 1
+	if int(break_audio["enemyHit"]) < 1 or int(break_audio["attack"]) < 2 or int(break_audio["ui"]) < 1:
+		failures.append("break stinger did not layer its samples (%s)" % str(break_audio))
 	if absf(ghoul.stun_time - EnemyStats.BREAK_STUN_TIME) > 0.01 or absf(ghoul.vulnerable_time - EnemyStats.VULNERABLE_TIME) > 0.01:
 		failures.append("break windows read %.2fs stun / %.2fs vulnerable instead of 1 / 5" % [ghoul.stun_time, ghoul.vulnerable_time])
 	if ghoul.break_meter != 0.0 or ghoul.world_bar == null or ghoul.world_bar.get_break_ratio() != 0.0:
@@ -3564,6 +3618,11 @@ func _run_combattest() -> void:
 	await get_tree().create_timer(0.16).timeout
 	if ghoul.is_vulnerable():
 		failures.append("vulnerability timer did not expire")
+	if ghoul.break_flash > 0.0 or ghoul.world_bar.is_break_flashing():
+		failures.append("break flare outlasted its short punch (%.2f)" % ghoul.break_flash)
+	await get_tree().create_timer(0.95).timeout
+	if fx_root.get_node_or_null("BreakBurstFX") != null:
+		failures.append("break detonation world FX did not free itself after fading")
 	ghoul.reset_enemy()
 	if ghoul.break_meter != 0.0 or ghoul.is_vulnerable() or ghoul.is_stunned():
 		failures.append("reset_enemy did not clear the break state")

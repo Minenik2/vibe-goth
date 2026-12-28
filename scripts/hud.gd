@@ -103,9 +103,15 @@ var enemy_root: Control
 var enemy_name: Label
 var enemy_bar: ProgressBar
 var enemy_break_bar: ProgressBar
+var enemy_break_flare: ColorRect
 var enemy_fill: StyleBoxFlat
 var _enemy_bar_alpha := 0.0
 var _enemy_bar_show := false
+var _break_bar_flash := 0.0
+var _break_flash_tween: Tween
+## Instrumentation for the break-impact tests.
+var break_flash_count := 0
+var last_break_world := Vector3.ZERO
 var felled_label: Label
 var felled_tween: Tween
 var _hurt_tween: Tween
@@ -335,6 +341,17 @@ func _build_enemy_bar() -> void:
 	enemy_break_fill.set_corner_radius_all(1)
 	enemy_break_bar.add_theme_stylebox_override("fill", enemy_break_fill)
 	enemy_root.add_child(enemy_break_bar)
+	# Full-bar impact flare drawn over the white break meter when an enemy
+	# breaks: a hot golden slash that snaps tall and collapses to nothing.
+	enemy_break_flare = ColorRect.new()
+	enemy_break_flare.name = "EnemyBreakFlare"
+	enemy_break_flare.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	enemy_break_flare.position = Vector2(4, 40)
+	enemy_break_flare.size = Vector2(532, 18)
+	enemy_break_flare.pivot_offset = enemy_break_flare.size * 0.5
+	enemy_break_flare.color = Color(1.0, 0.92, 0.68, 0.0)
+	enemy_break_flare.visible = false
+	enemy_root.add_child(enemy_break_flare)
 
 
 func _build_felled() -> void:
@@ -890,6 +907,13 @@ func _process(delta: float) -> void:
 	if is_instance_valid(enemy_root):
 		_enemy_bar_alpha = move_toward(_enemy_bar_alpha, 1.0 if _enemy_bar_show else 0.0, delta * 3.2)
 		enemy_root.modulate.a = _enemy_bar_alpha
+	if _break_bar_flash > 0.0:
+		_break_bar_flash = maxf(0.0, _break_bar_flash - delta * 2.6)
+		if is_instance_valid(enemy_break_flare):
+			var k := clampf(_break_bar_flash, 0.0, 1.0)
+			enemy_break_flare.visible = k > 0.001
+			enemy_break_flare.color = Color(1.0, 0.92, 0.68, 0.88 * k * k)
+			enemy_break_flare.scale = Vector2(1.0 + 0.06 * (1.0 - k), 1.0 + 2.2 * k)
 	if vitality_frame != null:
 		_vitality_shown = lerpf(_vitality_shown, _vitality_target, 1.0 - exp(-delta * 9.0))
 		if absf(_vitality_shown - _vitality_target) < 0.05:
@@ -978,6 +1002,30 @@ func flash_hurt() -> void:
 	vignette_mat.set_shader_parameter("damage_flash", 1.0)
 	_hurt_tween = create_tween()
 	_hurt_tween.tween_method(func(v: float) -> void: vignette_mat.set_shader_parameter("damage_flash", v), 1.0, 0.0, 0.55)
+
+
+## Break impact: golden screen-edge surge, a BREAK! callout with a shard
+## shockwave over the enemy, and a flare across the break meter.
+func flash_enemy_break(world_pos: Vector3) -> void:
+	break_flash_count += 1
+	last_break_world = world_pos
+	_break_bar_flash = 1.0
+	if is_instance_valid(enemy_break_flare):
+		enemy_break_flare.visible = true
+		enemy_break_flare.color = Color(1.0, 0.92, 0.68, 0.88)
+		enemy_break_flare.scale = Vector2(1.0, 3.2)
+	if combat_overlay != null:
+		combat_overlay.trigger_break_flash(world_pos)
+	if vignette_mat != null:
+		if _break_flash_tween and _break_flash_tween.is_valid():
+			_break_flash_tween.kill()
+		vignette_mat.set_shader_parameter("break_flash", 1.0)
+		_break_flash_tween = create_tween()
+		_break_flash_tween.tween_method(func(v: float) -> void: vignette_mat.set_shader_parameter("break_flash", v), 1.0, 0.0, 0.52)
+
+
+func is_break_bar_flashing() -> bool:
+	return _break_bar_flash > 0.0
 
 
 func show_felled_note(text: String) -> void:

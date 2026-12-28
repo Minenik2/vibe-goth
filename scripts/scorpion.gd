@@ -14,6 +14,8 @@ signal attack_evaded(world_pos: Vector3)
 signal freed(scorpion: DesertScorpion)
 ## Emitted the instant a telegraphed attack releases into its strike.
 signal swung(world_pos: Vector3, variant: int)
+## Emitted the instant the break meter fills and the scorpion is stunned.
+signal broke(world_pos: Vector3)
 
 enum State { IDLE, CHASE, ATTACK, STAGGER, DEAD }
 
@@ -74,6 +76,8 @@ var attack_fx_done := false
 var stagger_duration := 0.22
 var knock := Vector3.ZERO
 var flash := 0.0
+## White-gold break detonation glow (1 -> 0 over half a second).
+var break_flash := 0.0
 var bar_timer := 0.0
 var death_time := 0.0
 var attacks_landed := 0
@@ -457,17 +461,20 @@ func _target_valid() -> bool:
 
 func _process(delta: float) -> void:
 	_update_world_bar()
+	# The break detonation glow decays even while frozen for the ultimate.
+	if flash > 0.0 or break_flash > 0.0:
+		flash = maxf(0.0, flash - delta * 5.5)
+		break_flash = maxf(0.0, break_flash - delta * 2.1)
+		_apply_flash()
 	if frozen:
 		return
-	if flash > 0.0:
-		flash = maxf(0.0, flash - delta * 5.5)
-		_apply_flash()
 
 
 func _apply_flash() -> void:
+	var energy := flash * 1.35 + break_flash * 4.8
 	for fm in flash_mats:
 		var mm: StandardMaterial3D = fm
-		mm.emission_energy_multiplier = flash * 1.35
+		mm.emission_energy_multiplier = energy
 
 
 func _physics_process(delta: float) -> void:
@@ -680,6 +687,10 @@ func _clear_break() -> void:
 	break_meter = 0.0
 	stun_time = 0.0
 	vulnerable_time = 0.0
+	break_flash = 0.0
+	if world_bar != null:
+		world_bar.cancel_break_flash()
+	_apply_flash()
 
 
 ## Hunter strikes the scorpion with `amount` damage coming from `hit_dir`.
@@ -736,7 +747,8 @@ func take_damage(amount: float, hit_dir: Vector3, step: int, break_efficiency: f
 	return dealt
 
 
-## Full break: stall the scorpion for 1 s and leave it vulnerable for 5 s.
+## Full break: stall the scorpion for 1 s and leave it vulnerable for 5 s. The
+## meter's last point detonates in world-space FX and a white-hot body flash.
 func _trigger_break(flat: Vector3) -> void:
 	break_meter = 0.0
 	stun_time = EnemyStats.BREAK_STUN_TIME
@@ -746,6 +758,14 @@ func _trigger_break(flat: Vector3) -> void:
 	state_time = 0.0
 	stagger_duration = EnemyStats.BREAK_STUN_TIME
 	knock = flat * 3.0
+	break_flash = 1.0
+	flash = maxf(flash, 1.0)
+	_apply_flash()
+	if world_bar != null:
+		world_bar.play_break_flash()
+	if fx_parent != null and is_instance_valid(fx_parent):
+		CombatFX.break_burst(fx_parent, global_position, Color(1.0, 0.90, 0.68, 1.0), 1.0)
+	broke.emit(global_position + Vector3(0.0, 0.9, 0.0))
 
 
 func _enter_death(hit_dir: Vector3) -> void:
@@ -835,13 +855,13 @@ func _update_animation(delta: float, dist: float) -> void:
 		rate = 7.0
 	_smooth_to(target, rate, delta)
 	_apply_pose(_cur)
-	# Eyes flare with the attack tell and with pain.
-	var eye_e := 4.2 + flash * 5.0
+	# Eyes flare with the attack tell, with pain, and white-hot on a break.
+	var eye_e := 4.2 + flash * 5.0 + break_flash * 14.0
 	if state == State.ATTACK:
 		var w: float = float(ATTACKS[attack_variant]["windup"])
 		eye_e += 4.5 * clampf(state_time / maxf(w, 0.001), 0.0, 1.0)
 	m_eye.emission_energy_multiplier = eye_e
-	m_sting_tip.emission_energy_multiplier = 1.6 + (3.2 if state == State.ATTACK else 0.0)
+	m_sting_tip.emission_energy_multiplier = 1.6 + (3.2 if state == State.ATTACK else 0.0) + break_flash * 5.0
 	if eye_light != null:
 		eye_light.light_energy = 0.35 + eye_e * 0.06
 

@@ -210,6 +210,7 @@ func _spawn_ghoul_enemy(def: Dictionary, anchor: Vector3) -> BridgeGhoul:
 	ghoul.spawn_point = pos
 	ghoul.home_yaw = _yaw_to_player(pos)
 	ghoul.damaged.connect(_on_enemy_damaged.bind(ghoul))
+	ghoul.broke.connect(_on_enemy_broke)
 	ghoul.died.connect(_on_enemy_died)
 	ghoul.attack_evaded.connect(_on_enemy_evaded)
 	ghoul.swung.connect(_on_enemy_swung)
@@ -239,6 +240,7 @@ func _spawn_scorpion_enemy(def: Dictionary, anchor: Vector3) -> DesertScorpion:
 	scorpion.spawn_point = pos
 	scorpion.home_yaw = _yaw_to_player(pos)
 	scorpion.damaged.connect(_on_enemy_damaged.bind(scorpion))
+	scorpion.broke.connect(_on_enemy_broke)
 	scorpion.died.connect(_on_enemy_died)
 	scorpion.attack_evaded.connect(_on_enemy_evaded)
 	scorpion.swung.connect(_on_enemy_swung)
@@ -575,6 +577,17 @@ func _on_enemy_damaged(amount: float, world_pos: Vector3, step: int, _enemy: Nod
 		hud.spawn_damage_number(world_pos, amount, step)
 	if is_instance_valid(audio):
 		audio.play_enemy_hit(world_pos)
+
+
+## Break impact: camera kick, golden screen surge + BREAK! callout + HUD
+## break-bar flare, and the layered break stinger.
+func _on_enemy_broke(world_pos: Vector3) -> void:
+	if is_instance_valid(player):
+		player.add_shake(0.86, 1.8)
+	if is_instance_valid(hud):
+		hud.flash_enemy_break(world_pos)
+	if is_instance_valid(audio):
+		audio.play_break(world_pos)
 
 
 func _on_enemy_swung(world_pos: Vector3, variant: int) -> void:

@@ -25,9 +25,14 @@ var last_number_value := 0.0
 var _aiming := false
 var _aim_on_blood := false
 var _hit_flash := 0.0
+var _break_flash := 0.0
+var _break_world := Vector3.ZERO
 ## Instrumentation read by the automated combat / harvest tests.
 var hitmarker_flashes := 0
 var aim_blood_flashes := 0
+var break_flashes := 0
+var callouts_spawned := 0
+var last_break_callout := ""
 
 
 func _ready() -> void:
@@ -90,6 +95,7 @@ func spawn_number(world_pos: Vector3, amount: float, step: int) -> void:
 
 
 func spawn_text(world_pos: Vector3, text: String, color: Color, size: int = 22, life: float = 0.85) -> void:
+	callouts_spawned += 1
 	var lbl := Label.new()
 	lbl.name = "Callout"
 	lbl.text = text
@@ -113,9 +119,20 @@ func spawn_text(world_pos: Vector3, text: String, color: Color, size: int = 22, 
 	})
 
 
+## Break impact: a big BREAK! callout over the enemy plus a screen-space
+## shockwave / shard burst and brief golden full-screen wash.
+func trigger_break_flash(world_pos: Vector3) -> void:
+	break_flashes += 1
+	_break_flash = 1.0
+	_break_world = world_pos
+	last_break_callout = "BREAK!"
+	spawn_text(world_pos + Vector3(0.0, 0.28, 0.0), last_break_callout, Color(1.0, 0.94, 0.74, 1.0), 34, 1.05)
+
+
 func _process(delta: float) -> void:
 	_t += delta
 	_hit_flash = maxf(0.0, _hit_flash - delta / 0.26)
+	_break_flash = maxf(0.0, _break_flash - delta / 0.58)
 	var cam := get_viewport().get_camera_3d()
 	var keep: Array = []
 	for n in _numbers:
@@ -160,6 +177,7 @@ func _draw() -> void:
 		_draw_lock_reticle(cam)
 	_draw_gothic_sight()
 	_draw_hitmarker()
+	_draw_break_flash(cam)
 
 
 func _draw_lock_reticle(cam: Camera3D) -> void:
@@ -261,3 +279,42 @@ func _draw_hitmarker() -> void:
 		c + Vector2(0.0, 4.5 * k), c + Vector2(-4.0 * k, 0.0), c + Vector2(0.0, -4.5 * k),
 	])
 	draw_polyline(core, hot, 1.6, true)
+
+
+## Screen-space weight for a break: golden wash, two expanding shock rings and
+## a burst of ragged shard rays radiating from the broken enemy.
+func _draw_break_flash(cam: Camera3D) -> void:
+	if _break_flash <= 0.001:
+		return
+	var k := clampf(_break_flash, 0.0, 1.0)
+	var u := 1.0 - k
+	var vs := get_viewport_rect().size
+	# Brief full-screen golden wash, strongest on the trigger frame.
+	draw_rect(Rect2(Vector2.ZERO, vs), Color(1.0, 0.92, 0.74, 0.18 * k * k))
+	var sp := vs * 0.5
+	if not cam.is_position_behind(_break_world):
+		sp = cam.unproject_position(_break_world)
+	var gold := Color(1.0, 0.93, 0.72, 1.0)
+	var dark := Color(0.06, 0.02, 0.03, 1.0)
+	# Two expanding shock rings.
+	for i in range(2):
+		var rr := 28.0 + (210.0 + 96.0 * float(i)) * u
+		var alpha := k * (0.92 - 0.34 * float(i))
+		draw_arc(sp, rr, 0.0, TAU, 44, Color(dark.r, dark.g, dark.b, alpha * 0.55), 8.0 * k + 1.5, true)
+		draw_arc(sp, rr, 0.0, TAU, 44, Color(gold.r, gold.g, gold.b, alpha), 4.2 * k + 0.8, true)
+	# Ragged rays: 16 alternating long / short shards thrown outward.
+	for i in range(16):
+		var a := float(i) * TAU / 16.0 + 0.17
+		var dir := Vector2(cos(a), sin(a))
+		var reach := 1.0 if i % 2 == 0 else 0.58
+		var r0 := 22.0 + 60.0 * u * reach
+		var r1 := r0 + (20.0 + 58.0 * k) * reach
+		var p0 := sp + dir * r0
+		var p1 := sp + dir * r1
+		draw_line(p0, p1, Color(dark.r, dark.g, dark.b, 0.55 * k), 6.2 * k + 1.0, true)
+		draw_line(p0, p1, Color(1.0, 0.95, 0.80, 0.95 * k), 2.8 * k + 0.5, true)
+	# Hot white core at the broken enemy, snapping away as the flash fades.
+	if k > 0.15:
+		var cr := 12.0 + 30.0 * k
+		draw_circle(sp, cr, Color(1.0, 0.9, 0.68, 0.22 * k))
+		draw_circle(sp, cr * 0.45, Color(1.0, 0.98, 0.92, 0.85 * k))

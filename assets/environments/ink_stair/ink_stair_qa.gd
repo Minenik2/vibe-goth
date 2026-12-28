@@ -931,6 +931,41 @@ func _test_respawn_resets_enemies() -> void:
 		str(target.state))
 	_check(level.boss != null and level.boss.is_alive(), "boss stays alive through a respawn")
 	_check(player.targets.size() == level.ghouls.size(), "targets still mirror the roster")
+
+	# Break impact: a full stun bar detonates in world FX, a white-hot ghoul
+	# flash, a HUD/overlay surge with a BREAK! callout, a camera kick and the
+	# layered break stinger - while the break meter itself still resets to 0.
+	target.reset_enemy()
+	await _wait_frames(2)
+	player._shake = 0.0
+	player._fov_punch = 0.0
+	var br_hud_before: int = hud.break_flash_count
+	var br_overlay_before: int = hud.combat_overlay.break_flashes
+	var br_bar_before: int = target.world_bar.break_flash_count
+	var br_sfx_before: int = level.audio.play_log.size()
+	target.take_damage(50.0, Vector3(0.0, 0.0, 1.0), 1, 10.0)
+	target.take_damage(50.0, Vector3(0.0, 0.0, 1.0), 2, 10.0)
+	_check(target.is_stunned() and target.break_meter == 0.0 and absf(target.world_bar.get_break_ratio()) < 0.001,
+		"break still stuns and resets the meter to zero",
+		"meter %.1f / ratio %.2f" % [target.break_meter, target.world_bar.get_break_ratio()])
+	_check(target.break_flash > 0.0 and target.world_bar.is_break_flashing()
+		and target.world_bar.break_flash_count == br_bar_before + 1,
+		"break ignites the ghoul and flares its world break bar")
+	_check(level.fx_root.get_node_or_null("BreakBurstFX") != null,
+		"break spawns the world-space detonation burst")
+	_check(hud.break_flash_count == br_hud_before + 1 and hud.is_break_bar_flashing()
+		and hud.combat_overlay.break_flashes == br_overlay_before + 1
+		and hud.combat_overlay.last_break_callout == "BREAK!",
+		"HUD + combat overlay fire the golden surge and BREAK! callout")
+	_check(player._shake >= 0.8 and player._fov_punch >= 1.5,
+		"break kicks the camera", "shake %.2f fov %.2f" % [player._shake, player._fov_punch])
+	var br_confirm := false
+	for i in range(br_sfx_before, level.audio.play_log.size()):
+		if String(level.audio.play_log[i]) == "res://assets/sfx/ui_menu_confirm.ogg":
+			br_confirm = true
+	_check(level.audio.play_log.size() >= br_sfx_before + 3 and br_confirm,
+		"break layers its audio stinger", str(level.audio.play_log.size() - br_sfx_before))
+	target.reset_enemy()
 	level._set_all_enemies_frozen(true)
 	await _wait_frames(10)
 

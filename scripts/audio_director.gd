@@ -52,6 +52,7 @@ const UI_HOVER_DB := -20.0
 const UI_CONFIRM_DB := -15.0
 const HANDGUN_DB := -7.0
 const HANDGUN_EMPTY_DB := -18.0
+const BREAK_DB := -8.0
 
 var _deck: Array[AudioStreamPlayer] = []
 var _active_deck := 0
@@ -63,6 +64,7 @@ var _next_voice := 0
 var _ui_hover_voice: AudioStreamPlayer
 var _ui_confirm_voice: AudioStreamPlayer
 var _dodge_voice: AudioStreamPlayer
+var _break_voice: AudioStreamPlayer
 var _step_flip := 0
 
 ## Linear 0..1 volumes per bus, persisted in user://audio_settings.cfg.
@@ -105,6 +107,7 @@ func _ready() -> void:
 	_ui_hover_voice = _make_flat_voice("UiHoverVoice")
 	_ui_confirm_voice = _make_flat_voice("UiConfirmVoice")
 	_dodge_voice = _make_flat_voice("DodgeVoice")
+	_break_voice = _make_flat_voice("BreakVoice")
 
 	_load_volumes()
 
@@ -240,6 +243,16 @@ func play_enemy_hit(world_pos: Vector3) -> void:
 	_one_shot(SFX_ENEMY_HIT, world_pos, ENEMY_HIT_DB, randf_range(0.96, 1.05))
 
 
+## Enemy break: a layered, weighty shatter - a deep impact thud, the heaviest
+## blade sample pitched down into a shattering crack, a second ragged slash and
+## a low non-positional bell toll so the break cuts through any fight.
+func play_break(world_pos: Vector3) -> void:
+	_one_shot(SFX_ENEMY_HIT, world_pos, -1.0, 0.46)
+	_one_shot(SFX_ATTACKS[3], world_pos, -2.5, 0.40)
+	_one_shot(SFX_ATTACKS[2], world_pos, -6.0, 0.52)
+	_flat_one_shot(_break_voice, SFX_UI_CONFIRM, BREAK_DB, 0.52)
+
+
 ## Vesper's Wrath wind-up: two bundled blade samples pitched low for a heavy
 ## gothic whoosh while the camera sweeps in front of the hunter.
 func play_ultimate(world_pos: Vector3) -> void:
@@ -357,7 +370,7 @@ func shutdown() -> void:
 	for voice in _voices:
 		voice.stop()
 		voice.stream = null
-	for flat_voice in [_ui_hover_voice, _ui_confirm_voice, _dodge_voice]:
+	for flat_voice in [_ui_hover_voice, _ui_confirm_voice, _dodge_voice, _break_voice]:
 		if flat_voice != null:
 			flat_voice.stop()
 			flat_voice.stream = null

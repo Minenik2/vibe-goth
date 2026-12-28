@@ -477,6 +477,13 @@ func _fire_gun() -> void:
 	gun_fired.emit(muzzle, target_pos, hit)
 
 
+## Adds a camera kick (and optional FOV punch) without touching gameplay
+## state; used by heavy beats such as an enemy's break detonation.
+func add_shake(strength: float, fov_punch: float = 0.0) -> void:
+	_shake = maxf(_shake, maxf(strength, 0.0))
+	_fov_punch = maxf(_fov_punch, maxf(fov_punch, 0.0))
+
+
 ## Adds charge to the ultimate gauge (hits call this; also a QA/capture hook).
 func add_ult_energy(amount: float) -> void:
 	if amount <= 0.0:

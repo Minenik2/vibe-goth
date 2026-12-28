@@ -16,6 +16,8 @@ signal attack_evaded(world_pos: Vector3)
 signal freed(ghoul: BridgeGhoul)
 ## Emitted the instant a telegraphed claw attack releases into its strike.
 signal swung(world_pos: Vector3, variant: int)
+## Emitted the instant the break meter fills and the ghoul is stunned.
+signal broke(world_pos: Vector3)
 
 enum State { IDLE, CHASE, ATTACK, STAGGER, DEAD }
 
@@ -80,6 +82,8 @@ var attack_fx_done := false
 var stagger_duration := 0.24
 var knock := Vector3.ZERO
 var flash := 0.0
+## White-gold break detonation glow (1 -> 0 over half a second).
+var break_flash := 0.0
 var bar_timer := 0.0
 var death_time := 0.0
 var attacks_landed := 0
@@ -427,17 +431,20 @@ func _target_valid() -> bool:
 
 func _process(delta: float) -> void:
 	_update_world_bar()
+	# The break detonation glow decays even while frozen for the ultimate.
+	if flash > 0.0 or break_flash > 0.0:
+		flash = maxf(0.0, flash - delta * 5.5)
+		break_flash = maxf(0.0, break_flash - delta * 2.1)
+		_apply_flash()
 	if frozen:
 		return
-	if flash > 0.0:
-		flash = maxf(0.0, flash - delta * 5.5)
-		_apply_flash()
 
 
 func _apply_flash() -> void:
+	var energy := flash * 1.45 + break_flash * 5.2
 	for fm in flash_mats:
 		var mm: StandardMaterial3D = fm
-		mm.emission_energy_multiplier = flash * 1.45
+		mm.emission_energy_multiplier = energy
 
 
 func _physics_process(delta: float) -> void:
@@ -639,6 +646,10 @@ func _clear_break() -> void:
 	break_meter = 0.0
 	stun_time = 0.0
 	vulnerable_time = 0.0
+	break_flash = 0.0
+	if world_bar != null:
+		world_bar.cancel_break_flash()
+	_apply_flash()
 
 
 ## Hunter strikes a ghoul with `amount` damage coming from `hit_dir`.
@@ -695,7 +706,8 @@ func take_damage(amount: float, hit_dir: Vector3, step: int, break_efficiency: f
 	return dealt
 
 
-## Full break: stall the ghoul for 1 s and leave it vulnerable for 5 s.
+## Full break: stall the ghoul for 1 s and leave it vulnerable for 5 s. The
+## meter's last point detonates in world-space FX and a white-hot body flash.
 func _trigger_break(flat: Vector3) -> void:
 	break_meter = 0.0
 	stun_time = EnemyStats.BREAK_STUN_TIME
@@ -707,6 +719,14 @@ func _trigger_break(flat: Vector3) -> void:
 	knock = flat * 3.2
 	var facing := Vector3(sin(model.rotation.y), 0.0, cos(model.rotation.y))
 	_stagger_side = 1.0 if facing.cross(flat).y >= 0.0 else -1.0
+	break_flash = 1.0
+	flash = maxf(flash, 1.0)
+	_apply_flash()
+	if world_bar != null:
+		world_bar.play_break_flash()
+	if fx_parent != null and is_instance_valid(fx_parent):
+		CombatFX.break_burst(fx_parent, global_position, Color(1.0, 0.90, 0.68, 1.0), 1.0)
+	broke.emit(global_position + Vector3(0.0, 1.2, 0.0))
 
 
 func _enter_death(hit_dir: Vector3) -> void:
@@ -770,8 +790,12 @@ func _update_animation(delta: float, dist: float) -> void:
 		else:
 			rate = 13.0
 	elif state == State.STAGGER:
-		target = _stagger_pose(state_time, stagger_duration)
-		rate = 24.0
+		if stun_time > 0.0 or break_flash > 0.0:
+			target = _break_pose(state_time)
+			rate = 27.0
+		else:
+			target = _stagger_pose(state_time, stagger_duration)
+			rate = 24.0
 	elif state == State.CHASE or _walking_home:
 		var hspeed := Vector2(velocity.x, velocity.z).length()
 		var ratio := clampf(hspeed / CHASE_SPEED, 0.0, 1.0)
@@ -784,14 +808,16 @@ func _update_animation(delta: float, dist: float) -> void:
 		rate = 7.0
 	_smooth_to(target, rate, delta)
 	_apply_pose(_cur)
-	# Eyes flare while an attack is telegraphed and gutter with pain.
-	var eye_e := 5.0 + flash * 6.0
+	# Eyes flare while an attack is telegraphed, gutter with pain, and blaze
+	# white-hot while a break detonation rings out.
+	var eye_e := 5.0 + flash * 6.0 + break_flash * 16.0
 	if state == State.ATTACK:
 		var w: float = float(ATTACKS[attack_variant]["windup"])
 		eye_e += 5.0 * clampf(state_time / maxf(w, 0.001), 0.0, 1.0)
 	m_eye.emission_energy_multiplier = eye_e
 	if eye_light != null:
 		eye_light.light_energy = 0.55 + eye_e * 0.075
+		eye_light.light_color = Color(1.0, 0.38, 0.14).lerp(Color(1.0, 0.86, 0.58), clampf(break_flash, 0.0, 1.0))
 
 
 # ---------------------------------------------------------------------------
@@ -956,6 +982,26 @@ func _attack_pose(variant: int, t: float) -> Dictionary:
 		var s := u2 * u2 * (3.0 - 2.0 * u2)
 		return _blend_pose(follow, guard, s)
 	return guard
+
+
+## Break stun pose: the ghoul reels backward with its arms flung wide, head
+## thrown back, then sags forward as the 1 s stun runs out.
+func _break_pose(t: float) -> Dictionary:
+	var k := clampf(t / maxf(EnemyStats.BREAK_STUN_TIME, 0.001), 0.0, 1.0)
+	var recoil := clampf(1.0 - k * 1.35, 0.0, 1.0)
+	var slump := 1.0 - recoil
+	var side := _stagger_side
+	var p := _rest_pose(_t, 0.0)
+	p["rig_y"] = -0.075 - 0.07 * recoil
+	p["rig_rz"] = 0.21 * recoil * side
+	p["hips"] = Vector3(0.02 + 0.30 * slump, 0.10 * recoil * side, 0.05 * recoil * side)
+	p["torso"] = Vector3(-0.36 * recoil + 0.42 * slump, 0.24 * recoil * side, 0.12 * recoil * side)
+	p["head"] = Vector3(0.56 * recoil - 0.10 * slump, -0.26 * recoil * side, 0.15 * recoil * side)
+	p["sh_l"] = Vector3(-0.92 - 0.70 * recoil + 0.40 * slump, 0.10, -0.96 - 0.48 * recoil)
+	p["sh_r"] = Vector3(-0.92 - 0.70 * recoil + 0.40 * slump, -0.10, 0.96 + 0.48 * recoil)
+	p["el_l"] = Vector3(-0.85 + 0.25 * recoil, 0.0, 0.0)
+	p["el_r"] = Vector3(-0.90 + 0.25 * recoil, 0.0, 0.0)
+	return p
 
 
 func _stagger_pose(t: float, dur: float) -> Dictionary:

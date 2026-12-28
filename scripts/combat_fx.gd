@@ -388,3 +388,138 @@ static func _fade_ramp() -> Gradient:
 	g.offsets = PackedFloat32Array([0.0, 0.2, 0.7, 1.0])
 	g.colors = PackedColorArray([Color(1, 1, 1, 0.0), Color(1, 1, 1, 0.85), Color(1, 1, 1, 0.45), Color(1, 1, 1, 0.0)])
 	return g
+
+
+static func _flash_mat(color: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.billboard_keep_scale = true
+	m.albedo_color = color
+	m.albedo_texture = _soft_texture()
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	m.disable_fog = true
+	return m
+
+
+## Dramatic break detonation when an enemy's stun meter fills: twin ground
+## shockwaves, a white-gold core flash, an eight-blade star of shards, a
+## bright radial ember spray and a brief warm point light. Frees itself once
+## the burst has faded.
+static func break_burst(parent: Node, ground_pos: Vector3, color: Color = Color(1.0, 0.90, 0.68, 1.0), strength: float = 1.0) -> void:
+	if parent == null or not is_instance_valid(parent):
+		return
+	var ls := maxf(fx_lifetime_scale, 0.1)
+	var s := maxf(strength, 0.1)
+	var root := Node3D.new()
+	root.name = "BreakBurstFX"
+	parent.add_child(root)
+	root.global_position = ground_pos
+	# Twin expanding rings hugging the floor: bright gold outside, crimson inside.
+	impact_ring(parent, ground_pos, color, 4.4 * s, 0.52 * ls)
+	impact_ring(parent, ground_pos, Color(1.0, 0.42, 0.28, 0.95), 2.8 * s, 0.42 * ls)
+	var center := Vector3(0.0, 1.02, 0.0)
+	# Additive billboard flash + white-hot core.
+	var flash_mat := _flash_mat(color)
+	var flash_mesh := QuadMesh.new()
+	flash_mesh.size = Vector2(1.0, 1.0)
+	var flash := MeshInstance3D.new()
+	flash.name = "BreakFlash"
+	flash.mesh = flash_mesh
+	flash.material_override = flash_mat
+	flash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	flash.position = center
+	flash.scale = Vector3.ONE * 0.6
+	root.add_child(flash)
+	var core_mat := _flash_mat(Color(1.0, 0.98, 0.92, 1.0))
+	var core_mesh := QuadMesh.new()
+	core_mesh.size = Vector2(0.55, 0.55)
+	var core := MeshInstance3D.new()
+	core.name = "BreakCore"
+	core.mesh = core_mesh
+	core.material_override = core_mat
+	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	core.position = center
+	core.scale = Vector3.ONE * 0.5
+	root.add_child(core)
+	# Eight-blade star burst radiating outward at chest height.
+	var ray_mat := StandardMaterial3D.new()
+	ray_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ray_mat.albedo_color = color
+	ray_mat.emission_enabled = true
+	ray_mat.emission = color
+	ray_mat.emission_energy_multiplier = 3.0
+	ray_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ray_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	ray_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	ray_mat.disable_fog = true
+	var ray_box := BoxMesh.new()
+	ray_box.size = Vector3(0.09, 0.035, 1.0)
+	var rays: Array = []
+	for i in range(8):
+		var arm := Node3D.new()
+		arm.name = "BreakRay%d" % i
+		arm.position = center
+		arm.rotation.y = float(i) * TAU / 8.0 + 0.18
+		root.add_child(arm)
+		var ray := MeshInstance3D.new()
+		ray.mesh = ray_box
+		ray.material_override = ray_mat
+		ray.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ray.position = Vector3(0.0, 0.0, 0.60)
+		arm.add_child(ray)
+		arm.scale = Vector3(1.0, 1.0, 0.12)
+		rays.append(arm)
+	# Radial shard spray + bright point light.
+	var shards := CPUParticles3D.new()
+	shards.name = "BreakShards"
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.26, 0.26)
+	shards.mesh = quad
+	shards.material_override = _particle_material()
+	shards.color = color
+	shards.one_shot = true
+	shards.emitting = true
+	shards.amount = 46
+	shards.lifetime = 0.68 * ls
+	shards.explosiveness = 1.0
+	shards.randomness = 0.5
+	shards.local_coords = false
+	shards.direction = Vector3.UP
+	shards.spread = 180.0
+	shards.gravity = Vector3(0.0, -9.5, 0.0)
+	shards.initial_velocity_min = 3.4 * s
+	shards.initial_velocity_max = 12.0 * s
+	shards.damping_min = 1.4
+	shards.damping_max = 3.2
+	shards.scale_amount_min = 0.14
+	shards.scale_amount_max = 0.46
+	var curve := Curve.new()
+	curve.add_point(Vector2(0.0, 1.0))
+	curve.add_point(Vector2(0.45, 0.72))
+	curve.add_point(Vector2(1.0, 0.04))
+	shards.scale_amount_curve = curve
+	root.add_child(shards)
+	shards.global_position = ground_pos + Vector3(0.0, 1.05, 0.0)
+	var light := OmniLight3D.new()
+	light.name = "BreakLight"
+	light.position = center
+	light.light_color = Color(1.0, 0.86, 0.58)
+	light.light_energy = 8.0 * s
+	light.omni_range = 8.0
+	light.omni_attenuation = 1.35
+	light.shadow_enabled = false
+	root.add_child(light)
+	var tw := root.create_tween().set_parallel(true)
+	tw.tween_property(flash, "scale", Vector3.ONE * 6.2 * s, 0.34 * ls).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+	tw.tween_property(core, "scale", Vector3.ONE * 3.1 * s, 0.22 * ls).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+	tw.tween_property(flash_mat, "albedo_color", Color(color.r, color.g, color.b, 0.0), 0.36 * ls).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(core_mat, "albedo_color", Color(1.0, 0.98, 0.92, 0.0), 0.24 * ls).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(ray_mat, "albedo_color", Color(color.r, color.g, color.b, 0.0), 0.42 * ls).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(light, "light_energy", 0.0, 0.40 * ls).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	for arm in rays:
+		tw.tween_property(arm, "scale", Vector3(1.0, 1.0, 2.6 * s), 0.42 * ls).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+	tw.chain().tween_interval(0.95 * ls)
+	tw.chain().tween_callback(root.queue_free)
