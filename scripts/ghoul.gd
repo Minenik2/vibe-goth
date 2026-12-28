@@ -3,8 +3,10 @@ extends CharacterBody3D
 ## Procedural ghoul. A hunched, ember-eyed undead that shambles along the Moon
 ## Bridge — and off it, chasing the hunter along the path or up the cathedral
 ## stair — rakes with its claws when the hunter comes close, flinches under
-## lighter blows, staggers under heavy ones and collapses when slain. Normal
-## ghouls leave a drainable husk; bosses dissolve on death. Stats come from
+## lighter blows, staggers under heavy ones and collapses when slain. Hunter
+## hits also fill its white break meter; a full meter stuns it for 1 s and makes
+## it vulnerable (taking extra damage) for 5 s. Normal ghouls leave a drainable
+## husk; bosses dissolve on death. Stats come from
 ## res://resource/enemies/ghoul.tres (or thorn_warden.tres for the boss).
 ## All motion is procedural (no imported clips).
 
@@ -56,6 +58,13 @@ var display_name := "GHOUL"
 var attack := 20.0
 var heavy_attack := 26.0
 var defense := 0.0
+var break_threshold := 100.0
+## Current break meter (0..break_threshold); fills on hunter hits and resets
+## when the enemy breaks.
+var break_meter := 0.0
+## Remaining break stun and vulnerability windows in seconds.
+var stun_time := 0.0
+var vulnerable_time := 0.0
 var blood_reward := 120
 var boss := false
 var felled_text := "GHOUL SLAIN"
@@ -326,6 +335,10 @@ func apply_stats(res: EnemyStats) -> void:
 	attack = maxf(res.attack, 0.0)
 	heavy_attack = maxf(res.heavy_attack, 0.0)
 	defense = maxf(res.def, 0.0)
+	break_threshold = maxf(res.break_threshold, 1.0)
+	break_meter = 0.0
+	stun_time = 0.0
+	vulnerable_time = 0.0
 	blood_reward = maxi(res.blood_reward, 0)
 	boss = res.boss
 	felled_text = res.felled
@@ -347,6 +360,18 @@ func is_boss() -> bool:
 
 func get_bar_ratio() -> float:
 	return clampf(hp / maxf(max_hp, 1.0), 0.0, 1.0)
+
+
+func get_break_ratio() -> float:
+	return clampf(break_meter / maxf(break_threshold, 1.0), 0.0, 1.0)
+
+
+func is_stunned() -> bool:
+	return stun_time > 0.0 and is_alive()
+
+
+func is_vulnerable() -> bool:
+	return vulnerable_time > 0.0 and is_alive()
 
 
 func get_lock_point() -> Vector3:
@@ -392,6 +417,7 @@ func _update_world_bar() -> void:
 	if world_bar == null:
 		return
 	world_bar.set_ratio(get_bar_ratio())
+	world_bar.set_break_ratio(get_break_ratio())
 	world_bar.set_bar_visible(not boss and is_alive())
 
 
@@ -421,6 +447,8 @@ func _physics_process(delta: float) -> void:
 	if state == State.DEAD:
 		_physics_dead(delta)
 		return
+	stun_time = maxf(0.0, stun_time - delta)
+	vulnerable_time = maxf(0.0, vulnerable_time - delta)
 	if not is_on_floor():
 		velocity.y -= GRAVITY * delta
 	elif velocity.y < 0.0:
@@ -473,6 +501,7 @@ func _state_idle(delta: float, has_target: bool, dist: float) -> void:
 		model.rotation.y = rotate_toward(model.rotation.y, home_yaw, TURN_RATE * 0.6 * delta)
 		if hp < max_hp and (not has_target or dist > LEASH_RANGE):
 			hp = max_hp
+			_clear_break()
 
 
 func _state_chase(delta: float, has_target: bool, to_player: Vector3, dist: float) -> void:
@@ -546,6 +575,9 @@ func _state_stagger(delta: float, has_target: bool, dist: float) -> void:
 	knock = knock.lerp(Vector3.ZERO, 1.0 - exp(-5.0 * delta))
 	velocity.x = knock.x
 	velocity.z = knock.z
+	# A break stun holds the full 1 s even if regular stagger time elapses.
+	if stun_time > 0.0:
+		return
 	if state_time >= stagger_duration:
 		state = State.CHASE if (has_target and dist <= LEASH_RANGE and not passive) else State.IDLE
 		state_time = 0.0
@@ -596,18 +628,36 @@ func _recover_if_fallen() -> void:
 	_walking_home = false
 	knock = Vector3.ZERO
 	velocity = Vector3.ZERO
+	_clear_break()
 	global_position = spawn_point
 	model.rotation.y = home_yaw
 	attack_cooldown = maxf(attack_cooldown, 0.8)
 
 
+## Clears the break meter and any stun / vulnerability windows.
+func _clear_break() -> void:
+	break_meter = 0.0
+	stun_time = 0.0
+	vulnerable_time = 0.0
+
+
 ## Hunter strikes a ghoul with `amount` damage coming from `hit_dir`.
 ## Steps 1-3 flinch it (but not out of an already-telegraphed attack), step 4
-## staggers, step 5 is a heavy knockdown-grade stagger. Returns damage dealt.
-func take_damage(amount: float, hit_dir: Vector3, step: int) -> float:
+## staggers, step 5 is a heavy knockdown-grade stagger. Hits also fill the
+## break meter scaled by `break_efficiency` (defaults to the hunter's stat);
+## a full meter stuns for 1 s and makes the ghoul vulnerable for 5 s.
+## Returns damage dealt (after DEF and the vulnerability multiplier).
+func take_damage(amount: float, hit_dir: Vector3, step: int, break_efficiency: float = -1.0) -> float:
 	if state == State.DEAD or hp <= 0.0:
 		return 0.0
-	var dealt := EnemyStats.mitigate(amount, defense)
+	var efficiency := break_efficiency
+	if efficiency < 0.0:
+		if player != null and is_instance_valid(player) and player.stats != null:
+			efficiency = player.stats.break_efficiency
+		else:
+			efficiency = PlayerStats.BASE_BREAK_EFFICIENCY
+	var mult := EnemyStats.VULNERABLE_DAMAGE_MULT if vulnerable_time > 0.0 else 1.0
+	var dealt := EnemyStats.mitigate(amount * mult, defense)
 	hp = maxf(0.0, hp - dealt)
 	flash = 1.0
 	bar_timer = 4.5
@@ -620,6 +670,16 @@ func take_damage(amount: float, hit_dir: Vector3, step: int) -> float:
 	if hp <= 0.0:
 		_enter_death(flat)
 		return dealt
+	# Break buildup is paused while the ghoul is already stunned or vulnerable.
+	if vulnerable_time <= 0.0 and stun_time <= 0.0:
+		break_meter = minf(break_threshold, break_meter + PlayerStats.break_gain(dealt, efficiency))
+		if break_meter >= break_threshold - 0.0001:
+			_trigger_break(flat)
+			_update_world_bar()
+			return dealt
+	if stun_time > 0.0:
+		_update_world_bar()
+		return dealt
 	var heavy := step >= 4
 	if heavy or state != State.ATTACK:
 		if state == State.ATTACK:
@@ -631,7 +691,22 @@ func take_damage(amount: float, hit_dir: Vector3, step: int) -> float:
 		knock = flat * kb
 		var facing := Vector3(sin(model.rotation.y), 0.0, cos(model.rotation.y))
 		_stagger_side = 1.0 if facing.cross(flat).y >= 0.0 else -1.0
+	_update_world_bar()
 	return dealt
+
+
+## Full break: stall the ghoul for 1 s and leave it vulnerable for 5 s.
+func _trigger_break(flat: Vector3) -> void:
+	break_meter = 0.0
+	stun_time = EnemyStats.BREAK_STUN_TIME
+	vulnerable_time = EnemyStats.VULNERABLE_TIME
+	attack_hit_done = true
+	state = State.STAGGER
+	state_time = 0.0
+	stagger_duration = EnemyStats.BREAK_STUN_TIME
+	knock = flat * 3.2
+	var facing := Vector3(sin(model.rotation.y), 0.0, cos(model.rotation.y))
+	_stagger_side = 1.0 if facing.cross(flat).y >= 0.0 else -1.0
 
 
 func _enter_death(hit_dir: Vector3) -> void:
@@ -642,6 +717,7 @@ func _enter_death(hit_dir: Vector3) -> void:
 	attack_cooldown = 99.0
 	_dissolve_started = false
 	harvested = false
+	_clear_break()
 	var facing := Vector3(sin(model.rotation.y), 0.0, cos(model.rotation.y))
 	_death_sign = 1.0 if facing.cross(hit_dir).y >= 0.0 else -1.0
 	_update_world_bar()
@@ -657,6 +733,7 @@ func reset_enemy() -> void:
 	state_time = 0.0
 	hp = max_hp
 	harvested = false
+	_clear_break()
 	knock = Vector3.ZERO
 	velocity = Vector3.ZERO
 	global_position = spawn_point

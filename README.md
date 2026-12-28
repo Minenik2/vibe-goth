@@ -57,8 +57,8 @@ before committing. Queued gains and the **Base Stats** they raise highlight blue
 **F**, **Space** or the **Confirm** button spends the total blood for every queued point. The
 left panel shows **Level**, **Blood Held** and **Blood Needed** over the three attributes
 (Strength, Dexterity, Constitution), while the right **Base Stats** panel previews the live
-**HP**, **ATK** and **DEF** totals. **Esc**, **Tab** or the **Finish** button (beside
-**Confirm**) closes the screen.
+**HP**, **ATK**, **DEF** and **Break Efficiency** totals. **Esc**, **Tab** or the **Finish**
+button (beside **Confirm**) closes the screen.
 
 These are the default bindings. Every action except **Mouse** look, **Mouse wheel** zoom,
 **Esc** back/cancel and the character menu's page keys can be rebound in **Options → Controls** —
@@ -141,10 +141,11 @@ like *Zenless Zone Zero*: the new page fades in with a brief gold flash, the sta
   maximum vitality), **DEF = base + bonus** (CON adds bonus DEF; defense uses hyperbolic
   scaling - atk × (C / (C + DEF)), with C = 100 editable as `EnemyStats.DEFENSE_C` in
   `scripts/enemy_stats.gd`: DEF 0 takes full damage, DEF 100 halves it, and mitigation never
-  reaches 100%), plus **CRIT Rate** (DEX adds 0.5% per point above 10) and
-  **CRIT DMG** (×1.5). All start at base ATK 100 / HP 100 / DEF 0 / CRIT Rate 5% / CRIT DMG
-  150%, so the starting hunter has the familiar 100 vitality and 14 / 17 / 21 / 26 / 34 base
-  strike damage.
+  reaches 100%), **CRIT Rate** (DEX adds 0.5% per point above 10), **CRIT DMG** (×1.5) and
+  **Break Efficiency** (starts at 10; DEX adds +1 per point above 10). The Character page also
+  lists Break Efficiency beneath the three ability scores. All start at base ATK 100 / HP 100 /
+  DEF 0 / CRIT Rate 5% / CRIT DMG 150% / Break Efficiency 10, so the starting hunter has the
+  familiar 100 vitality and 14 / 17 / 21 / 26 / 34 base strike damage.
 - **WEAPON** - staggers into a guard with the greatsword drawn, the blade catching a cold glow.
   The page lists **Vesper**, the evening greatsword: damage range, hit count and reach read
   from `HunterPlayer.ATTACKS` and scaled by the hunter's live **ATK** (`strike_damage_at`),
@@ -295,12 +296,12 @@ reads **FIND THE RUIN**.
   ghoul; bosses award blood on death and cannot be drained). Landed sword and handgun blows also
   flash the gothic hitmarker at centre screen. At the
   Vigil Flame, spend banked blood to raise attributes by +1 each — **STR** (adds 1 ATK),
-  **DEX** (adds 0.5% CRIT Rate) or **CON** (adds 5 HP and 1 DEF) (all start at 10, with the
-  bonuses of `PlayerStats`). Queue points before committing with **D** / **Right** (or the **>**
+  **DEX** (adds 0.5% CRIT Rate and 1 Break Efficiency) or **CON** (adds 5 HP and 1 DEF) (all
+  start at 10, with the bonuses of `PlayerStats`). Queue points before committing with **D** / **Right** (or the **>**
   chevron) to add and **A** / **Left** (or **<**) to remove, spreading them across attributes if
   you like; every queued point raises the level by 1. The Level Up screen shows
   Level / Blood Held / Blood Needed and the three attributes on the left with a Base Stats
-  (HP / ATK / DEF) panel on the right, previewing the combined gains before **Confirm** and
+  (HP / ATK / DEF / Break Efficiency) panel on the right, previewing the combined gains before **Confirm** and
   highlighting the queued attributes and any increased base stats in blue. The first point
   costs 45 blood and each subsequent level costs 20 more, so queued points cost the escalating
   total (`45 + (level - 1) × 20` for each point); **Confirm** is greyed out when nothing is
@@ -309,7 +310,8 @@ reads **FIND THE RUIN**.
 - **Dune Scorpions** lie buried at ambush spots along the pilgrim road, the hub and the two
   looping routes, and burst out as you approach. They fight like the ghoul — telegraphed pincer
   and tail-lash strikes, a stagger, the same lock-on, dodge and 5-hit chain. A floating hp bar sits
-  above its model, and its HP / attack / DEF live in `resource/enemies/dune_scorpion.tres`.
+  above its model, with the white break meter underneath, and its HP / attack / DEF / break
+  threshold live in `resource/enemies/dune_scorpion.tres`.
 - **Ruined routes & the Skyward Ruin**: broken gateway arches and flanking waystones mark the
   eastern and western loop routes that leave the Vigil Flame hub, skirt the sanctuary and
   rejoin the pilgrim road. From the sanctuary's front-east corner a stone bridge reaches the
@@ -379,6 +381,23 @@ with a slowly turning crimson reticle drawn on it; mouse look is suspended, the 
 strafes while still facing the target, and every attack lunges straight at it.
 The lock breaks if the target dies, drifts beyond 34 m or changes height by more than
 4.5 m; press **middle mouse** again to release it manually.
+
+### Break meter
+
+Every enemy carries a **break meter** drawn as a **white bar directly under its HP bar** —
+under the floating world-space bar above non-boss ghouls and scorpions, and under the top-centre
+boss bar for the Thorn Warden. Each landed hit fills it: at the starting Break Efficiency of 10,
+a hit adds one point of break per point of damage dealt, and the gain scales linearly with
+Break Efficiency (`dealt × BREAK_GAIN_PER_DAMAGE × (break_efficiency / 10)`, with the base rate
+`BREAK_GAIN_PER_DAMAGE = 1.0`). When the meter reaches the enemy's
+**break threshold** (editable `break_threshold` on each `resource/enemies/*.tres` resource,
+default **100**), the meter resets and the enemy is **stunned for 1 second** and left
+**vulnerable for 5 seconds**, taking **1.5×** damage for the whole window (the 1-second stun
+overlaps the 5-second vulnerability). The break meter stays empty and does not build while the
+enemy is stunned or vulnerable. Break Efficiency starts at **10** and rises by **+1 per DEX
+point above 10**; the break stun length, vulnerability length, damage multiplier and base gain
+rate live in `EnemyStats` (`BREAK_STUN_TIME`, `VULNERABLE_TIME`, `VULNERABLE_DAMAGE_MULT`) and
+`PlayerStats` (`BREAK_GAIN_PER_DAMAGE`).
 
 ### Ultimate — Vesper's Wrath
 
@@ -567,12 +586,17 @@ Combat constants live at the top of their scripts:
 - `scripts/player_stats.gd` — `PlayerStats` resource: soul `level` (starts at 1 and stays in
   sync with the hunter's level) plus base / bonus pools for `base_atk`, `bonus_atk`, `base_hp`,
   `bonus_hp`, `base_def`, `bonus_def`, `base_crit_rate`, `bonus_crit_rate`, `crit_dmg`,
-  computed totals `atk`, `hp`, `def`, `crit_rate`, and the attribute scaling constants
-  (`ATK_PER_STR = 1`, `HP_PER_CON = 5`, `DEF_PER_CON = 1`, `CRIT_RATE_PER_DEX = 0.005`,
-  `REFERENCE_ATK = 100`).
+  `base_break_efficiency`, `bonus_break_efficiency`, computed totals `atk`, `hp`, `def`,
+  `crit_rate`, `break_efficiency`, and the attribute scaling constants (`ATK_PER_STR = 1`,
+  `HP_PER_CON = 5`, `DEF_PER_CON = 1`, `CRIT_RATE_PER_DEX = 0.005`,
+  `BREAK_EFFICIENCY_PER_DEX = 1`, `BASE_BREAK_EFFICIENCY = 10`, `BREAK_GAIN_PER_DAMAGE = 1`,
+  `REFERENCE_ATK = 100`). `PlayerStats.break_gain(dealt, break_efficiency)` returns the break
+  meter added by a hit.
 - `scripts/enemy_stats.gd` — `EnemyStats` resource shared by every enemy: editable `display_name`,
-  `felled`, `boss`, `max_hp`, `def`, `attack`, `heavy_attack`, `blood_reward` and `scale`,
-  plus `DEFENSE_C := 100.0` (the hyperbolic defense constant C) and the shared
+  `felled`, `boss`, `max_hp`, `def`, `break_threshold` (default 100), `attack`, `heavy_attack`,
+  `blood_reward` and `scale`, plus `DEFENSE_C := 100.0` (the hyperbolic defense constant C),
+  the break constants (`BREAK_STUN_TIME = 1`, `VULNERABLE_TIME = 5`,
+  `VULNERABLE_DAMAGE_MULT = 1.5`) and the shared
   `EnemyStats.mitigate(atk, def) -> atk × (C / (C + DEF))` helper. The editable `.tres` files
   live under `resource/enemies/`: `ghoul.tres` (the one standard ghoul), `thorn_warden.tres`
   (the boss) and `dune_scorpion.tres`.
@@ -628,7 +652,8 @@ Combat constants live at the top of their scripts:
 - `scripts/ghoul.gd` — `BridgeGhoul`; fallback `MAX_HP`/`ATTACKS` and attack timings
   (wind-up, strike, recovery, hit frame, lunge), chase speed, aggro / leash / attack-trigger
   radii, hit reach and arc, harvest interface (`can_harvest` / `get_harvest_point` /
-  `mark_harvested`), the `EnemyWorldBar` floating hp bar, `FALL_RECLAIM_Y` (ravine fall
+  `mark_harvested`), the `EnemyWorldBar` floating hp bar with its white break meter, break
+  meter / 1 s stun / 5 s vulnerability constants, `FALL_RECLAIM_Y` (ravine fall
   recovery back to the bridge post), stagger durations and the death / dissolve timings. Live
   HP, attack damage, DEF, blood reward, name and scale come from
   `resource/enemies/ghoul.tres`. The ghoul is not clamped to the bridge deck.
@@ -739,7 +764,8 @@ their markers, triggers, banners and dialogue overlay code have been removed.
   `MARKER_Gate_MarginSeal` and the vantage point `MARKER_Vantage_Loft`.
 - **Enemies** — `MARKER_Enemy_<Area>_<kind>`: `Cloister_ghoul`, `Maze_ghoul` and
   `Scriptorium_ghoul` are all the one standard ghoul from `resource/enemies/ghoul.tres`
-  (112 HP, 120 blood, DEF 0, floating world-space hp bar, drainable husk) and `Summit_boss`
+  (112 HP, 120 blood, DEF 0, break threshold 100, floating world-space hp + white break bar,
+  drainable husk) and `Summit_boss`
   is the Thorn Warden boss from `resource/enemies/thorn_warden.tres` (330 HP, 1.34× scale,
   DEF 25, 420 blood on death, top-centre boss bar only, never harvestable). The boss marker
   also carries the arena and crown seal. `ink_stair_data.gd::GATES` / `GATE_BY_ENEMY` bind
@@ -786,7 +812,7 @@ The scene ships its own automated test and shot director (run through `ink_stair
 with user arguments after `--`):
 
 ```powershell
-# 247-check QA: node/marker/light/collision counts, expanded-layout collider/light
+# 287-check QA: node/marker/light/collision counts, expanded-layout collider/light
 # checks, 18 clear-doorway probes (landing chambers, east annex, vestries, court, alcove,
 # summit mouth, both postern mouths, loft balcony, Scriptorium north doorway),
 # east-gateway wall blocking probes, nearest-light budget, player start, 111 floor
@@ -890,7 +916,7 @@ scripts/
   checkpoint_menu.gd   CheckpointMenu: the Vigil Flame's Level Up overlay - Level / Blood
                        Held / Blood Needed ledger and the three attribute rows (Strength /
                        Dexterity / Constitution) on the left, live Base Stats (HP / ATK /
-                       DEF) on the right, with preview arrows, A / D / arrow-key and clickable
+                       DEF / Break Efficiency) on the right, with preview arrows, A / D / arrow-key and clickable
                        chevron point allocation, multi-point blue highlighting, Confirm and
                        Finish buttons, keyboard / mouse selection, offer/refuse state and close
                        handling
@@ -902,8 +928,9 @@ scripts/
                        attire and the Talents overlay (full-screen arc + on-click slide-in
                        detail panel)
   player_stats.gd      PlayerStats: hunter combat resource - soul level, base / bonus ATK,
-                       HP and DEF, CRIT Rate and CRIT DMG, fed by STR / DEX / CON;
-                       supplies the maximum vitality and five-hit ATK scaling
+                       HP, DEF, CRIT Rate, CRIT DMG and Break Efficiency, fed by STR / DEX /
+                       CON; supplies the maximum vitality, five-hit ATK scaling and break
+                       meter gain
   talent_arc.gd        TalentArc: procedural ink-wing crescent of four spiked-ring skill
                        medallions, layered feathers, central gothic sword and ink splatter
   blood_harvest_fx.gd  BloodHarvestFX: crimson droplets and glow streaming from a fallen
@@ -943,7 +970,8 @@ scripts/
                        model fade; emits `footstep` on every foot plant
   ghoul.gd             BridgeGhoul enemy: procedural hunched rig (rags, ribcage, cowl,
                        clawed arms, ember eyes + light), AI states, telegraphed Rake and
-                       Slam attacks, stagger, death topple and ash dissolve
+                       Slam attacks, stagger, break meter -> 1 s stun + 5 s vulnerability,
+                       death topple and ash dissolve
   combat_fx.gd         CombatFX: sword crescents for every strike, hit bursts, impact
                        rings, handgun tracers and ash puffs
   combat_overlay.gd    CombatOverlay: floating damage numbers, EVADED callout and the
@@ -1053,7 +1081,9 @@ godot.exe --headless --path . -- --walktest
 # locks onto the bridge ghoul and checks the raised camera convergence, a ghoul
 # hit on the hunter, that the ghoul can follow the hunter off the bridge, dodge
 # i-frames negating a blow, Shift held through a roll snapping straight into a
-# full sprint, the 5-hit chain damage table and damage numbers, that every
+# full sprint, the white break meter filling under the HP bar and triggering a
+# 1 s stun + 5 s 1.5x vulnerability that pauses/refills on reset, the 5-hit
+# chain damage table and damage numbers, that every
 # swing and impact played its sample with the combat score engaged, and the
 # ghoul's death pose.
 godot.exe --headless --path . -- --combattest
@@ -1099,7 +1129,7 @@ godot.exe --headless --path . -- --startuptest
 # menu with C in play (paused tree, locked hunter, freed cursor, pause menu
 # locked) and checks the live record on the Character page (level 3 / 95 blood
 # / 85 cost, vitality 63 / 100, three attribute rows STR 12 +1 / DEX 11 +0 /
-# CON 10 +0, PlayerStats level 3 and ATK/HP/DEF/CRIT totals, ATK-scaled strike damage,
+# CON 10 +0, PlayerStats level 3 and ATK/HP/DEF/CRIT/Break Efficiency totals, ATK-scaled strike damage,
 # Basic Attack ABOUT copy / header, ATK-scaled Weapon page damage, unlocked
 # Cleaver's Might, locked Quickened Step 11 / 12), that the stage PSX pass uses shaders/ps2.gdshader
 # with the PS2Post tuning, mirrors the filter setting, follows an F2 toggle live
@@ -1149,7 +1179,8 @@ godot.exe --headless --path . -- --guntest
 # slays one, verifies no felled/slain note was written and that the husk persists;
 # holds the absorb binding beside the husk (crimson drain FX into the left hand,
 # husk dissolve, +45 blood); rests at the Vigil Flame (heal, checkpoint, all
-# scorpions reset buried, Level Up menu), buys DEX +1 / level 2, confirms Esc
+# scorpions reset buried, Level Up menu with Break Efficiency preview), buys DEX +1 / level 2
+# (raising CRIT Rate and Break Efficiency to 11), confirms Esc
 # closes the menu, and verifies death returns to the flame with enemies reset;
 # checks the ruin threshold, the stranger's interact prompt, the Dialogue Manager
 # conversation (5 DialogueLines, CONTINUE then END hint, bound interact key, final

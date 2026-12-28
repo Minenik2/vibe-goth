@@ -9,6 +9,7 @@ felled = "THE THORN WARDEN FALLS"
 boss = true
 max_hp = 330.0
 def = 25.0
+break_threshold = 100.0
 attack = 20.0
 heavy_attack = 26.0
 blood_reward = 420

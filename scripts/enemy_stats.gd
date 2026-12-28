@@ -6,12 +6,25 @@ extends Resource
 ##   - `attack`       primary / light attack damage before the hunter's DEF
 ##   - `heavy_attack` secondary / heavy attack damage before the hunter's DEF
 ##   - `def`          defense rating applied to hunter damage
+##   - `break_threshold` break meter needed to stun and make the enemy vulnerable
 ##
 ## Defense uses hyperbolic scaling:  atk × (C / (C + DEF))
 ## Change `DEFENSE_C` below to retune the curve for every enemy and the hunter.
+##
+## Break: every hit fills a white meter under the enemy's HP bar. When it
+## reaches `break_threshold` the enemy is stunned for `BREAK_STUN_TIME` seconds
+## and marked vulnerable for `VULNERABLE_TIME` seconds, taking
+## `VULNERABLE_DAMAGE_MULT` times damage. Break gain scales with the hunter's
+## Break Efficiency (see scripts/player_stats.gd).
 
 ## Hyperbolic defense constant C (default 100).
 const DEFENSE_C := 100.0
+## Break stun length in seconds once the meter fills.
+const BREAK_STUN_TIME := 1.0
+## Vulnerable window in seconds after a break (overlaps the stun).
+const VULNERABLE_TIME := 5.0
+## Damage multiplier applied while an enemy is vulnerable.
+const VULNERABLE_DAMAGE_MULT := 1.5
 
 @export_category("Identity")
 ## Name shown on the boss HUD bar / death text.
@@ -26,6 +39,9 @@ const DEFENSE_C := 100.0
 @export_range(1.0, 100000.0, 1.0) var max_hp := 112.0
 ## Defense rating used in atk × (C / (C + DEF)).
 @export_range(0.0, 100000.0, 1.0) var def := 0.0
+## Break meter threshold: hits fill the white break bar until it reaches this
+## value, stunning the enemy for 1 s and making it vulnerable for 5 s.
+@export_range(1.0, 100000.0, 1.0) var break_threshold := 100.0
 
 @export_category("Attacks")
 ## Primary attack damage.

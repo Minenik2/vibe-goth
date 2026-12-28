@@ -40,7 +40,7 @@ const TAB_RIGS := [
 
 const STATS := [
 	{"id": "str", "abbr": "STR", "name": "STRENGTH", "desc": "Raw might. The arm that carries the greatsword."},
-	{"id": "dex", "abbr": "DEX", "name": "DEXTERITY", "desc": "Grace under the blade. A steadier hand, a quicker step."},
+	{"id": "dex", "abbr": "DEX", "name": "DEXTERITY", "desc": "Grace under the blade. A steadier hand, a quicker step, and a keener eye for breaking an enemy's guard."},
 	{"id": "con", "abbr": "CON", "name": "CONSTITUTION", "desc": "The body's stubbornness. Endure what would break lesser men."},
 ]
 
@@ -171,6 +171,7 @@ var _vitality_label: Label
 var _vitality_bar: ProgressBar
 var _stat_rows: Array[Dictionary] = []
 var _stat_desc_label: Label
+var _break_efficiency_label: Label
 
 # Talents page: curved medallion arc over the full stage + expandable detail panel.
 var _left_shade: TextureRect
@@ -337,6 +338,10 @@ func refresh(level: int, blood: int, stats: Dictionary, cost: int, hp: float = 1
 		var mod := _modifier(score)
 		mod_label.text = "%+d" % mod
 		mod_label.add_theme_color_override("font_color", C_GOLD if mod > 0 else Color(0.78, 0.68, 0.62, 0.9))
+	if _break_efficiency_label != null:
+		var ps := PlayerStats.new()
+		ps.apply_attributes(_stats)
+		_break_efficiency_label.text = str(roundi(ps.break_efficiency))
 	_paint_stat_rows()
 	_refresh_weapon_page()
 	_refresh_talent_detail_costs()
@@ -1149,6 +1154,20 @@ func _build_character_page() -> VBoxContainer:
 		row.mouse_entered.connect(_on_stat_hover.bind(i))
 		page.add_child(row)
 		_stat_rows.append({"panel": row, "value": val, "mod": mod})
+
+	# Derived base stat fed by DEX.
+	var break_panel := _panel_box(16, 9)
+	page.add_child(break_panel)
+	var break_h := HBoxContainer.new()
+	break_h.add_theme_constant_override("separation", 8)
+	break_h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	break_panel.add_child(break_h)
+	var break_name := _label("BREAK EFFICIENCY", f_caps_med, 11, C_GOLD, 3)
+	break_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	break_h.add_child(break_name)
+	_break_efficiency_label = _label("10", f_caps_med, 12, C_IVORY, 3, HORIZONTAL_ALIGNMENT_RIGHT)
+	_break_efficiency_label.name = "BreakEfficiencyValue"
+	break_h.add_child(_break_efficiency_label)
 
 	var desc_panel := _panel_box(16, 9)
 	page.add_child(desc_panel)

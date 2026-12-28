@@ -452,7 +452,7 @@ func _fire_gun() -> void:
 	model.rotation.y = atan2(dir.x, dir.z)
 	gun_ammo -= 1
 	_gun_cd = GUN_COOLDOWN
-	var dealt: float = t.take_damage(GUN_DAMAGE, dir, 1)
+	var dealt: float = t.take_damage(GUN_DAMAGE, dir, 1, stats.break_efficiency)
 	var hit := dealt > 0.0
 	if hit:
 		hit_log.append({"step": 1, "damage": dealt, "gun": true})
@@ -621,7 +621,7 @@ func _resolve_ultimate_strike() -> void:
 		if d > ULT_RADIUS + 0.4:
 			continue
 		var dir := to.normalized() if d > 0.05 else _ult_dir
-		var dealt: float = t.take_damage(ULT_DAMAGE, dir, 5)
+		var dealt: float = t.take_damage(ULT_DAMAGE, dir, 5, stats.break_efficiency)
 		if dealt > 0.0:
 			hit_log.append({"step": 5, "damage": dealt, "ultimate": true})
 			# A landed strike also feeds the sidearm.
@@ -785,8 +785,8 @@ func set_hero_fill(color: Color, energy: float) -> void:
 		hero_light.light_energy = energy
 
 
-## Recomputes bonus ATK/HP/DEF/CRIT from the hunter's D&D attributes and
-## clamps current vitality to the new HP total.
+## Recomputes bonus ATK/HP/DEF/CRIT/Break Efficiency from the hunter's D&D
+## attributes and clamps current vitality to the new HP total.
 func set_attributes(attrs: Dictionary) -> void:
 	stats.apply_attributes(attrs)
 	hp = minf(hp, stats.hp)
@@ -1059,7 +1059,7 @@ func _resolve_attack_hit(step: int, cfg: Dictionary) -> void:
 		# A foe practically on top of the hunter always counts as in the arc.
 		if d > 0.75 and ang > half_arc:
 			continue
-		var dealt: float = t.take_damage(dmg, _attack_dir, step)
+		var dealt: float = t.take_damage(dmg, _attack_dir, step, stats.break_efficiency)
 		if dealt > 0.0:
 			hits += 1
 			hit_log.append({"step": step, "damage": dealt})

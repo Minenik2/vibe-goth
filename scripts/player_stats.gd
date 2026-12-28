@@ -1,13 +1,18 @@
 class_name PlayerStats
 extends Resource
 ## The hunter's combat resource: soul level plus base and bonus pools for ATK,
-## HP and DEF, CRIT Rate and CRIT DMG. The three totals are always base + bonus:
+## HP and DEF, CRIT Rate, CRIT DMG and Break Efficiency. The three totals are
+## always base + bonus:
 ##   ATK = base_atk + bonus_atk
 ##   HP  = base_hp  + bonus_hp   (the hunter's maximum vitality)
 ##   DEF = base_def + bonus_def
+##   Break Efficiency = base_break_efficiency + bonus_break_efficiency
 ## Bonus pools are fed by the hunter's three D&D attributes: STR raises ATK,
-## CON raises HP and DEF, and DEX raises CRIT Rate. CRIT DMG is carried here
-## as the multiplier applied to a critical strike.
+## CON raises HP and DEF, and DEX raises CRIT Rate and Break Efficiency.
+## CRIT DMG is carried here as the multiplier applied to a critical strike.
+##
+## Break Efficiency starts at 10 and multiplies how fast hunter hits fill an
+## enemy's break meter (see EnemyStats and the enemies' take_damage()).
 ##
 ## The five-hit sword chain scales its base damage values by ATK / REFERENCE_ATK,
 ## so at the starting ATK (100) every strike deals exactly its tuned damage.
@@ -18,13 +23,20 @@ const REFERENCE_ATK := 100.0
 
 const ATTR_BASELINE := 10
 ## Bonus granted per attribute point above ATTR_BASELINE.
-## STR grants +1 ATK, CON grants +5 HP (and +1 DEF), DEX grants +0.5% CRIT Rate.
+## STR grants +1 ATK, CON grants +5 HP (and +1 DEF), DEX grants +0.5% CRIT
+## Rate and +1 Break Efficiency.
 const ATK_PER_STR := 1.0
 const HP_PER_CON := 5.0
 const DEF_PER_CON := 1.0
 const CRIT_RATE_PER_DEX := 0.005
+const BREAK_EFFICIENCY_PER_DEX := 1.0
 const BASE_CRIT_RATE := 0.05
 const BASE_CRIT_DMG := 1.5
+## Starting Break Efficiency; also the reference value for break gain.
+const BASE_BREAK_EFFICIENCY := 10.0
+## Base break meter gained per point of damage dealt at Break Efficiency 10.
+## A hit adds `dealt × BREAK_GAIN_PER_DAMAGE × (break_efficiency / 10)`.
+const BREAK_GAIN_PER_DAMAGE := 1.0
 ## Defense uses hyperbolic scaling:  incoming = atk × (C / (C + DEF)).
 ## The shared constant C lives in scripts/enemy_stats.gd (EnemyStats.DEFENSE_C,
 ## default 100) and applies to both the hunter and every enemy.
@@ -40,6 +52,8 @@ const BASE_CRIT_DMG := 1.5
 @export var base_crit_rate := BASE_CRIT_RATE
 @export var bonus_crit_rate := 0.0
 @export var crit_dmg := BASE_CRIT_DMG
+@export var base_break_efficiency := BASE_BREAK_EFFICIENCY
+@export var bonus_break_efficiency := 0.0
 
 ## Total ATK = base + bonus.
 var atk: float:
@@ -61,6 +75,11 @@ var crit_rate: float:
 	get:
 		return clampf(base_crit_rate + bonus_crit_rate, 0.0, 1.0)
 
+## Break Efficiency = base + DEX bonus (starts at 10).
+var break_efficiency: float:
+	get:
+		return maxf(base_break_efficiency + bonus_break_efficiency, 0.0)
+
 
 ## Recomputes the bonus pools from the hunter's D&D attributes
 ## (`str`, `dex`, `con`). Missing scores fall back to ATTR_BASELINE.
@@ -72,11 +91,18 @@ func apply_attributes(attrs: Dictionary) -> void:
 	bonus_hp = float(con_score - ATTR_BASELINE) * HP_PER_CON
 	bonus_def = float(con_score - ATTR_BASELINE) * DEF_PER_CON
 	bonus_crit_rate = float(dex_score - ATTR_BASELINE) * CRIT_RATE_PER_DEX
+	bonus_break_efficiency = float(dex_score - ATTR_BASELINE) * BREAK_EFFICIENCY_PER_DEX
 
 
 ## Scales a base strike damage number by the given ATK relative to REFERENCE_ATK.
 static func scale_strike_damage(base_damage: float, atk_value: float) -> float:
 	return base_damage * (atk_value / REFERENCE_ATK)
+
+
+## Break meter added by a hit dealing `dealt` damage at `break_efficiency`.
+static func break_gain(dealt: float, break_efficiency: float) -> float:
+	var eff := maxf(break_efficiency, 0.0)
+	return maxf(dealt, 0.0) * BREAK_GAIN_PER_DAMAGE * (eff / BASE_BREAK_EFFICIENCY)
 
 
 ## Incoming damage after hyperbolic DEF mitigation: atk × (C / (C + DEF)).

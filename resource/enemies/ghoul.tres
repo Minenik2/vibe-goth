@@ -9,6 +9,7 @@ felled = "GHOUL SLAIN"
 boss = false
 max_hp = 112.0
 def = 0.0
+break_threshold = 100.0
 attack = 20.0
 heavy_attack = 26.0
 blood_reward = 120

@@ -660,8 +660,9 @@ func _test_checkpoint_and_levelup() -> void:
 		"%s / %s" % [level.rest_menu._blood_name_label.text, level.rest_menu._cost_name_label.text])
 	_check(level.rest_menu._base_rows["hp"]["name"].text == "HP"
 		and level.rest_menu._base_rows["atk"]["name"].text == "ATK"
-		and level.rest_menu._base_rows["def"]["name"].text == "DEF",
-		"upgrade menu Base Stats lists HP / ATK / DEF")
+		and level.rest_menu._base_rows["def"]["name"].text == "DEF"
+		and level.rest_menu._base_rows["break"]["name"].text == "Break Efficiency",
+		"upgrade menu Base Stats lists HP / ATK / DEF / Break Efficiency")
 	_check(level.rest_menu._rows.size() == 3, "upgrade menu lists three attributes",
 		str(level.rest_menu._rows.size()))
 	level.rest_menu.close(false)
@@ -681,9 +682,11 @@ func _test_checkpoint_and_levelup() -> void:
 	_check(level.rest_menu_open, "checkpoint menu reopens for levelling")
 	_check(level._level_up_cost() == 45, "first offering costs 45", str(level._level_up_cost()))
 	_check(level.rest_menu._hp_label.text == "100" and level.rest_menu._atk_label.text == "100"
-		and level.rest_menu._def_label.text == "0",
-		"base stats show HP 100 / ATK 100 / DEF 0",
-		"%s / %s / %s" % [level.rest_menu._hp_label.text, level.rest_menu._atk_label.text, level.rest_menu._def_label.text])
+		and level.rest_menu._def_label.text == "0" and level.rest_menu._break_label.text == "10",
+		"base stats show HP 100 / ATK 100 / DEF 0 / Break Efficiency 10",
+		"%s / %s / %s / %s" % [level.rest_menu._hp_label.text, level.rest_menu._atk_label.text, level.rest_menu._def_label.text, level.rest_menu._break_label.text])
+	_check(is_equal_approx(player.stats.break_efficiency, 10.0),
+		"Break Efficiency starts at 10", "%.1f" % player.stats.break_efficiency)
 	_check(level.rest_menu._level_preview.text == "1" and level.rest_menu._blood_preview.text == "120"
 		and level.rest_menu._cost_label.text == "45" and level.rest_menu._offer_btn.disabled,
 		"no queued points leaves previews unchanged and Confirm disabled",
@@ -771,6 +774,10 @@ func _test_checkpoint_and_levelup() -> void:
 		"%.1f -> %.1f" % [mhp0, player.max_hp])
 	_check(is_equal_approx(player.stats.def, def0 + 1.0), "DEF rises by 1 per CON",
 		"%.1f -> %.1f" % [def0, player.stats.def])
+	_check(is_equal_approx(player.stats.break_efficiency, 10.0)
+		and level.rest_menu._break_label.text == "10",
+		"STR + CON leave Break Efficiency at 10",
+		"%.1f / %s" % [player.stats.break_efficiency, level.rest_menu._break_label.text])
 	_check(level._level_up_cost() == 85, "third offering costs 85", str(level._level_up_cost()))
 	_check(level.rest_menu._pending_total() == 0 and level.rest_menu._level_preview.text == "3"
 		and level.rest_menu._blood_preview.text == "10" and level.rest_menu._cost_label.text == "85"

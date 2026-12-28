@@ -3,7 +3,9 @@ extends CharacterBody3D
 ## Dune scorpion: a chitinous, eight-legged predator that lies buried under the
 ## Pale Shore's sand until the hunter draws near. It scuttles after its prey,
 ## snaps with its pincers, whips its segmented tail overhead and leaves a
-## drainable husk when slain. Stats come from res://resource/enemies/dune_scorpion.tres.
+## drainable husk when slain. Hunter hits also fill its white break meter; a
+## full meter stuns it for 1 s and makes it vulnerable (taking extra damage)
+## for 5 s. Stats come from res://resource/enemies/dune_scorpion.tres.
 ## Fully procedural, no imported clips.
 
 signal damaged(amount: float, world_pos: Vector3, step: int)
@@ -53,6 +55,13 @@ var display_name := "DUNE SCORPION"
 var attack := 14.0
 var heavy_attack := 21.0
 var defense := 0.0
+var break_threshold := 100.0
+## Current break meter (0..break_threshold); fills on hunter hits and resets
+## when the scorpion breaks.
+var break_meter := 0.0
+## Remaining break stun and vulnerability windows in seconds.
+var stun_time := 0.0
+var vulnerable_time := 0.0
 var blood_reward := BLOOD_REWARD
 var boss := false
 var felled_text := "DUNE SCORPION SLAIN"
@@ -321,6 +330,10 @@ func apply_stats(res: EnemyStats) -> void:
 	attack = maxf(res.attack, 0.0)
 	heavy_attack = maxf(res.heavy_attack, 0.0)
 	defense = maxf(res.def, 0.0)
+	break_threshold = maxf(res.break_threshold, 1.0)
+	break_meter = 0.0
+	stun_time = 0.0
+	vulnerable_time = 0.0
 	blood_reward = maxi(res.blood_reward, 0)
 	boss = res.boss
 	felled_text = res.felled
@@ -366,6 +379,18 @@ func get_bar_ratio() -> float:
 	return clampf(hp / maxf(max_hp, 1.0), 0.0, 1.0)
 
 
+func get_break_ratio() -> float:
+	return clampf(break_meter / maxf(break_threshold, 1.0), 0.0, 1.0)
+
+
+func is_stunned() -> bool:
+	return stun_time > 0.0 and is_alive()
+
+
+func is_vulnerable() -> bool:
+	return vulnerable_time > 0.0 and is_alive()
+
+
 func get_lock_point() -> Vector3:
 	return global_position + Vector3(0.0, 0.85, 0.0)
 
@@ -391,6 +416,7 @@ func _update_world_bar() -> void:
 	if world_bar == null:
 		return
 	world_bar.set_ratio(get_bar_ratio())
+	world_bar.set_break_ratio(get_break_ratio())
 	world_bar.set_bar_visible(not boss and is_alive() and emerged)
 
 
@@ -419,6 +445,7 @@ func bury() -> void:
 	state_time = 0.0
 	hp = max_hp
 	harvested = false
+	_clear_break()
 	velocity = Vector3.ZERO
 	knock = Vector3.ZERO
 	_update_world_bar()
@@ -452,6 +479,8 @@ func _physics_process(delta: float) -> void:
 	if state == State.DEAD:
 		_physics_dead(delta)
 		return
+	stun_time = maxf(0.0, stun_time - delta)
+	vulnerable_time = maxf(0.0, vulnerable_time - delta)
 	if not is_on_floor():
 		velocity.y -= GRAVITY * delta
 	elif velocity.y < 0.0:
@@ -517,6 +546,7 @@ func _state_idle(delta: float, has_target: bool, dist: float) -> void:
 		rig.rotation.y = rotate_toward(rig.rotation.y, home_yaw, TURN_RATE * 0.6 * delta)
 		if hp < max_hp and (not has_target or dist > LEASH_RANGE):
 			hp = max_hp
+			_clear_break()
 
 
 func _state_chase(delta: float, has_target: bool, to_player: Vector3, dist: float) -> void:
@@ -589,6 +619,9 @@ func _state_stagger(delta: float, has_target: bool, dist: float) -> void:
 	knock = knock.lerp(Vector3.ZERO, 1.0 - exp(-5.5 * delta))
 	velocity.x = knock.x
 	velocity.z = knock.z
+	# A break stun holds the full 1 s even if regular stagger time elapses.
+	if stun_time > 0.0:
+		return
 	if state_time >= stagger_duration:
 		state = State.CHASE if (has_target and dist <= LEASH_RANGE and not passive) else State.IDLE
 		state_time = 0.0
@@ -636,17 +669,35 @@ func _recover_if_fallen() -> void:
 	_walking_home = false
 	knock = Vector3.ZERO
 	velocity = Vector3.ZERO
+	_clear_break()
 	global_position = spawn_point
 	rig.rotation.y = home_yaw
 	attack_cooldown = maxf(attack_cooldown, 0.8)
 
 
+## Clears the break meter and any stun / vulnerability windows.
+func _clear_break() -> void:
+	break_meter = 0.0
+	stun_time = 0.0
+	vulnerable_time = 0.0
+
+
 ## Hunter strikes the scorpion with `amount` damage coming from `hit_dir`.
-## Steps 1-3 flinch, 4 staggers, 5 is a heavy stagger. Returns damage dealt.
-func take_damage(amount: float, hit_dir: Vector3, step: int) -> float:
+## Steps 1-3 flinch, 4 staggers, 5 is a heavy stagger. Hits also fill the
+## break meter scaled by `break_efficiency` (defaults to the hunter's stat);
+## a full meter stuns for 1 s and makes the scorpion vulnerable for 5 s.
+## Returns damage dealt (after DEF and the vulnerability multiplier).
+func take_damage(amount: float, hit_dir: Vector3, step: int, break_efficiency: float = -1.0) -> float:
 	if not emerged or state == State.DEAD or hp <= 0.0:
 		return 0.0
-	var dealt := EnemyStats.mitigate(amount, defense)
+	var efficiency := break_efficiency
+	if efficiency < 0.0:
+		if player != null and is_instance_valid(player) and player.stats != null:
+			efficiency = player.stats.break_efficiency
+		else:
+			efficiency = PlayerStats.BASE_BREAK_EFFICIENCY
+	var mult := EnemyStats.VULNERABLE_DAMAGE_MULT if vulnerable_time > 0.0 else 1.0
+	var dealt := EnemyStats.mitigate(amount * mult, defense)
 	hp = maxf(0.0, hp - dealt)
 	flash = 1.0
 	bar_timer = 4.5
@@ -660,6 +711,17 @@ func take_damage(amount: float, hit_dir: Vector3, step: int) -> float:
 		_enter_death(flat)
 		return dealt
 	if emerge_time < EMERGE_TIME:
+		_update_world_bar()
+		return dealt
+	# Break buildup is paused while the scorpion is already stunned or vulnerable.
+	if vulnerable_time <= 0.0 and stun_time <= 0.0:
+		break_meter = minf(break_threshold, break_meter + PlayerStats.break_gain(dealt, efficiency))
+		if break_meter >= break_threshold - 0.0001:
+			_trigger_break(flat)
+			_update_world_bar()
+			return dealt
+	if stun_time > 0.0:
+		_update_world_bar()
 		return dealt
 	var heavy := step >= 4
 	if heavy or state != State.ATTACK:
@@ -670,7 +732,20 @@ func take_damage(amount: float, hit_dir: Vector3, step: int) -> float:
 		stagger_duration = 0.22 if step <= 3 else (0.42 if step == 4 else 0.85)
 		var kb := 1.5 if step <= 3 else (3.4 if step == 4 else 6.6)
 		knock = flat * kb
+	_update_world_bar()
 	return dealt
+
+
+## Full break: stall the scorpion for 1 s and leave it vulnerable for 5 s.
+func _trigger_break(flat: Vector3) -> void:
+	break_meter = 0.0
+	stun_time = EnemyStats.BREAK_STUN_TIME
+	vulnerable_time = EnemyStats.VULNERABLE_TIME
+	attack_hit_done = true
+	state = State.STAGGER
+	state_time = 0.0
+	stagger_duration = EnemyStats.BREAK_STUN_TIME
+	knock = flat * 3.0
 
 
 func _enter_death(hit_dir: Vector3) -> void:
@@ -681,6 +756,7 @@ func _enter_death(hit_dir: Vector3) -> void:
 	attack_cooldown = 99.0
 	_dissolve_started = false
 	harvested = false
+	_clear_break()
 	_update_world_bar()
 	died.emit(self)
 
@@ -691,6 +767,7 @@ func reset_enemy(emerge_now: bool = true) -> void:
 	state = State.IDLE
 	state_time = 0.0
 	hp = max_hp
+	_clear_break()
 	knock = Vector3.ZERO
 	velocity = Vector3.ZERO
 	global_position = spawn_point

@@ -5,7 +5,7 @@ extends CanvasLayer
 ## raises the hunter's soul level. Laid out in two dark, translucent panels
 ## like a gothic RPG level-up ledger: the left lists Level / Blood Held / Blood
 ## Needed and the three attributes, the right lists the resulting Base Stats
-## (HP / ATK / DEF). Allocate points with A / D, the left / right arrow keys,
+## (HP / ATK / DEF / Break Efficiency). Allocate points with A / D, the left / right arrow keys,
 ## or by clicking the chevrons beside the selected attribute; allocated gains
 ## and the Base Stats they raise highlight blue, and Confirm spends the total
 ## blood for every queued point, while Finish leaves the screen. Built entirely
@@ -27,7 +27,7 @@ const C_BLUE_BG := Color(0.07, 0.13, 0.25, 0.58)
 
 const STATS := [
 	{"id": "str", "abbr": "STR", "name": "STRENGTH", "title": "Strength", "desc": "Raw might. The arm that carries the greatsword."},
-	{"id": "dex", "abbr": "DEX", "name": "DEXTERITY", "title": "Dexterity", "desc": "Grace under the blade. A steadier hand, a quicker step."},
+	{"id": "dex", "abbr": "DEX", "name": "DEXTERITY", "title": "Dexterity", "desc": "Grace under the blade. A steadier hand, a quicker step, and a keener eye for breaking an enemy's guard."},
 	{"id": "con", "abbr": "CON", "name": "CONSTITUTION", "title": "Constitution", "desc": "The body's stubbornness. Endure what would break lesser men."},
 ]
 
@@ -63,6 +63,8 @@ var _atk_label: Label
 var _atk_preview: Label
 var _def_label: Label
 var _def_preview: Label
+var _break_label: Label
+var _break_preview: Label
 var _offer_btn: Button
 var _finish_btn: Button
 
@@ -385,7 +387,7 @@ func _build() -> void:
 	_finish_btn.pressed.connect(_request_close)
 	action_row.add_child(_finish_btn)
 
-	# ---- Right column: Base Stats (HP / ATK / DEF) -------------------------
+	# ---- Right column: Base Stats (HP / ATK / DEF / Break Efficiency) ------
 	var right_col := VBoxContainer.new()
 	right_col.name = "RightColumn"
 	right_col.add_theme_constant_override("separation", 8)
@@ -426,7 +428,7 @@ func _build() -> void:
 	base_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	right_v.add_child(base_gap)
 
-	var base_defs := [["hp", "HP"], ["atk", "ATK"], ["def", "DEF"]]
+	var base_defs := [["hp", "HP"], ["atk", "ATK"], ["def", "DEF"], ["break", "Break Efficiency"]]
 	for entry in base_defs:
 		var key := str(entry[0])
 		var row_info := _value_row(str(entry[1]), key.to_upper())
@@ -438,6 +440,8 @@ func _build() -> void:
 	_atk_preview = _base_rows["atk"]["preview"]
 	_def_label = _base_rows["def"]["value"]
 	_def_preview = _base_rows["def"]["preview"]
+	_break_label = _base_rows["break"]["value"]
+	_break_preview = _base_rows["break"]["preview"]
 
 	var base_fill := Control.new()
 	base_fill.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -485,7 +489,7 @@ func refresh(level: int, blood: int, stats: Dictionary, cost: int, base_stats: D
 func _derive_base_stats() -> Dictionary:
 	var ps := PlayerStats.new()
 	ps.apply_attributes(_stats)
-	return {"hp": ps.hp, "atk": ps.atk, "def": ps.def}
+	return {"hp": ps.hp, "atk": ps.atk, "def": ps.def, "break": ps.break_efficiency}
 
 
 func _reset_pending() -> void:
@@ -549,12 +553,15 @@ func _redraw() -> void:
 	var hp_cur := float(_base_stats.get("hp", 100.0))
 	var atk_cur := float(_base_stats.get("atk", PlayerStats.REFERENCE_ATK))
 	var def_cur := float(_base_stats.get("def", 0.0))
+	var break_cur := float(_base_stats.get("break", PlayerStats.BASE_BREAK_EFFICIENCY))
 	var hp_next := hp_cur + PlayerStats.HP_PER_CON * _pending_of("con")
 	var atk_next := atk_cur + PlayerStats.ATK_PER_STR * _pending_of("str")
 	var def_next := def_cur + PlayerStats.DEF_PER_CON * _pending_of("con")
+	var break_next := break_cur + PlayerStats.BREAK_EFFICIENCY_PER_DEX * _pending_of("dex")
 	_set_base_row("hp", hp_cur, hp_next)
 	_set_base_row("atk", atk_cur, atk_next)
 	_set_base_row("def", def_cur, def_next)
+	_set_base_row("break", break_cur, break_next)
 
 	if _offer_btn != null:
 		_offer_btn.disabled = not affordable

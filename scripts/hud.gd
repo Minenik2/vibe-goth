@@ -102,6 +102,7 @@ var _harvest_progress := 0.0
 var enemy_root: Control
 var enemy_name: Label
 var enemy_bar: ProgressBar
+var enemy_break_bar: ProgressBar
 var enemy_fill: StyleBoxFlat
 var _enemy_bar_alpha := 0.0
 var _enemy_bar_show := false
@@ -317,6 +318,23 @@ func _build_enemy_bar() -> void:
 	enemy_fill.set_corner_radius_all(1)
 	enemy_bar.add_theme_stylebox_override("fill", enemy_fill)
 	enemy_root.add_child(enemy_bar)
+	enemy_break_bar = ProgressBar.new()
+	enemy_break_bar.name = "EnemyBreak"
+	enemy_break_bar.position = Vector2(10, 46)
+	enemy_break_bar.size = Vector2(520, 6)
+	enemy_break_bar.min_value = 0.0
+	enemy_break_bar.max_value = 100.0
+	enemy_break_bar.value = 0.0
+	enemy_break_bar.show_percentage = false
+	enemy_break_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	enemy_break_bar.add_theme_stylebox_override("background", _bar_style(Color(0.025, 0.018, 0.03, 0.9), Color(0.72, 0.56, 0.40, 0.45)))
+	var enemy_break_fill := StyleBoxFlat.new()
+	enemy_break_fill.bg_color = Color(0.96, 0.95, 0.91, 0.98)
+	enemy_break_fill.border_color = Color(1.0, 1.0, 1.0, 0.45)
+	enemy_break_fill.border_width_top = 1
+	enemy_break_fill.set_corner_radius_all(1)
+	enemy_break_bar.add_theme_stylebox_override("fill", enemy_break_fill)
+	enemy_root.add_child(enemy_break_bar)
 
 
 func _build_felled() -> void:
@@ -900,11 +918,13 @@ func set_hunter_vitality(hp_now: float, max_hp: float) -> void:
 		vitality_frame.set_state(_vitality_shown / 100.0, _vitality_hp, _vitality_max)
 
 
-func set_enemy_bar(title: String, ratio: float, show_bar: bool) -> void:
+func set_enemy_bar(title: String, ratio: float, show_bar: bool, break_ratio: float = 0.0) -> void:
 	if show_bar and enemy_name != null:
 		if enemy_name.text != title:
 			enemy_name.text = title
 		enemy_bar.value = clampf(ratio, 0.0, 1.0) * 100.0
+		if enemy_break_bar != null:
+			enemy_break_bar.value = clampf(break_ratio, 0.0, 1.0) * 100.0
 	_enemy_bar_show = show_bar
 
 

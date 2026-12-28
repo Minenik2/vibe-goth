@@ -617,7 +617,7 @@ func _sync_combat_hud(delta: float = 0.0) -> void:
 	hud.set_lock_target(locked)
 	var bar_enemy := _engaged_ghoul_for_bar()
 	if bar_enemy != null:
-		hud.set_enemy_bar(bar_enemy.get_enemy_name(), bar_enemy.get_bar_ratio(), true)
+		hud.set_enemy_bar(bar_enemy.get_enemy_name(), bar_enemy.get_bar_ratio(), true, bar_enemy.get_break_ratio())
 	else:
 		hud.set_enemy_bar("", 0.0, false)
 	_sync_lock_hint(delta)
@@ -765,10 +765,12 @@ func _level_up_cost() -> int:
 	return LEVEL_UP_COST_BASE + maxi(0, level - 1) * LEVEL_UP_COST_STEP
 
 
-## Live HP / ATK / DEF shown in the checkpoint menu's Base Stats panel.
+## Live HP / ATK / DEF / Break Efficiency shown in the checkpoint menu's Base
+## Stats panel.
 func _rest_base_stats() -> Dictionary:
 	if is_instance_valid(player) and player.stats != null:
-		return {"hp": player.max_hp, "atk": player.stats.atk, "def": player.stats.def}
+		return {"hp": player.max_hp, "atk": player.stats.atk, "def": player.stats.def,
+			"break": player.stats.break_efficiency}
 	return {}
 
 

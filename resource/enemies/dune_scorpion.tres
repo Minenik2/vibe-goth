@@ -9,6 +9,7 @@ felled = "DUNE SCORPION SLAIN"
 boss = false
 max_hp = 82.0
 def = 0.0
+break_threshold = 100.0
 attack = 14.0
 heavy_attack = 21.0
 blood_reward = 45

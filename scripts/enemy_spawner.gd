@@ -443,7 +443,7 @@ func _engaged_enemy() -> Node3D:
 func _sync_enemy_bar(delta: float) -> void:
 	var bar_enemy := _engaged_enemy()
 	if bar_enemy != null:
-		hud.set_enemy_bar(bar_enemy.get_enemy_name(), bar_enemy.get_bar_ratio(), true)
+		hud.set_enemy_bar(bar_enemy.get_enemy_name(), bar_enemy.get_bar_ratio(), true, bar_enemy.get_break_ratio())
 	else:
 		hud.set_enemy_bar("", 0.0, false)
 	_sync_lock_hint(delta)

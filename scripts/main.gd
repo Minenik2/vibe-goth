@@ -645,10 +645,12 @@ func _level_up_cost() -> int:
 	return LEVEL_UP_COST_BASE + maxi(0, _level - 1) * LEVEL_UP_COST_STEP
 
 
-## Live HP / ATK / DEF shown in the Vigil Flame upgrade menu's Base Stats panel.
+## Live HP / ATK / DEF / Break Efficiency shown in the Vigil Flame upgrade
+## menu's Base Stats panel.
 func _rest_base_stats() -> Dictionary:
 	if is_instance_valid(player) and player.stats != null:
-		return {"hp": player.max_hp, "atk": player.stats.atk, "def": player.stats.def}
+		return {"hp": player.max_hp, "atk": player.stats.atk, "def": player.stats.def,
+			"break": player.stats.break_efficiency}
 	return {}
 
 
@@ -1932,7 +1934,7 @@ func _sync_combat_hud(delta: float = 0.0) -> void:
 	hud.set_lock_target(locked)
 	var bar_enemy := _engaged_ghoul_for_bar()
 	if bar_enemy != null:
-		hud.set_enemy_bar(bar_enemy.get_enemy_name(), bar_enemy.get_bar_ratio(), true)
+		hud.set_enemy_bar(bar_enemy.get_enemy_name(), bar_enemy.get_bar_ratio(), true, bar_enemy.get_break_ratio())
 	else:
 		hud.set_enemy_bar("", 0.0, false)
 	_sync_lock_hint(delta)
@@ -3499,6 +3501,59 @@ func _run_combattest() -> void:
 	if exit_speed < HunterPlayer.RUN_SPEED - 0.3 or sprint_speed < HunterPlayer.RUN_SPEED - 0.3:
 		failures.append("sprint did not engage instantly after the roll (exit %.2f, later %.2f m/s)" % [exit_speed, sprint_speed])
 
+	# ---- 3c. Break meter: fills under the HP bar, then 1 s stun + 5 s
+	# vulnerability (1.5x damage); meter resets and pauses while vulnerable.
+	ghoul.passive = true
+	ghoul.reset_enemy()
+	await _wait_frames(2)
+	if absf(ghoul.break_threshold - 100.0) > 0.001:
+		failures.append("ghoul break threshold is %.1f instead of 100" % ghoul.break_threshold)
+	if ghoul.break_meter != 0.0 or ghoul.world_bar == null or ghoul.world_bar.get_break_ratio() != 0.0:
+		failures.append("ghoul break meter did not start empty")
+	if absf(PlayerStats.break_gain(20.0, 10.0) - 20.0) > 0.01 or absf(PlayerStats.break_gain(20.0, 20.0) - 40.0) > 0.01:
+		failures.append("Break Efficiency did not scale break gain (10 -> %.1f, 20 -> %.1f)" % [PlayerStats.break_gain(20.0, 10.0), PlayerStats.break_gain(20.0, 20.0)])
+	var break_dir := Vector3(0.0, 0.0, -1.0)
+	var br_dealt := ghoul.take_damage(50.0, break_dir, 1, PlayerStats.BASE_BREAK_EFFICIENCY)
+	if absf(br_dealt - 50.0) > 0.01 or absf(ghoul.break_meter - 50.0) > 0.01:
+		failures.append("hit 1 break build reads %.1f dealt / %.1f meter instead of 50 / 50" % [br_dealt, ghoul.break_meter])
+	if ghoul.is_stunned() or ghoul.is_vulnerable():
+		failures.append("ghoul broke before the meter filled")
+	if ghoul.world_bar == null or absf(ghoul.world_bar.get_break_ratio() - 0.5) > 0.02:
+		failures.append("floating world break bar did not track the meter (ratio %.2f instead of 0.50)" % (ghoul.world_bar.get_break_ratio() if ghoul.world_bar != null else -1.0))
+	ghoul.take_damage(30.0, break_dir, 2, PlayerStats.BASE_BREAK_EFFICIENCY)
+	ghoul.take_damage(10.0, break_dir, 3, PlayerStats.BASE_BREAK_EFFICIENCY)
+	if ghoul.is_stunned() or ghoul.is_vulnerable() or absf(ghoul.break_meter - 90.0) > 0.01:
+		failures.append("break meter should sit at 90 and still be unbroken before the last 10")
+	ghoul.take_damage(10.0, break_dir, 3, PlayerStats.BASE_BREAK_EFFICIENCY)
+	if not ghoul.is_stunned() or not ghoul.is_vulnerable():
+		failures.append("filling the break meter did not stun and make the ghoul vulnerable")
+	if absf(ghoul.stun_time - EnemyStats.BREAK_STUN_TIME) > 0.01 or absf(ghoul.vulnerable_time - EnemyStats.VULNERABLE_TIME) > 0.01:
+		failures.append("break windows read %.2fs stun / %.2fs vulnerable instead of 1 / 5" % [ghoul.stun_time, ghoul.vulnerable_time])
+	if ghoul.break_meter != 0.0 or ghoul.world_bar == null or ghoul.world_bar.get_break_ratio() != 0.0:
+		failures.append("break meter did not reset to zero when the ghoul broke")
+	# A hit during the vulnerable window deals 1.5x and does not refill the meter.
+	ghoul.hp = ghoul.max_hp
+	var br_vuln_dealt := ghoul.take_damage(20.0, break_dir, 1, PlayerStats.BASE_BREAK_EFFICIENCY)
+	if absf(br_vuln_dealt - 20.0 * EnemyStats.VULNERABLE_DAMAGE_MULT) > 0.01 or absf(ghoul.hp - (ghoul.max_hp - br_vuln_dealt)) > 0.01:
+		failures.append("vulnerable ghoul took %.1f from a 20 hit instead of %.1f" % [br_vuln_dealt, 20.0 * EnemyStats.VULNERABLE_DAMAGE_MULT])
+	if ghoul.break_meter != 0.0:
+		failures.append("break meter refilled during vulnerability (%.1f)" % ghoul.break_meter)
+	await get_tree().create_timer(0.55).timeout
+	if not ghoul.is_stunned() or not ghoul.is_vulnerable():
+		failures.append("break stun / vulnerability ended early (stun %.2f, vuln %.2f)" % [ghoul.stun_time, ghoul.vulnerable_time])
+	await get_tree().create_timer(0.60).timeout
+	if ghoul.is_stunned():
+		failures.append("break stun lasted longer than 1 second (%.2f)" % ghoul.stun_time)
+	if not ghoul.is_vulnerable():
+		failures.append("vulnerability ended with the stun instead of lasting 5 seconds")
+	ghoul.vulnerable_time = 0.05
+	await get_tree().create_timer(0.16).timeout
+	if ghoul.is_vulnerable():
+		failures.append("vulnerability timer did not expire")
+	ghoul.reset_enemy()
+	if ghoul.break_meter != 0.0 or ghoul.is_vulnerable() or ghoul.is_stunned():
+		failures.append("reset_enemy did not clear the break state")
+
 	# ---- 4. Five-hit light chain: escalating damage, numbers, ghoul death ---
 	ghoul.passive = true
 	ghoul.reset_enemy()
@@ -3894,6 +3949,10 @@ func _run_charactertest() -> void:
 				failures.append("DEF is not base + bonus")
 			if absf(player.stats.crit_rate - 0.055) > 0.0001:
 				failures.append("CRIT Rate is %.4f instead of 0.055 from DEX 11" % player.stats.crit_rate)
+			if absf(player.stats.break_efficiency - 11.0) > 0.001:
+				failures.append("Break Efficiency is %.2f instead of 11 from DEX 11" % player.stats.break_efficiency)
+			if character_menu._break_efficiency_label == null or character_menu._break_efficiency_label.text != "11":
+				failures.append("Character tab Break Efficiency reads '%s' instead of 11" % (character_menu._break_efficiency_label.text if character_menu._break_efficiency_label != null else "<null>"))
 			if absf(player.stats.crit_dmg - PlayerStats.BASE_CRIT_DMG) > 0.001:
 				failures.append("CRIT DMG is %.2f instead of %.2f" % [player.stats.crit_dmg, PlayerStats.BASE_CRIT_DMG])
 			if player.stats.level != 3:
@@ -6248,10 +6307,10 @@ func _run_deserttest() -> void:
 		failures.append("upgrade menu level preview reads '%s -> %s' instead of 1 -> 1 before allocating" % [rest_menu._level_label.text, rest_menu._level_preview.text])
 	if rest_menu._blood_label.text != "45" or rest_menu._blood_preview.text != "45" or rest_menu._cost_label.text != "45":
 		failures.append("upgrade menu blood rows read '%s -> %s' / needed '%s' instead of 45 -> 45 / 45 before allocating" % [rest_menu._blood_label.text, rest_menu._blood_preview.text, rest_menu._cost_label.text])
-	if rest_menu._base_rows["hp"]["name"].text != "HP" or rest_menu._base_rows["atk"]["name"].text != "ATK" or rest_menu._base_rows["def"]["name"].text != "DEF":
-		failures.append("upgrade menu base stat rows are not HP / ATK / DEF")
-	if rest_menu._hp_label.text != "100" or rest_menu._atk_label.text != "100" or rest_menu._def_label.text != "0":
-		failures.append("upgrade menu base stats read HP %s / ATK %s / DEF %s instead of 100 / 100 / 0" % [rest_menu._hp_label.text, rest_menu._atk_label.text, rest_menu._def_label.text])
+	if rest_menu._base_rows["hp"]["name"].text != "HP" or rest_menu._base_rows["atk"]["name"].text != "ATK" or rest_menu._base_rows["def"]["name"].text != "DEF" or rest_menu._base_rows["break"]["name"].text != "Break Efficiency":
+		failures.append("upgrade menu base stat rows are not HP / ATK / DEF / Break Efficiency")
+	if rest_menu._hp_label.text != "100" or rest_menu._atk_label.text != "100" or rest_menu._def_label.text != "0" or rest_menu._break_label.text != "10":
+		failures.append("upgrade menu base stats read HP %s / ATK %s / DEF %s / Break %s instead of 100 / 100 / 0 / 10" % [rest_menu._hp_label.text, rest_menu._atk_label.text, rest_menu._def_label.text, rest_menu._break_label.text])
 	if rest_menu._rows.size() != 3:
 		failures.append("upgrade menu lists %d attributes instead of 3" % rest_menu._rows.size())
 	if not rest_menu._offer_btn.disabled:
@@ -6308,9 +6367,11 @@ func _run_deserttest() -> void:
 	if rest_menu._rows[1]["preview"].text != "10" or rest_menu._blood_preview.text != "45" or rest_menu._cost_label.text != "45":
 		failures.append("Left arrow did not remove the queued DEX point (DEX %s, blood %s, needed %s)" % [rest_menu._rows[1]["preview"].text, rest_menu._blood_preview.text, rest_menu._cost_label.text])
 	rest_menu._rows[1]["chev_r"].pressed.emit()
-	if rest_menu._rows[1]["preview"].text != "11" or rest_menu._hp_preview.text != "100" or rest_menu._atk_preview.text != "100" or rest_menu._def_preview.text != "0":
-		failures.append("DEX preview should leave base HP / ATK / DEF unchanged and show DEX 11")
-	if rest_menu._base_rows["atk"]["preview"].get_theme_color("font_color") == CheckpointMenu.C_BLUE or rest_menu._base_rows["hp"]["preview"].get_theme_color("font_color") == CheckpointMenu.C_BLUE:
+	if rest_menu._rows[1]["preview"].text != "11" or rest_menu._hp_preview.text != "100" or rest_menu._atk_preview.text != "100" or rest_menu._def_preview.text != "0" or rest_menu._break_preview.text != "11":
+		failures.append("DEX preview should show DEX 11 / Break Efficiency 11 and leave base HP / ATK / DEF unchanged")
+	if rest_menu._base_rows["break"]["preview"].get_theme_color("font_color") != CheckpointMenu.C_BLUE:
+		failures.append("DEX allocation did not highlight the increased Break Efficiency blue")
+	if rest_menu._base_rows["atk"]["preview"].get_theme_color("font_color") == CheckpointMenu.C_BLUE or rest_menu._base_rows["hp"]["preview"].get_theme_color("font_color") == CheckpointMenu.C_BLUE or rest_menu._base_rows["def"]["preview"].get_theme_color("font_color") == CheckpointMenu.C_BLUE:
 		failures.append("DEX allocation highlighted unchanged base stats blue")
 	rest_menu._request_level_up()
 	if _level != 2 or int(_stats.get("dex", 0)) != 11 or _blood != 0:
@@ -6322,6 +6383,10 @@ func _run_deserttest() -> void:
 		failures.append("DEX level-up changed ATK/HP (atk %.2f, hp %.2f, max %.2f)" % [player.stats.atk, player.stats.hp, player.max_hp])
 	if absf(player.stats.crit_rate - (PlayerStats.BASE_CRIT_RATE + PlayerStats.CRIT_RATE_PER_DEX)) > 0.0001:
 		failures.append("DEX 11 did not raise CRIT Rate to %.4f (got %.4f)" % [PlayerStats.BASE_CRIT_RATE + PlayerStats.CRIT_RATE_PER_DEX, player.stats.crit_rate])
+	if absf(player.stats.break_efficiency - (PlayerStats.BASE_BREAK_EFFICIENCY + PlayerStats.BREAK_EFFICIENCY_PER_DEX)) > 0.0001:
+		failures.append("DEX 11 did not raise Break Efficiency to %.1f (got %.2f)" % [PlayerStats.BASE_BREAK_EFFICIENCY + PlayerStats.BREAK_EFFICIENCY_PER_DEX, player.stats.break_efficiency])
+	if rest_menu._break_label.text != "11" or rest_menu._base_rows["break"]["preview"].get_theme_color("font_color") == CheckpointMenu.C_BLUE:
+		failures.append("upgrade menu Break Efficiency did not refresh to 11 / clear the blue preview after Confirm")
 	if player.stats.level != 2:
 		failures.append("level-up did not raise PlayerStats level to 2 (got %d)" % player.stats.level)
 	if _level_up_cost() != LEVEL_UP_COST_BASE + LEVEL_UP_COST_STEP:
