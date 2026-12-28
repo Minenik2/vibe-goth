@@ -132,8 +132,16 @@ like *Zenless Zone Zero*: the new page fades in with a brief gold flash, the sta
 
 - **CHARACTER** — relaxed three-quarter stance, greatsword sheathed on the back, the moon
   behind his shoulder. The page shows soul level, banked blood and a bar toward the next
-  offering cost (`45 + (level − 1) × 20`), current **vitality** (drawn from HP), and the
-  three **D&D ability scores** — **STR**, **ERO** (Erosion), **CON** — each with its score and modifier
+  offering cost (`45 + (level − 1) × 20`), then a horizontal **stat strip** of five icons with
+  live values: **HP**, **ATK**, **DEF**, **CRIT RATE** and **CRIT DMG**, followed by a `...`
+  more button. Clicking the strip (or the button) opens the **stat sheet** overlay: a dark
+  centered panel with **Base Stats** rows (HP, ATK, DEF, CRIT Rate, CRIT DMG — icon, label,
+  value and bonus from attributes) and an **Advanced Stats** section containing only
+  **Break Efficiency**, with a circled **i** button whose hover tooltip reads *"The higher the
+  character's break efficiency, the faster you build up the enemy's stun bar."* The sheet closes
+  with Esc, its close button, or a click on the scrim (Esc closes the sheet first, leaving the
+  character menu open). Below the strip, the page lists the three **D&D ability scores** —
+  **STR**, **ERO** (Erosion), **CON** — each with its score and modifier
   (`floor((score − 10) / 2)`). **W** / **S**, hovering or clicking a row selects an attribute
   and its description panel updates (highlighted with a gold bar). The attributes feed the
   hunter's `PlayerStats` resource (`scripts/player_stats.gd`): **ATK = base + bonus**
@@ -142,8 +150,7 @@ like *Zenless Zone Zero*: the new page fades in with a brief gold flash, the sta
   scaling - atk × (C / (C + DEF)), with C = 100 editable as `EnemyStats.DEFENSE_C` in
   `scripts/enemy_stats.gd`: DEF 0 takes full damage, DEF 100 halves it, and mitigation never
   reaches 100%), **CRIT Rate** (Erosion adds 0.5% per point above 10), **CRIT DMG** (×1.5) and
-  **Break Efficiency** (starts at 10; Erosion adds +1 per point above 10). The Character page also
-  lists Break Efficiency beneath the three ability scores. All start at base ATK 100 / HP 100 /
+  **Break Efficiency** (starts at 10; Erosion adds +1 per point above 10). All start at base ATK 100 / HP 100 /
   DEF 0 / CRIT Rate 5% / CRIT DMG 150% / Break Efficiency 10, so the starting hunter has the
   familiar 100 vitality and 14 / 17 / 21 / 26 / 34 base strike damage.
 - **WEAPON** - staggers into a guard with the greatsword drawn, the blade catching a cold glow.
@@ -588,11 +595,11 @@ Combat constants live at the top of their scripts:
   `bonus_hp`, `base_def`, `bonus_def`, `base_crit_rate`, `bonus_crit_rate`, `crit_dmg`,
   `base_break_efficiency`, `bonus_break_efficiency`, computed totals `atk`, `hp`, `def`,
   `crit_rate`, `break_efficiency`, and the attribute scaling constants (`ATK_PER_STR = 1`,
-  `HP_PER_CON = 5`, `DEF_PER_CON = 1`, `CRIT_RATE_PER_DEX = 0.005`,
-  `BREAK_EFFICIENCY_PER_DEX = 1`, `BASE_BREAK_EFFICIENCY = 10`, `BREAK_GAIN_PER_DAMAGE = 1`,
+  `HP_PER_CON = 5`, `DEF_PER_CON = 1`, `CRIT_RATE_PER_EROSION = 0.005`,
+  `BREAK_EFFICIENCY_PER_EROSION = 1`, `BASE_BREAK_EFFICIENCY = 10`, `BREAK_GAIN_PER_DAMAGE = 1`,
   `REFERENCE_ATK = 100`). `PlayerStats.break_gain(dealt, break_efficiency)` returns the break
-  meter added by a hit. Erosion is displayed in the UI as ERO / Erosion but keeps the legacy
-  `dex` attribute id (and `*_PER_DEX` constant names) so existing saves and tests stay compatible.
+  meter added by a hit. Erosion is stored under the `erosion` attribute id in saves, stats
+  dictionaries and UI constants.
 - `scripts/enemy_stats.gd` — `EnemyStats` resource shared by every enemy: editable `display_name`,
   `felled`, `boss`, `max_hp`, `def`, `break_threshold` (default 100), `attack`, `heavy_attack`,
   `blood_reward` and `scale`, plus `DEFENSE_C := 100.0` (the hyperbolic defense constant C),
@@ -626,7 +633,8 @@ Combat constants live at the top of their scripts:
   `user://game_settings.cfg`.
 - `scripts/character_menu.gd` – `TAB_RIGS` (per-tab showcase `pose`, camera `yaw` / `height` /
   `dist` / `fov` / `shift` / `focus_y` / `model_yaw`), `TABS`, `STATS` (attribute names and
-  descriptions), `ATTACK_NOTES`, `GEAR_ITEMS` and `TALENTS` (the four medallions in
+  descriptions), `STAT_SUMMARY` (stat strip / Base Stats rows), `BREAK_EFFICIENCY_HELP` (the
+  Break Efficiency info tooltip), `ATTACK_NOTES`, `GEAR_ITEMS` and `TALENTS` (the four medallions in
   left-to-right arc order: Hunter's Strike, E skill upgrade, Q ultimate upgrade, last-shot
   passive, each with badge / emblem / rank / cost / requirement / ABOUT and DETAILS copy;
   Hunter's Strike's DETAILS lines are rebuilt live from `HunterPlayer.ATTACKS` as 1st–5th
@@ -925,9 +933,10 @@ scripts/
                        (SubViewport / World3D, pedestal, apse, blood moon, lights, live
                        HunterModel) on the right, the hunter's record on the left, and the
                        CHARACTER / WEAPON / GEAR / TALENTS tabs with per-tab camera rigs,
-                       showcase poses, D&D attribute stats, ATK-scaled five-hit chain,
-                       attire and the Talents overlay (full-screen arc + on-click slide-in
-                       detail panel)
+                       showcase poses, the clickable HP / ATK / DEF / CRIT RATE / CRIT DMG
+                       stat strip opening the Base Stats / Advanced Stats sheet overlay,
+                       D&D attribute stats, ATK-scaled five-hit chain, attire and the
+                       Talents overlay (full-screen arc + on-click slide-in detail panel)
   player_stats.gd      PlayerStats: hunter combat resource - soul level, base / bonus ATK,
                        HP, DEF, CRIT Rate, CRIT DMG and Break Efficiency, fed by STR / Erosion /
                        CON; supplies the maximum vitality, five-hit ATK scaling and break
@@ -1129,8 +1138,11 @@ godot.exe --headless --path . -- --startuptest
 # Character menu test: blocks C over the title screen and pause menu, opens the
 # menu with C in play (paused tree, locked hunter, freed cursor, pause menu
 # locked) and checks the live record on the Character page (level 3 / 95 blood
-# / 85 cost, vitality 63 / 100, three attribute rows STR 12 +1 / ERO 11 +0 /
-# CON 10 +0, PlayerStats level 3 and ATK/HP/DEF/CRIT/Break Efficiency totals, ATK-scaled strike damage,
+# / 85 cost, stat strip HP 100 / ATK 102 / DEF 0 / CRIT RATE 5.5% / CRIT DMG
+# 150.0%, clicking it opens the stat sheet with Base Stats rows and Advanced
+# Stats Break Efficiency 11 plus the hovered info tooltip, closed by Esc / the
+# close button, three attribute rows STR 12 +1 / ERO 11 +0 / CON 10 +0,
+# PlayerStats level 3 and ATK/HP/DEF/CRIT/Break Efficiency totals, ATK-scaled strike damage,
 # Basic Attack ABOUT copy / header, ATK-scaled Weapon page damage, unlocked
 # Cleaver's Might, locked Quickened Step 11 / 12), that the stage PSX pass uses shaders/ps2.gdshader
 # with the PS2Post tuning, mirrors the filter setting, follows an F2 toggle live
@@ -1220,10 +1232,12 @@ godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=star
 # 60_character, 61_weapon, 62_gear and 63_talents, plus 64_talents_detail
 # (passive medallion clicked, detail panel expanded on ABOUT) and
 # 65_talents_details (panel switched to DETAILS), then 66_talents_strike_about
-# and 67_talents_strike_details (Basic Attack ABOUT / DMG percentages) –
+# and 67_talents_strike_details (Basic Attack ABOUT / DMG percentages), and
+# 68_character_stat_sheet / 69_character_stat_sheet_tip (the Character stat
+# sheet overlay open, then with the Break Efficiency hover tooltip showing) –
 # at showcase level 4 / 118 blood / mixed attributes (STR 13, ERO 12, CON 11,
-# ATK 115, HP 110). Included at the end of
-# the default full run too.
+# HP 105 / ATK 103 / DEF 1 / CRIT Rate 6.0% / CRIT DMG 150.0% / Break Efficiency 12).
+# Included at the end of the default full run too.
 godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=character_menu
 
 # Handgun shots: 74_handgun_ready (locked on, five long bullet spikes on the
@@ -1272,15 +1286,17 @@ The `ultimate` set captures 70_ult_ready (full gauge, READY star), 71_ult_camera
 dedicated camera in front of the coiled hunter), 72_ult_strike (the crimson-gold overhead slam
 at impact) and 73_ult_cooldown (cooldown seconds on the gauge in the normal follow camera); it
 runs before the ending chapter switch and before the character-menu set.
-The `character_menu` set captures 60_character (relaxed stance, three D&D attributes panel),
-61_weapon (drawn greatsword guard, ATK-scaled five-hit chain), 62_gear (attire turn, panoply list),
-63_talents (clean full-screen view with the hunter top-centre above the ornate curved
-four-medallion constellation), 64_talents_detail (Last Shot medallion clicked: arc slid left,
-detail panel expanded on ABOUT), 65_talents_details (the same panel on its DETAILS rank-effects
-tab), 66_talents_strike_about (Basic Attack expanded on its five-strike Ammunition rules) and
-67_talents_strike_details (Basic Attack DETAILS listing the five strike DMG percentages);
-in the default full run it is captured
-last because it pauses the tree while posing.
+The `character_menu` set captures 60_character (relaxed stance, HP / ATK / DEF / CRIT RATE /
+CRIT DMG stat strip and three D&D attributes panel), 61_weapon (drawn greatsword guard,
+ATK-scaled five-hit chain), 62_gear (attire turn, panoply list), 63_talents (clean full-screen
+view with the hunter top-centre above the ornate curved four-medallion constellation),
+64_talents_detail (Last Shot medallion clicked: arc slid left, detail panel expanded on ABOUT),
+65_talents_details (the same panel on its DETAILS rank-effects tab), 66_talents_strike_about
+(Basic Attack expanded on its five-strike Ammunition rules), 67_talents_strike_details (Basic
+Attack DETAILS listing the five strike DMG percentages), 68_character_stat_sheet (the stat
+sheet overlay with Base Stats and Advanced Stats Break Efficiency) and 69_character_stat_sheet_tip
+(the same sheet with the Break Efficiency info-circle hover tooltip visible); in the default
+full run it is captured last because it pauses the tree while posing.
 The opening set (`startup`, or the split names `start_quote` / `start_cine`) captures
 46_start_quote (the full-screen Genesis 9:5 card), 47_start_arrival_wide (the high establishing
 view over the cathedral and graveyard), 48_start_arrival_walk (the hunter striding up the

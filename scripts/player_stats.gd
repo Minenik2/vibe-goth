@@ -8,8 +8,7 @@ extends Resource
 ##   DEF = base_def + bonus_def
 ##   Break Efficiency = base_break_efficiency + bonus_break_efficiency
 ## Bonus pools are fed by the hunter's three D&D attributes: STR raises ATK,
-## CON raises HP and DEF, and Erosion (stored under the legacy `dex` id) raises
-## CRIT Rate and Break Efficiency.
+## CON raises HP and DEF, and Erosion raises CRIT Rate and Break Efficiency.
 ## CRIT DMG is carried here as the multiplier applied to a critical strike.
 ##
 ## Break Efficiency starts at 10 and multiplies how fast hunter hits fill an
@@ -29,8 +28,8 @@ const ATTR_BASELINE := 10
 const ATK_PER_STR := 1.0
 const HP_PER_CON := 5.0
 const DEF_PER_CON := 1.0
-const CRIT_RATE_PER_DEX := 0.005
-const BREAK_EFFICIENCY_PER_DEX := 1.0
+const CRIT_RATE_PER_EROSION := 0.005
+const BREAK_EFFICIENCY_PER_EROSION := 1.0
 const BASE_CRIT_RATE := 0.05
 const BASE_CRIT_DMG := 1.5
 ## Starting Break Efficiency; also the reference value for break gain.
@@ -83,16 +82,16 @@ var break_efficiency: float:
 
 
 ## Recomputes the bonus pools from the hunter's D&D attributes
-## (`str`, `dex`, `con`). Missing scores fall back to ATTR_BASELINE.
+## (`str`, `erosion`, `con`). Missing scores fall back to ATTR_BASELINE.
 func apply_attributes(attrs: Dictionary) -> void:
 	var str_score := int(attrs.get("str", ATTR_BASELINE))
-	var dex_score := int(attrs.get("dex", ATTR_BASELINE))
+	var erosion_score := int(attrs.get("erosion", ATTR_BASELINE))
 	var con_score := int(attrs.get("con", ATTR_BASELINE))
 	bonus_atk = float(str_score - ATTR_BASELINE) * ATK_PER_STR
 	bonus_hp = float(con_score - ATTR_BASELINE) * HP_PER_CON
 	bonus_def = float(con_score - ATTR_BASELINE) * DEF_PER_CON
-	bonus_crit_rate = float(dex_score - ATTR_BASELINE) * CRIT_RATE_PER_DEX
-	bonus_break_efficiency = float(dex_score - ATTR_BASELINE) * BREAK_EFFICIENCY_PER_DEX
+	bonus_crit_rate = float(erosion_score - ATTR_BASELINE) * CRIT_RATE_PER_EROSION
+	bonus_break_efficiency = float(erosion_score - ATTR_BASELINE) * BREAK_EFFICIENCY_PER_EROSION
 
 
 ## Scales a base strike damage number by the given ATK relative to REFERENCE_ATK.

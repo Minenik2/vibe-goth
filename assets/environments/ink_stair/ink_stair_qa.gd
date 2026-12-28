@@ -752,21 +752,21 @@ func _test_checkpoint_and_levelup() -> void:
 	# A third point (Erosion) would cost 45 + 65 + 85 = 195 > 120 blood: refused.
 	level.rest_menu._select(1)
 	level.rest_menu._add_point(1)
-	_check(level.rest_menu._pending_total() == 2 and level.rest_menu._pending_of("dex") == 0
+	_check(level.rest_menu._pending_total() == 2 and level.rest_menu._pending_of("erosion") == 0
 		and level.rest_menu._cost_label.text == "110" and level.rest_menu._blood_preview.text == "10"
 		and level.rest_menu._rows[1]["preview"].text == "10",
 		"unaffordable third point is refused",
-		"pending %d dex %d cost %s blood %s" % [
-			level.rest_menu._pending_total(), level.rest_menu._pending_of("dex"),
+		"pending %d erosion %d cost %s blood %s" % [
+			level.rest_menu._pending_total(), level.rest_menu._pending_of("erosion"),
 			level.rest_menu._cost_label.text, level.rest_menu._blood_preview.text])
 	# Confirm commits every queued point: STR +1 and CON +1, level 1 -> 3,
 	# blood 120 -> 10 (45 + 65), next offering 85.
 	level.rest_menu._request_level_up()
 	_check(level.level == 3 and int(level.stats["str"]) == 11 and int(level.stats["con"]) == 11
-		and int(level.stats["dex"]) == 10,
+		and int(level.stats["erosion"]) == 10,
 		"Confirm committed STR +1 and CON +1 at soul level 3",
-		"level %d str %d dex %d con %d" % [
-			level.level, int(level.stats["str"]), int(level.stats["dex"]), int(level.stats["con"])])
+		"level %d str %d erosion %d con %d" % [
+			level.level, int(level.stats["str"]), int(level.stats["erosion"]), int(level.stats["con"])])
 	_check(level.blood == 10, "Confirm deducted the escalating total (110)", str(level.blood))
 	_check(is_equal_approx(player.stats.atk, atk0 + 1.0), "ATK rises by 1 per STR",
 		"%.1f -> %.1f" % [atk0, player.stats.atk])
@@ -794,10 +794,10 @@ func _test_checkpoint_and_levelup() -> void:
 		"progress readout updates", hud.progress_label.text)
 
 	level.blood = 10
-	level.rest_menu.level_up_requested.emit("dex")
-	_check(level.level == 3 and int(level.stats["dex"]) == 10 and level.blood == 10,
-		"levelling refused when blood is short", "level %d dex %d blood %d" % [
-			level.level, int(level.stats["dex"]), level.blood])
+	level.rest_menu.level_up_requested.emit("erosion")
+	_check(level.level == 3 and int(level.stats["erosion"]) == 10 and level.blood == 10,
+		"levelling refused when blood is short", "level %d erosion %d blood %d" % [
+			level.level, int(level.stats["erosion"]), level.blood])
 	level.blood = 75
 	level._refresh_progress_hud()
 	_check(level.rest_menu._finish_btn != null and level.rest_menu._finish_btn.text == "Finish"
@@ -829,6 +829,36 @@ func _test_character_menu() -> void:
 	_check(level.get_tree().paused, "opening the character menu pauses the tree")
 	_check(player.input_locked, "player control locked inside the character menu")
 	_check(not player.mouse_captured, "mouse released inside the character menu")
+	# Character page stat strip + clickable stat sheet overlay.
+	_check(level.character_menu._stat_strip != null and level.character_menu._stat_strip_labels.size() == 5,
+		"character page builds the five-cell stat strip")
+	_check(str(level.character_menu.STATS[1]["id"]) == "erosion" and str(level.character_menu.STATS[1]["abbr"]) == "ERO",
+		"character menu uses the erosion attribute id / ERO abbreviation")
+	_check(level.character_menu._stat_sheet != null and not level.character_menu._stat_sheet.visible and not level.character_menu._stat_sheet_open,
+		"stat sheet starts hidden")
+	var strip_click := InputEventMouseButton.new()
+	strip_click.button_index = MOUSE_BUTTON_LEFT
+	strip_click.pressed = true
+	level.character_menu._on_stat_strip_gui_input(strip_click)
+	_check(level.character_menu._stat_sheet_open and level.character_menu._stat_sheet.visible,
+		"clicking the stat strip opens the stat sheet")
+	_check(level.character_menu._stat_sheet_base_rows.size() == 5
+		and level.character_menu._stat_sheet_advanced_rows.size() == 1,
+		"stat sheet lists 5 Base Stats rows and 1 Advanced Stats row")
+	var adv: Dictionary = level.character_menu._stat_sheet_advanced_rows[0]
+	_check((adv["label"] as Label).text == "Break Efficiency"
+		and (level.character_menu._stat_strip_labels["crit_rate"] as Label).text == "%.1f%%" % (player.stats.crit_rate * 100.0)
+		and (adv["value"] as Label).text == str(roundi(player.stats.break_efficiency)),
+		"stat sheet shows Break Efficiency and live CRIT RATE")
+	level.character_menu._on_break_info_hover(true)
+	_check(level.character_menu._stat_sheet_tip.visible
+		and level.character_menu._stat_sheet_tip_label.text == "The higher the character's break efficiency, the faster you build up the enemy's stun bar.",
+		"Break Efficiency info hover shows the stun-bar explanation")
+	level.character_menu._on_break_info_hover(false)
+	_check(not level.character_menu._stat_sheet_tip.visible, "Break Efficiency tooltip hides on hover exit")
+	level.character_menu._on_stat_sheet_close_pressed()
+	_check(not level.character_menu._stat_sheet_open and not level.character_menu._stat_sheet.visible,
+		"close button dismisses the stat sheet")
 	level.character_menu.close(false)
 	await level.get_tree().process_frame
 	await _wait_frames(2)

@@ -129,9 +129,9 @@ const BOSS_FALLEN_FLAVOR := "The stair of thorns parts. Claim the crown above."
 
 const RESTED_NOTE := "THE VIGIL CANDLE  ·  RESTED"
 
-const STAT_IDS := ["str", "dex", "con"]
+const STAT_IDS := ["str", "erosion", "con"]
 const STAT_LABELS := {
 	"str": "STRENGTH",
-	"dex": "EROSION",
+	"erosion": "EROSION",
 	"con": "CONSTITUTION",
 }

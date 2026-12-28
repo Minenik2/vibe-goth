@@ -15,7 +15,7 @@ extends Node3D
 
 const EnemySpawnerScript := preload("res://scripts/enemy_spawner.gd")
 const SPAWN_POINT := Vector3(0.0, 0.08, 10.5)
-const BASE_STATS := {"str": 10, "dex": 10, "con": 10}
+const BASE_STATS := {"str": 10, "erosion": 10, "con": 10}
 const ARENA_HALF := 23.0
 const WALL_HEIGHT := 5.0
 const WALL_THICK := 1.0

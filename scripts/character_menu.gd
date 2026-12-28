@@ -40,9 +40,80 @@ const TAB_RIGS := [
 
 const STATS := [
 	{"id": "str", "abbr": "STR", "name": "STRENGTH", "desc": "Raw might. The arm that carries the greatsword."},
-	{"id": "dex", "abbr": "ERO", "name": "EROSION", "desc": "A corroding touch. A keener eye for weak points, raising CRIT Rate and Break Efficiency."},
+	{"id": "erosion", "abbr": "ERO", "name": "EROSION", "desc": "A corroding touch. A keener eye for weak points, raising CRIT Rate and Break Efficiency."},
 	{"id": "con", "abbr": "CON", "name": "CONSTITUTION", "desc": "The body's stubbornness. Endure what would break lesser men."},
 ]
+
+## Core stats shown in the Character page summary strip and the stat sheet's
+## Base Stats section, in display order.
+const STAT_SUMMARY := [
+	{"id": "hp", "label": "HP", "sheet_label": "HP", "icon": "hp"},
+	{"id": "atk", "label": "ATK", "sheet_label": "ATK", "icon": "atk"},
+	{"id": "def", "label": "DEF", "sheet_label": "DEF", "icon": "def"},
+	{"id": "crit_rate", "label": "CRIT RATE", "sheet_label": "CRIT Rate", "icon": "crit_rate"},
+	{"id": "crit_dmg", "label": "CRIT DMG", "sheet_label": "CRIT DMG", "icon": "crit_dmg"},
+]
+
+## Hover text for the Break Efficiency info circle in the stat sheet.
+const BREAK_EFFICIENCY_HELP := "The higher the character's break efficiency, the faster you build up the enemy's stun bar."
+
+
+## Small procedural line-art icons for the stat strip and stat sheet rows.
+class StatIcon:
+	extends Control
+
+	var kind := "hp"
+	var tint := Color(0.86, 0.70, 0.48)
+
+	func _init(icon_kind: String = "hp", icon_tint: Color = Color(0.86, 0.70, 0.48)) -> void:
+		kind = icon_kind
+		tint = icon_tint
+		custom_minimum_size = Vector2(26, 26)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		resized.connect(queue_redraw)
+
+	func _draw() -> void:
+		var c := Vector2(size.x * 0.5, size.y * 0.5)
+		var col := tint
+		match kind:
+			"hp":
+				draw_arc(c, 7.5, 0.0, TAU, 28, col, 1.6, true)
+				draw_line(c + Vector2(-4.2, 0.0), c + Vector2(4.2, 0.0), col, 1.8, true)
+				draw_line(c + Vector2(0.0, -4.2), c + Vector2(0.0, 4.2), col, 1.8, true)
+			"atk":
+				draw_line(c + Vector2(-7.5, 7.5), c + Vector2(7.0, -7.0), col, 2.0, true)
+				draw_line(c + Vector2(-1.8, 0.5), c + Vector2(3.8, -1.8), col, 1.6, true)
+				draw_circle(c + Vector2(-7.5, 7.5), 1.5, col)
+			"def":
+				var pts := PackedVector2Array([
+					c + Vector2(0.0, -8.5), c + Vector2(7.0, -5.8),
+					c + Vector2(6.4, 2.4), c + Vector2(0.0, 8.5),
+					c + Vector2(-6.4, 2.4), c + Vector2(-7.0, -5.8),
+					c + Vector2(0.0, -8.5),
+				])
+				draw_polyline(pts, col, 1.7, true)
+				draw_line(c + Vector2(0.0, -4.6), c + Vector2(0.0, 4.2), col, 1.2, true)
+			"crit_rate":
+				var star := PackedVector2Array([
+					c + Vector2(0.0, -8.5), c + Vector2(2.1, -2.1),
+					c + Vector2(8.5, 0.0), c + Vector2(2.1, 2.1),
+					c + Vector2(0.0, 8.5), c + Vector2(-2.1, 2.1),
+					c + Vector2(-8.5, 0.0), c + Vector2(-2.1, -2.1),
+					c + Vector2(0.0, -8.5),
+				])
+				draw_polyline(star, col, 1.5, true)
+			"crit_dmg":
+				for i in range(4):
+					var ang := float(i) * PI * 0.5 + PI * 0.25
+					var dir := Vector2(cos(ang), sin(ang))
+					draw_line(c + dir * 2.6, c + dir * 8.2, col, 1.9, true)
+				draw_arc(c, 3.8, 0.0, TAU, 20, col, 1.5, true)
+			"break":
+				draw_arc(c, 7.8, -PI * 0.75, PI * 0.75, 28, col, 1.7, true)
+				draw_line(c + Vector2(2.0, -7.5), c + Vector2(-2.4, -2.6), col, 1.5, true)
+				draw_line(c + Vector2(-2.4, -2.6), c + Vector2(2.2, 0.0), col, 1.5, true)
+				draw_line(c + Vector2(2.2, 0.0), c + Vector2(-2.4, 3.0), col, 1.5, true)
+				draw_line(c + Vector2(-2.4, 3.0), c + Vector2(2.0, 7.5), col, 1.5, true)
 
 const ATTACK_NOTES := [
 	"A falling diagonal cut from the upper right.",
@@ -167,11 +238,25 @@ var _level_big_label: Label
 var _blood_big_label: Label
 var _cost_line: Label
 var _offering_bar: ProgressBar
-var _vitality_label: Label
-var _vitality_bar: ProgressBar
 var _stat_rows: Array[Dictionary] = []
 var _stat_desc_label: Label
+var _stat_strip: PanelContainer
+var _stat_strip_open_btn: Button
+var _stat_strip_labels: Dictionary = {}
+var _stat_strip_hovered := false
+# Full stat sheet opened by clicking the Character page summary strip.
+var _stat_sheet: Control
+var _stat_sheet_panel: PanelContainer
+var _stat_sheet_close_btn: Button
+var _stat_sheet_base_rows: Array[Dictionary] = []
+var _stat_sheet_advanced_rows: Array[Dictionary] = []
+var _stat_sheet_values: Dictionary = {}
+var _stat_sheet_bonus: Dictionary = {}
 var _break_efficiency_label: Label
+var _break_info_button: Button
+var _stat_sheet_tip: PanelContainer
+var _stat_sheet_tip_label: Label
+var _stat_sheet_open := false
 
 # Talents page: curved medallion arc over the full stage + expandable detail panel.
 var _left_shade: TextureRect
@@ -210,7 +295,7 @@ var _detail_t := 0.0
 var _detail_tab := "about"
 var _level := 1
 var _blood := 0
-var _stats: Dictionary = {"str": 10, "dex": 10, "con": 10}
+var _stats: Dictionary = {"str": 10, "erosion": 10, "con": 10}
 var _cost := 45
 var _hp := 100.0
 var _max_hp := 100.0
@@ -250,15 +335,16 @@ func _spaced(base: Font, spacing: int) -> FontVariation:
 # Public API (driven by main.gd)
 # ---------------------------------------------------------------------------
 
-func open(level: int, blood: int, stats: Dictionary, cost: int, hp: float = 100.0, max_hp: float = 100.0, atk: float = 100.0) -> void:
+func open(level: int, blood: int, stats: Dictionary, cost: int, hp: float = 100.0, max_hp: float = 100.0, atk: float = 100.0, def_value: float = -1.0, crit_rate_value: float = -1.0, crit_dmg_value: float = -1.0, break_value: float = -1.0) -> void:
 	_open = true
 	visible = true
 	if _viewport != null:
 		_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	set_filter_enabled(GameSettings.psx_filter)
-	refresh(level, blood, stats, cost, hp, max_hp, atk)
+	refresh(level, blood, stats, cost, hp, max_hp, atk, def_value, crit_rate_value, crit_dmg_value, break_value)
 	_selected_stat = 0
 	_paint_stat_rows()
+	_close_stat_sheet(true)
 	_selected_talent = -1
 	_hovered_talent = -1
 	_close_talent_detail(true)
@@ -277,6 +363,7 @@ func close(silent: bool = false) -> void:
 		return
 	_open = false
 	visible = false
+	_close_stat_sheet(true)
 	if _viewport != null:
 		_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	if _tab_tween and _tab_tween.is_valid():
@@ -306,8 +393,10 @@ func get_active_tab_id() -> String:
 	return str(TAB_IDS[_active_tab])
 
 
-## Refreshes the live record shown across the pages.
-func refresh(level: int, blood: int, stats: Dictionary, cost: int, hp: float = 100.0, max_hp: float = 100.0, atk: float = 100.0) -> void:
+## Refreshes the live record shown across the pages. Optional stat overrides
+## let callers pass the hunter's live PlayerStats totals; when omitted they are
+## derived from the D&D attributes.
+func refresh(level: int, blood: int, stats: Dictionary, cost: int, hp: float = 100.0, max_hp: float = 100.0, atk: float = 100.0, def_value: float = -1.0, crit_rate_value: float = -1.0, crit_dmg_value: float = -1.0, break_value: float = -1.0) -> void:
 	_level = maxi(1, level)
 	_blood = maxi(0, blood)
 	_stats = stats.duplicate()
@@ -325,10 +414,6 @@ func refresh(level: int, blood: int, stats: Dictionary, cost: int, hp: float = 1
 	_offering_bar.max_value = float(_cost)
 	_offering_bar.value = float(mini(_blood, _cost))
 
-	_vitality_label.text = "%d / %d" % [roundi(_hp), roundi(_max_hp)]
-	_vitality_bar.max_value = _max_hp
-	_vitality_bar.value = clampf(_hp, 0.0, _max_hp)
-
 	for i in range(_stat_rows.size()):
 		var stat_id := str(STATS[i]["id"])
 		var score := int(_stats.get(stat_id, 10))
@@ -338,10 +423,45 @@ func refresh(level: int, blood: int, stats: Dictionary, cost: int, hp: float = 1
 		var mod := _modifier(score)
 		mod_label.text = "%+d" % mod
 		mod_label.add_theme_color_override("font_color", C_GOLD if mod > 0 else Color(0.78, 0.68, 0.62, 0.9))
-	if _break_efficiency_label != null:
-		var ps := PlayerStats.new()
-		ps.apply_attributes(_stats)
-		_break_efficiency_label.text = str(roundi(ps.break_efficiency))
+	var ps := PlayerStats.new()
+	ps.apply_attributes(_stats)
+	var stat_def := def_value if def_value >= 0.0 else ps.def
+	var stat_crit_rate := crit_rate_value if crit_rate_value >= 0.0 else ps.crit_rate
+	var stat_crit_dmg := crit_dmg_value if crit_dmg_value >= 0.0 else ps.crit_dmg
+	var stat_break := break_value if break_value >= 0.0 else ps.break_efficiency
+	var summary_values := {
+		"hp": str(roundi(_max_hp)),
+		"atk": str(roundi(_atk)),
+		"def": str(roundi(stat_def)),
+		"crit_rate": "%.1f%%" % (stat_crit_rate * 100.0),
+		"crit_dmg": "%.1f%%" % (stat_crit_dmg * 100.0),
+	}
+	for key in summary_values:
+		if _stat_strip_labels.has(key):
+			(_stat_strip_labels[key] as Label).text = str(summary_values[key])
+	var sheet_values := {
+		"hp": str(roundi(_max_hp)),
+		"atk": str(roundi(_atk)),
+		"def": str(roundi(stat_def)),
+		"crit_rate": "%.1f%%" % (stat_crit_rate * 100.0),
+		"crit_dmg": "%.1f%%" % (stat_crit_dmg * 100.0),
+		"break": str(roundi(stat_break)),
+	}
+	for key in sheet_values:
+		if _stat_sheet_values.has(key):
+			(_stat_sheet_values[key] as Label).text = str(sheet_values[key])
+	var sheet_bonus := {
+		"hp": [ps.bonus_hp, roundi(ps.bonus_hp)],
+		"atk": [ps.bonus_atk, roundi(ps.bonus_atk)],
+		"def": [ps.bonus_def, roundi(ps.bonus_def)],
+	}
+	for key in sheet_bonus:
+		if _stat_sheet_bonus.has(key):
+			var entry: Array = sheet_bonus[key]
+			var bonus_label: Label = _stat_sheet_bonus[key]
+			var bonus_val := int(entry[1])
+			bonus_label.text = "+%d" % bonus_val
+			bonus_label.visible = float(entry[0]) > 0.0001
 	_paint_stat_rows()
 	_refresh_weapon_page()
 	_refresh_talent_detail_costs()
@@ -350,6 +470,10 @@ func refresh(level: int, blood: int, stats: Dictionary, cost: int, hp: float = 1
 
 func _refresh_hint() -> void:
 	if _hint_label == null:
+		return
+	if _stat_sheet_open:
+		_hint_label.visible = true
+		_hint_label.text = "ESC / CLICK OUTSIDE  ·  CLOSE STAT SHEET"
 		return
 	var close_key := GameSettings.binding_text_short("character_menu")
 	if close_key == "UNBOUND" or close_key == "":
@@ -372,6 +496,7 @@ func select_tab(index: int, immediate: bool = false) -> void:
 	if index == _active_tab and not immediate:
 		return
 	_active_tab = index
+	_close_stat_sheet(true)
 	if _level_chip_label != null:
 		_level_chip_label.text = "Lv. %d" % _level
 	_style_tabs()
@@ -1036,6 +1161,9 @@ func _build() -> void:
 	_hint_label.offset_bottom = -14.0
 	_root.add_child(_hint_label)
 
+	# --- Stat sheet overlay (opened by clicking the Character page stat strip)
+	_build_stat_sheet()
+
 	_style_tabs()
 	refresh(_level, _blood, _stats, _cost, _hp, _max_hp, _atk)
 
@@ -1105,27 +1233,58 @@ func _build_character_page() -> VBoxContainer:
 	_offering_bar.size_flags_horizontal = Control.SIZE_SHRINK_END
 	blood_v.add_child(_offering_bar)
 
-	# Vitality row.
-	var vit_panel := _panel_box(16, 9)
-	page.add_child(vit_panel)
-	var vit_v := VBoxContainer.new()
-	vit_v.add_theme_constant_override("separation", 5)
-	vit_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vit_panel.add_child(vit_v)
-	var vit_h := HBoxContainer.new()
-	vit_h.add_theme_constant_override("separation", 8)
-	vit_h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vit_v.add_child(vit_h)
-	vit_h.add_child(_label("VITALITY", f_caps_med, 11, C_GOLD, 3))
-	var vit_sp := Control.new()
-	vit_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vit_sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vit_h.add_child(vit_sp)
-	_vitality_label = _label("100 / 100", f_caps_med, 12, C_IVORY, 3, HORIZONTAL_ALIGNMENT_RIGHT)
-	vit_h.add_child(_vitality_label)
-	_vitality_bar = _bar(Color(0.76, 0.16, 0.18, 0.96), 9.0)
-	_vitality_bar.name = "VitalityBar"
-	vit_v.add_child(_vitality_bar)
+	# Core stat strip (HP / ATK / DEF / CRIT RATE / CRIT DMG). Clicking it or
+	# its trailing "..." button opens the full stat sheet overlay.
+	_stat_strip = PanelContainer.new()
+	_stat_strip.name = "StatStrip"
+	_stat_strip.mouse_filter = Control.MOUSE_FILTER_STOP
+	_stat_strip.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_stat_strip.tooltip_text = "View full stats"
+	_stat_strip.gui_input.connect(_on_stat_strip_gui_input)
+	_stat_strip.mouse_entered.connect(_on_stat_strip_hover.bind(true))
+	_stat_strip.mouse_exited.connect(_on_stat_strip_hover.bind(false))
+	page.add_child(_stat_strip)
+	var strip_h := HBoxContainer.new()
+	strip_h.name = "StatStripRow"
+	strip_h.add_theme_constant_override("separation", 4)
+	strip_h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stat_strip.add_child(strip_h)
+	for info in STAT_SUMMARY:
+		var sid := str(info["id"])
+		var cell := VBoxContainer.new()
+		cell.name = "StatCell_%s" % sid
+		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cell.alignment = BoxContainer.ALIGNMENT_CENTER
+		cell.add_theme_constant_override("separation", -1)
+		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		strip_h.add_child(cell)
+		var icon := StatIcon.new(str(info["icon"]), C_GOLD)
+		icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		cell.add_child(icon)
+		var val := _label("0", f_caps_med, 15, C_IVORY, 3, HORIZONTAL_ALIGNMENT_CENTER)
+		val.name = "StatStripValue_%s" % sid
+		cell.add_child(val)
+		_stat_strip_labels[sid] = val
+		var cap := _label(str(info["label"]), f_caps_small, 9, C_MUTED, 2, HORIZONTAL_ALIGNMENT_CENTER)
+		cell.add_child(cap)
+	_stat_strip_open_btn = Button.new()
+	_stat_strip_open_btn.name = "StatStripMoreButton"
+	_stat_strip_open_btn.text = "..."
+	_stat_strip_open_btn.focus_mode = Control.FOCUS_NONE
+	_stat_strip_open_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_stat_strip_open_btn.custom_minimum_size = Vector2(34, 48)
+	_stat_strip_open_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_stat_strip_open_btn.add_theme_font_override("font", f_caps_med)
+	_stat_strip_open_btn.add_theme_font_size_override("font_size", 16)
+	_stat_strip_open_btn.add_theme_color_override("font_color", C_GOLD)
+	_stat_strip_open_btn.add_theme_color_override("font_hover_color", Color(1.0, 0.92, 0.76))
+	_stat_strip_open_btn.add_theme_color_override("font_pressed_color", Color(1.0, 0.92, 0.76))
+	_stat_strip_open_btn.add_theme_stylebox_override("normal", _flat(Color(0.07, 0.05, 0.06, 0.0), Color(0, 0, 0, 0), 0, 3, 4, 2))
+	_stat_strip_open_btn.add_theme_stylebox_override("hover", _flat(Color(0.16, 0.08, 0.08, 0.85), Color(0.86, 0.70, 0.48, 0.55), 1, 3, 4, 2))
+	_stat_strip_open_btn.add_theme_stylebox_override("pressed", _flat(Color(0.22, 0.09, 0.09, 0.95), Color(0.95, 0.76, 0.50, 0.90), 1, 3, 4, 2))
+	_stat_strip_open_btn.pressed.connect(_open_stat_sheet)
+	strip_h.add_child(_stat_strip_open_btn)
+	_paint_stat_strip()
 
 	# Attributes.
 	page.add_child(_section("ATTRIBUTES", "D&D ABILITY SCORES"))
@@ -1154,20 +1313,6 @@ func _build_character_page() -> VBoxContainer:
 		row.mouse_entered.connect(_on_stat_hover.bind(i))
 		page.add_child(row)
 		_stat_rows.append({"panel": row, "value": val, "mod": mod})
-
-	# Derived base stat fed by Erosion.
-	var break_panel := _panel_box(16, 9)
-	page.add_child(break_panel)
-	var break_h := HBoxContainer.new()
-	break_h.add_theme_constant_override("separation", 8)
-	break_h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	break_panel.add_child(break_h)
-	var break_name := _label("BREAK EFFICIENCY", f_caps_med, 11, C_GOLD, 3)
-	break_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	break_h.add_child(break_name)
-	_break_efficiency_label = _label("10", f_caps_med, 12, C_IVORY, 3, HORIZONTAL_ALIGNMENT_RIGHT)
-	_break_efficiency_label.name = "BreakEfficiencyValue"
-	break_h.add_child(_break_efficiency_label)
 
 	var desc_panel := _panel_box(16, 9)
 	page.add_child(desc_panel)
@@ -1232,6 +1377,313 @@ func _on_stat_hover(i: int) -> void:
 	if _open and i != _selected_stat:
 		_selected_stat = i
 		_paint_stat_rows()
+
+
+func _paint_stat_strip() -> void:
+	if _stat_strip == null:
+		return
+	var bg := Color(0.045, 0.032, 0.042, 0.82)
+	var border := Color(0.62, 0.44, 0.32, 0.45)
+	if _stat_strip_hovered or _stat_sheet_open:
+		bg = Color(0.10, 0.050, 0.056, 0.94)
+		border = Color(0.95, 0.68, 0.42, 0.88)
+	_stat_strip.add_theme_stylebox_override("panel", _flat(bg, border, 1, 2, 14, 9))
+
+
+func _on_stat_strip_hover(inside: bool) -> void:
+	if _stat_strip_hovered == inside:
+		return
+	_stat_strip_hovered = inside
+	_paint_stat_strip()
+	if inside and _open and not _stat_sheet_open:
+		_play_ui("play_ui_hover")
+
+
+func _on_stat_strip_gui_input(event: InputEvent) -> void:
+	if not _open or _stat_sheet_open or not (event is InputEventMouseButton):
+		return
+	var mb := event as InputEventMouseButton
+	if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
+		if _stat_strip != null:
+			_stat_strip.accept_event()
+		_open_stat_sheet()
+
+
+func _open_stat_sheet() -> void:
+	if not _open or _stat_sheet == null or _stat_sheet_open:
+		return
+	_stat_sheet_open = true
+	_set_break_tip_visible(false)
+	_stat_sheet.visible = true
+	_paint_stat_strip()
+	_refresh_hint()
+	_play_ui("play_ui_confirm")
+
+
+func _close_stat_sheet(silent: bool = false) -> void:
+	if _stat_sheet == null:
+		_stat_sheet_open = false
+		return
+	var was_open := _stat_sheet_open
+	_stat_sheet_open = false
+	_stat_sheet.visible = false
+	_set_break_tip_visible(false)
+	_paint_stat_strip()
+	if was_open:
+		_refresh_hint()
+		if not silent:
+			_play_ui("play_ui_hover")
+
+
+func _on_stat_sheet_close_pressed() -> void:
+	_close_stat_sheet(false)
+
+
+func _on_stat_sheet_scrim_input(event: InputEvent) -> void:
+	if not _stat_sheet_open or not (event is InputEventMouseButton):
+		return
+	var mb := event as InputEventMouseButton
+	if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
+		if _stat_sheet != null:
+			_stat_sheet.accept_event()
+		_close_stat_sheet(false)
+
+
+func _set_break_tip_visible(on: bool) -> void:
+	if _stat_sheet_tip == null:
+		return
+	_stat_sheet_tip.visible = on and _stat_sheet_open
+
+
+func _on_break_info_hover(inside: bool) -> void:
+	if not _stat_sheet_open:
+		return
+	_set_break_tip_visible(inside)
+
+
+func _on_break_info_pressed() -> void:
+	if _stat_sheet_open and _stat_sheet_tip != null:
+		_set_break_tip_visible(not _stat_sheet_tip.visible)
+
+
+## Builds the stat sheet overlay: a dark centered panel showing Base Stats
+## (HP / ATK / DEF / CRIT Rate / CRIT DMG) and Advanced Stats (Break Efficiency
+## only, with a circled info button explaining the break meter on hover).
+func _build_stat_sheet() -> void:
+	_stat_sheet = Control.new()
+	_stat_sheet.name = "StatSheet"
+	_stat_sheet.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_stat_sheet.mouse_filter = Control.MOUSE_FILTER_STOP
+	_stat_sheet.visible = false
+	_stat_sheet.gui_input.connect(_on_stat_sheet_scrim_input)
+	_root.add_child(_stat_sheet)
+
+	var scrim := ColorRect.new()
+	scrim.name = "StatSheetScrim"
+	scrim.color = Color(0.010, 0.006, 0.014, 0.66)
+	scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stat_sheet.add_child(scrim)
+
+	var center := CenterContainer.new()
+	center.name = "StatSheetCenter"
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stat_sheet.add_child(center)
+
+	_stat_sheet_panel = PanelContainer.new()
+	_stat_sheet_panel.name = "StatSheetPanel"
+	_stat_sheet_panel.custom_minimum_size = Vector2(648, 0)
+	_stat_sheet_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	var sheet_sb := _flat(Color(0.030, 0.022, 0.034, 0.97), Color(0.80, 0.58, 0.38, 0.72), 1, 4, 28, 22, 4)
+	sheet_sb.shadow_color = Color(0.0, 0.0, 0.0, 0.58)
+	sheet_sb.shadow_size = 24
+	_stat_sheet_panel.add_theme_stylebox_override("panel", sheet_sb)
+	center.add_child(_stat_sheet_panel)
+
+	var v := VBoxContainer.new()
+	v.name = "StatSheetBody"
+	v.add_theme_constant_override("separation", 8)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stat_sheet_panel.add_child(v)
+
+	# Header: title + close button.
+	var head := HBoxContainer.new()
+	head.name = "StatSheetHeader"
+	head.add_theme_constant_override("separation", 12)
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(head)
+	var title_v := VBoxContainer.new()
+	title_v.add_theme_constant_override("separation", -4)
+	title_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head.add_child(title_v)
+	var title := _label("STATS", f_title, 28, C_IVORY, 5)
+	title.name = "StatSheetTitle"
+	title_v.add_child(title)
+	title_v.add_child(_label("THE HUNTER'S MEASURE", f_caps_small, 10, C_GOLD, 3))
+	_stat_sheet_close_btn = Button.new()
+	_stat_sheet_close_btn.name = "StatSheetCloseButton"
+	_stat_sheet_close_btn.text = "×"
+	_stat_sheet_close_btn.focus_mode = Control.FOCUS_NONE
+	_stat_sheet_close_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_stat_sheet_close_btn.custom_minimum_size = Vector2(34, 34)
+	_stat_sheet_close_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_stat_sheet_close_btn.add_theme_font_override("font", f_body)
+	_stat_sheet_close_btn.add_theme_font_size_override("font_size", 24)
+	_stat_sheet_close_btn.add_theme_color_override("font_color", C_MUTED)
+	_stat_sheet_close_btn.add_theme_color_override("font_hover_color", C_IVORY)
+	_stat_sheet_close_btn.add_theme_color_override("font_pressed_color", C_GOLD)
+	_stat_sheet_close_btn.add_theme_stylebox_override("normal", _flat(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 3, 4, 0))
+	_stat_sheet_close_btn.add_theme_stylebox_override("hover", _flat(Color(0.14, 0.07, 0.08, 0.85), Color(0.86, 0.70, 0.48, 0.55), 1, 3, 4, 0))
+	_stat_sheet_close_btn.add_theme_stylebox_override("pressed", _flat(Color(0.22, 0.09, 0.09, 0.95), Color(0.95, 0.76, 0.50, 0.90), 1, 3, 4, 0))
+	_stat_sheet_close_btn.pressed.connect(_on_stat_sheet_close_pressed)
+	head.add_child(_stat_sheet_close_btn)
+
+	var top_rule := ColorRect.new()
+	top_rule.color = Color(0.80, 0.58, 0.38, 0.32)
+	top_rule.custom_minimum_size = Vector2(0, 1)
+	top_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(top_rule)
+
+	# Base Stats.
+	var base_head := HBoxContainer.new()
+	base_head.name = "BaseStatsHeader"
+	base_head.add_theme_constant_override("separation", 12)
+	base_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(base_head)
+	var base_title := _label("Base Stats", f_caps_med, 16, C_GOLD, 3)
+	base_title.name = "BaseStatsTitle"
+	base_head.add_child(base_title)
+	var base_rule := ColorRect.new()
+	base_rule.color = Color(0.80, 0.58, 0.38, 0.22)
+	base_rule.custom_minimum_size = Vector2(0, 1)
+	base_rule.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	base_rule.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	base_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	base_head.add_child(base_rule)
+
+	_stat_sheet_base_rows.clear()
+	_stat_sheet_values.clear()
+	_stat_sheet_bonus.clear()
+	for info in STAT_SUMMARY:
+		var sid := str(info["id"])
+		var row := _build_stat_sheet_row(sid, str(info["sheet_label"]), str(info["icon"]), true, "")
+		v.add_child(row["panel"])
+		_stat_sheet_base_rows.append({"id": sid, "label": row["label"], "value": row["value"], "icon": row["icon"], "panel": row["panel"]})
+		_stat_sheet_values[sid] = row["value"]
+		if row.has("bonus"):
+			_stat_sheet_bonus[sid] = row["bonus"]
+
+	# Advanced Stats: Break Efficiency only, with circled info button + tooltip.
+	var adv_head := HBoxContainer.new()
+	adv_head.name = "AdvancedStatsHeader"
+	adv_head.add_theme_constant_override("separation", 12)
+	adv_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(adv_head)
+	var adv_title := _label("Advanced Stats", f_caps_med, 16, C_GOLD, 3)
+	adv_title.name = "AdvancedStatsTitle"
+	adv_head.add_child(adv_title)
+	var adv_rule := ColorRect.new()
+	adv_rule.color = Color(0.80, 0.58, 0.38, 0.22)
+	adv_rule.custom_minimum_size = Vector2(0, 1)
+	adv_rule.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	adv_rule.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	adv_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	adv_head.add_child(adv_rule)
+
+	# Tooltip shown above the Break Efficiency row on info-button hover.
+	_stat_sheet_tip = PanelContainer.new()
+	_stat_sheet_tip.name = "BreakEfficiencyTip"
+	_stat_sheet_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tip_sb := _flat(Color(0.085, 0.060, 0.072, 0.98), Color(0.95, 0.70, 0.46, 0.86), 1, 3, 14, 9)
+	tip_sb.shadow_color = Color(0.0, 0.0, 0.0, 0.4)
+	tip_sb.shadow_size = 10
+	_stat_sheet_tip.add_theme_stylebox_override("panel", tip_sb)
+	_stat_sheet_tip.visible = false
+	v.add_child(_stat_sheet_tip)
+	_stat_sheet_tip_label = _label(BREAK_EFFICIENCY_HELP, f_body_i, 16, C_IVORY, 3)
+	_stat_sheet_tip_label.name = "BreakEfficiencyTipLabel"
+	_stat_sheet_tip_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_stat_sheet_tip_label.custom_minimum_size = Vector2(560, 0)
+	_stat_sheet_tip.add_child(_stat_sheet_tip_label)
+
+	_stat_sheet_advanced_rows.clear()
+	var break_row := _build_stat_sheet_row("break", "Break Efficiency", "break", false, "info")
+	v.add_child(break_row["panel"])
+	_break_efficiency_label = break_row["value"] as Label
+	_break_efficiency_label.name = "BreakEfficiencyValue"
+	_break_efficiency_label.text = "10"
+	_break_info_button = break_row["info"] as Button
+	_break_info_button.name = "BreakInfoButton"
+	_break_info_button.tooltip_text = BREAK_EFFICIENCY_HELP
+	_break_info_button.mouse_entered.connect(_on_break_info_hover.bind(true))
+	_break_info_button.mouse_exited.connect(_on_break_info_hover.bind(false))
+	_break_info_button.pressed.connect(_on_break_info_pressed)
+	_stat_sheet_values["break"] = _break_efficiency_label
+	_stat_sheet_advanced_rows.append({"id": "break", "label": break_row["label"], "value": _break_efficiency_label, "icon": break_row["icon"], "panel": break_row["panel"], "info": _break_info_button})
+
+
+func _build_stat_sheet_row(key: String, row_label: String, icon_kind: String, has_bonus: bool, trailing: String) -> Dictionary:
+	var panel := PanelContainer.new()
+	panel.name = "StatSheetRow_%s" % key
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	panel.add_theme_stylebox_override("panel", _flat(Color(0.060, 0.044, 0.058, 0.86), Color(0.45, 0.35, 0.30, 0.35), 1, 2, 14, 9))
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 12)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(h)
+	var icon := StatIcon.new(icon_kind, C_GOLD)
+	icon.custom_minimum_size = Vector2(28, 28)
+	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(icon)
+	var nm := _label(row_label, f_caps_med, 14, C_IVORY, 3)
+	nm.name = "StatSheetLabel_%s" % key
+	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	nm.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(nm)
+	var info_btn: Button = null
+	if trailing == "info":
+		info_btn = Button.new()
+		info_btn.name = "StatSheetInfo_%s" % key
+		info_btn.text = "i"
+		info_btn.focus_mode = Control.FOCUS_NONE
+		info_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		info_btn.mouse_filter = Control.MOUSE_FILTER_STOP
+		info_btn.custom_minimum_size = Vector2(22, 22)
+		info_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		info_btn.add_theme_font_override("font", f_body_i)
+		info_btn.add_theme_font_size_override("font_size", 15)
+		info_btn.add_theme_color_override("font_color", C_GOLD)
+		info_btn.add_theme_color_override("font_hover_color", Color(1.0, 0.94, 0.80))
+		info_btn.add_theme_color_override("font_pressed_color", Color(1.0, 0.94, 0.80))
+		info_btn.add_theme_stylebox_override("normal", _flat(Color(0.08, 0.060, 0.070, 0.90), Color(0.86, 0.70, 0.48, 0.80), 1, 11, 0, 0))
+		info_btn.add_theme_stylebox_override("hover", _flat(Color(0.16, 0.10, 0.09, 0.96), Color(1.0, 0.86, 0.60, 1.0), 1, 11, 0, 0))
+		info_btn.add_theme_stylebox_override("pressed", _flat(Color(0.22, 0.12, 0.10, 0.98), Color(1.0, 0.90, 0.68, 1.0), 1, 11, 0, 0))
+		h.add_child(info_btn)
+	var bonus: Label = null
+	if has_bonus:
+		bonus = _label("", f_caps_med, 12, C_GOLD, 3, HORIZONTAL_ALIGNMENT_RIGHT)
+		bonus.name = "StatSheetBonus_%s" % key
+		bonus.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		bonus.visible = false
+		h.add_child(bonus)
+	var val := _label("0", f_caps_med, 15, C_IVORY, 3, HORIZONTAL_ALIGNMENT_RIGHT)
+	val.name = "StatSheetValue_%s" % key
+	val.custom_minimum_size = Vector2(88, 0)
+	val.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(val)
+	if trailing != "info":
+		var chev := _label("›", f_body, 20, C_MUTED, 3, HORIZONTAL_ALIGNMENT_CENTER)
+		chev.custom_minimum_size = Vector2(18, 0)
+		chev.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(chev)
+	var out := {"panel": panel, "label": nm, "value": val, "icon": icon}
+	if bonus != null:
+		out["bonus"] = bonus
+	if info_btn != null:
+		out["info"] = info_btn
+	return out
 
 
 # ---- WEAPON page ------------------------------------------------------------
@@ -1893,6 +2345,13 @@ func _input(event: InputEvent) -> void:
 	if not key.pressed or key.echo:
 		return
 	var code := key.keycode if key.keycode != 0 else key.physical_keycode
+	if _stat_sheet_open:
+		# The stat sheet is modal: Esc / Tab / the character key close it first,
+		# and every other key press is swallowed so the page underneath stays put.
+		get_viewport().set_input_as_handled()
+		if event.is_action_pressed("character_menu") or code == KEY_ESCAPE or code == KEY_TAB:
+			_close_stat_sheet(false)
+		return
 	if event.is_action_pressed("character_menu") or code == KEY_ESCAPE or code == KEY_TAB:
 		get_viewport().set_input_as_handled()
 		close(false)

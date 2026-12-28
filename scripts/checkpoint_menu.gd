@@ -27,7 +27,7 @@ const C_BLUE_BG := Color(0.07, 0.13, 0.25, 0.58)
 
 const STATS := [
 	{"id": "str", "abbr": "STR", "name": "STRENGTH", "title": "Strength", "desc": "Raw might. The arm that carries the greatsword."},
-	{"id": "dex", "abbr": "ERO", "name": "EROSION", "title": "Erosion", "desc": "A corroding touch. A keener eye for weak points, raising CRIT Rate and Break Efficiency."},
+	{"id": "erosion", "abbr": "ERO", "name": "EROSION", "title": "Erosion", "desc": "A corroding touch. A keener eye for weak points, raising CRIT Rate and Break Efficiency."},
 	{"id": "con", "abbr": "CON", "name": "CONSTITUTION", "title": "Constitution", "desc": "The body's stubbornness. Endure what would break lesser men."},
 ]
 
@@ -557,7 +557,7 @@ func _redraw() -> void:
 	var hp_next := hp_cur + PlayerStats.HP_PER_CON * _pending_of("con")
 	var atk_next := atk_cur + PlayerStats.ATK_PER_STR * _pending_of("str")
 	var def_next := def_cur + PlayerStats.DEF_PER_CON * _pending_of("con")
-	var break_next := break_cur + PlayerStats.BREAK_EFFICIENCY_PER_DEX * _pending_of("dex")
+	var break_next := break_cur + PlayerStats.BREAK_EFFICIENCY_PER_EROSION * _pending_of("erosion")
 	_set_base_row("hp", hp_cur, hp_next)
 	_set_base_row("atk", atk_cur, atk_next)
 	_set_base_row("def", def_cur, def_next)

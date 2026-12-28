@@ -56,9 +56,9 @@ const GHOUL_STATS_PATH := "res://resource/enemies/ghoul.tres"
 const SCORPION_STATS_PATH := "res://resource/enemies/dune_scorpion.tres"
 const LEVEL_UP_COST_BASE := 45
 const LEVEL_UP_COST_STEP := 20
-const STAT_IDS := ["str", "dex", "con"]
+const STAT_IDS := ["str", "erosion", "con"]
 const STAT_LABELS := {
-	"str": "STRENGTH", "dex": "EROSION", "con": "CONSTITUTION",
+	"str": "STRENGTH", "erosion": "EROSION", "con": "CONSTITUTION",
 }
 ## Opening of a fresh journey: the Genesis 9:5 card on black, then the arrival
 ## cinematic in which the hunter walks up the southern processional way into
@@ -133,7 +133,7 @@ var _harvest_target: Node3D = null
 var _harvest_progress := 0.0
 var _blood := 0
 var _level := 1
-var _stats: Dictionary = {"str": 10, "dex": 10, "con": 10}
+var _stats: Dictionary = {"str": 10, "erosion": 10, "con": 10}
 var _checkpoint_rested := false
 var _rest_menu_open := false
 var _character_menu_restore_capture := true
@@ -629,7 +629,7 @@ func _update_desert(delta: float) -> void:
 # ---------------------------------------------------------------------------
 
 func _base_stats() -> Dictionary:
-	return {"str": 10, "dex": 10, "con": 10}
+	return {"str": 10, "erosion": 10, "con": 10}
 
 
 ## Pushes the soul level and D&D attributes into the hunter's PlayerStats
@@ -800,7 +800,7 @@ func _open_character_menu() -> void:
 		hud.set_lock_hint(false)
 	get_tree().paused = true
 	_apply_player_stats()
-	character_menu.open(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk)
+	character_menu.open(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency)
 
 
 func _close_character_menu_silent() -> void:
@@ -2809,6 +2809,8 @@ func _capture_ultimate_shots(dir: String) -> void:
 
 ## Screenshots of the character menu's four pages: 60_character, 61_weapon,
 ## 62_gear and 63_talents, each after its stage camera and stance settle, plus
+## 68_character_stat_sheet / 69_character_stat_sheet_tip with the Character
+## stat sheet overlay open and its Break Efficiency hover tooltip showing,
 ## 64_talents_detail / 65_talents_details with the passive medallion's panel
 ## expanded and switched to the DETAILS tab, and 66_talents_strike_about /
 ## 67_talents_strike_details with Hunter's Strike expanded on each tab.
@@ -2821,14 +2823,14 @@ func _capture_character_menu_shots(dir: String) -> void:
 	var saved_hp := player.hp
 	_level = 4
 	_blood = 118
-	_stats = {"str": 13, "dex": 12, "con": 11}
+	_stats = {"str": 13, "erosion": 12, "con": 11}
 	_apply_player_stats()
 	player.hp = 82.0
 	player.set_mouse_captured(false)
 	_close_rest_menu_silent()
 	_close_character_menu_silent()
 	get_tree().paused = false
-	character_menu.open(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk)
+	character_menu.open(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency)
 	get_tree().paused = true
 	var plan := [["60_character", 0], ["61_weapon", 1], ["62_gear", 2], ["63_talents", 3]]
 	for i in range(plan.size()):
@@ -2855,6 +2857,17 @@ func _capture_character_menu_shots(dir: String) -> void:
 	character_menu._set_detail_tab("details")
 	await get_tree().create_timer(0.25).timeout
 	await _save_shot(dir, "67_talents_strike_details")
+	# Character stat sheet overlay: Base Stats + Advanced Stats (Break Efficiency),
+	# then the same sheet with the info-circle hover tooltip showing.
+	character_menu.select_tab(0, true)
+	await get_tree().create_timer(0.35).timeout
+	character_menu._open_stat_sheet()
+	await _wait_frames(2)
+	await _save_shot(dir, "68_character_stat_sheet")
+	character_menu._on_break_info_hover(true)
+	await _wait_frames(2)
+	await _save_shot(dir, "69_character_stat_sheet_tip")
+	character_menu._close_stat_sheet(true)
 	character_menu.close(true)
 	get_tree().paused = false
 	_level = saved_level
@@ -3897,7 +3910,7 @@ func _run_charactertest() -> void:
 		await _wait_frames(2)
 		_level = 3
 		_blood = 95
-		_stats = {"str": 12, "dex": 11, "con": 10}
+		_stats = {"str": 12, "erosion": 11, "con": 10}
 		player.hp = 63.0
 		await _send_key(KEY_C)
 		if not character_menu.is_open() or not character_menu.visible:
@@ -3922,8 +3935,102 @@ func _run_charactertest() -> void:
 			failures.append("level chip reads '%s' instead of Lv. 3" % (character_menu._level_chip_label.text if character_menu._level_chip_label != null else "<null>"))
 		if not character_menu._cost_line.text.contains("85"):
 			failures.append("next offering cost is not 85 at level 3 ('%s')" % character_menu._cost_line.text)
-		if character_menu._vitality_label.text != "63 / 100":
-			failures.append("vitality readout is '%s' instead of 63 / 100" % character_menu._vitality_label.text)
+		# Core stat strip (HP / ATK / DEF / CRIT RATE / CRIT DMG) under the level
+		# card; clicking it opens the full stat sheet overlay.
+		var expect_tip := "The higher the character's break efficiency, the faster you build up the enemy's stun bar."
+		if character_menu._stat_strip == null:
+			failures.append("Character tab did not build the core stat strip")
+		else:
+			var strip_expect := {
+				"hp": "100",
+				"atk": "102",
+				"def": "0",
+				"crit_rate": "5.5%",
+				"crit_dmg": "150.0%",
+			}
+			if character_menu._stat_strip_labels.size() != 5:
+				failures.append("Character stat strip has %d cells instead of 5" % character_menu._stat_strip_labels.size())
+			for key in strip_expect:
+				if not character_menu._stat_strip_labels.has(key):
+					failures.append("Character stat strip is missing the '%s' cell" % key)
+				elif (character_menu._stat_strip_labels[key] as Label).text != str(strip_expect[key]):
+					failures.append("Character stat strip %s reads '%s' instead of %s" % [key, (character_menu._stat_strip_labels[key] as Label).text, str(strip_expect[key])])
+		if character_menu._stat_sheet == null or character_menu._stat_sheet.visible or character_menu._stat_sheet_open:
+			failures.append("stat sheet should start hidden / closed on the Character tab")
+		else:
+			# Clicking the stat strip opens the stat sheet overlay.
+			var strip_click := InputEventMouseButton.new()
+			strip_click.button_index = MOUSE_BUTTON_LEFT
+			strip_click.pressed = true
+			character_menu._stat_strip.gui_input.emit(strip_click)
+			if not character_menu._stat_sheet_open or not character_menu._stat_sheet.visible:
+				failures.append("clicking the Character stat strip did not open the stat sheet")
+			else:
+				if character_menu._stat_sheet_base_rows.size() != 5:
+					failures.append("stat sheet Base Stats listed %d rows instead of 5" % character_menu._stat_sheet_base_rows.size())
+				else:
+					var base_ids := ["hp", "atk", "def", "crit_rate", "crit_dmg"]
+					var base_labels := ["HP", "ATK", "DEF", "CRIT Rate", "CRIT DMG"]
+					var base_values := ["100", "102", "0", "5.5%", "150.0%"]
+					for bi in range(5):
+						var row: Dictionary = character_menu._stat_sheet_base_rows[bi]
+						if str(row["id"]) != base_ids[bi]:
+							failures.append("stat sheet Base Stats row %d id reads '%s' instead of '%s'" % [bi, str(row["id"]), base_ids[bi]])
+						if (row["label"] as Label).text != base_labels[bi]:
+							failures.append("stat sheet Base Stats row %d label reads '%s' instead of '%s'" % [bi, (row["label"] as Label).text, base_labels[bi]])
+						if (row["value"] as Label).text != base_values[bi]:
+							failures.append("stat sheet Base Stats row %d value reads '%s' instead of '%s'" % [bi, (row["value"] as Label).text, base_values[bi]])
+				if character_menu._stat_sheet_advanced_rows.size() != 1:
+					failures.append("stat sheet Advanced Stats listed %d rows instead of 1 (Break Efficiency only)" % character_menu._stat_sheet_advanced_rows.size())
+				else:
+					var adv: Dictionary = character_menu._stat_sheet_advanced_rows[0]
+					if str(adv["id"]) != "break" or (adv["label"] as Label).text != "Break Efficiency":
+						failures.append("stat sheet Advanced Stats row reads '%s' / '%s' instead of break / Break Efficiency" % [str(adv["id"]), (adv["label"] as Label).text])
+					if (adv["value"] as Label).text != "11":
+						failures.append("stat sheet Break Efficiency reads '%s' instead of 11" % (adv["value"] as Label).text)
+				if character_menu._break_info_button == null or character_menu._break_info_button.text != "i":
+					failures.append("Break Efficiency row has no circled 'i' info button")
+				else:
+					if character_menu._break_info_button.tooltip_text != expect_tip:
+						failures.append("Break Efficiency info tooltip_text reads '%s'" % character_menu._break_info_button.tooltip_text)
+					if character_menu._stat_sheet_tip == null or character_menu._stat_sheet_tip.visible:
+						failures.append("Break Efficiency tooltip should start hidden")
+					character_menu._break_info_button.mouse_entered.emit()
+					if character_menu._stat_sheet_tip == null or not character_menu._stat_sheet_tip.visible:
+						failures.append("hovering the Break Efficiency info button did not show the tooltip")
+					elif character_menu._stat_sheet_tip_label == null or character_menu._stat_sheet_tip_label.text != expect_tip:
+						failures.append("Break Efficiency tooltip text reads '%s' instead of the stun-bar explanation" % (character_menu._stat_sheet_tip_label.text if character_menu._stat_sheet_tip_label != null else "<null>"))
+					character_menu._break_info_button.mouse_exited.emit()
+					if character_menu._stat_sheet_tip != null and character_menu._stat_sheet_tip.visible:
+						failures.append("leaving the Break Efficiency info button did not hide the tooltip")
+			# Esc closes the stat sheet first, leaving the character menu open.
+			await _send_key(KEY_ESCAPE)
+			await _wait_frames(2)
+			if character_menu._stat_sheet_open or (character_menu._stat_sheet != null and character_menu._stat_sheet.visible):
+				failures.append("Esc did not close the stat sheet overlay")
+			if not character_menu.is_open():
+				failures.append("Esc while the stat sheet was open also closed the character menu")
+			# The "..." button reopens it and the close button dismisses it.
+			if character_menu._stat_strip_open_btn == null:
+				failures.append("stat strip is missing its '...' more button")
+			else:
+				character_menu._stat_strip_open_btn.pressed.emit()
+				if not character_menu._stat_sheet_open or not character_menu._stat_sheet.visible:
+					failures.append("the stat strip '...' button did not open the stat sheet")
+				if character_menu._stat_sheet_close_btn == null:
+					failures.append("stat sheet is missing its close button")
+				else:
+					character_menu._stat_sheet_close_btn.pressed.emit()
+				if character_menu._stat_sheet_open or character_menu._stat_sheet.visible:
+					failures.append("the stat sheet close button did not dismiss the overlay")
+				# Clicking the dimmed scrim outside the panel also dismisses it.
+				character_menu._open_stat_sheet()
+				var scrim_click := InputEventMouseButton.new()
+				scrim_click.button_index = MOUSE_BUTTON_LEFT
+				scrim_click.pressed = true
+				character_menu._stat_sheet.gui_input.emit(scrim_click)
+				if character_menu._stat_sheet_open or character_menu._stat_sheet.visible:
+					failures.append("clicking the stat sheet scrim did not dismiss the overlay")
 		if character_menu._stat_rows.size() != 3:
 			failures.append("Character tab listed %d attribute rows instead of 3" % character_menu._stat_rows.size())
 		else:
@@ -3952,7 +4059,7 @@ func _run_charactertest() -> void:
 			if absf(player.stats.break_efficiency - 11.0) > 0.001:
 				failures.append("Break Efficiency is %.2f instead of 11 from Erosion 11" % player.stats.break_efficiency)
 			if character_menu._break_efficiency_label == null or character_menu._break_efficiency_label.text != "11":
-				failures.append("Character tab Break Efficiency reads '%s' instead of 11" % (character_menu._break_efficiency_label.text if character_menu._break_efficiency_label != null else "<null>"))
+				failures.append("Stat sheet Break Efficiency reads '%s' instead of 11" % (character_menu._break_efficiency_label.text if character_menu._break_efficiency_label != null else "<null>"))
 			if absf(player.stats.crit_dmg - PlayerStats.BASE_CRIT_DMG) > 0.001:
 				failures.append("CRIT DMG is %.2f instead of %.2f" % [player.stats.crit_dmg, PlayerStats.BASE_CRIT_DMG])
 			if player.stats.level != 3:
@@ -3982,10 +4089,12 @@ func _run_charactertest() -> void:
 			if TalentArc.RANK_PILL_SELECTED_SIZE.x <= TalentArc.RANK_PILL_SIZE.x or TalentArc.RANK_PILL_SELECTED_SIZE.y <= TalentArc.RANK_PILL_SIZE.y or TalentArc.RANK_PILL_SELECTED_FONT <= TalentArc.RANK_PILL_FONT:
 				failures.append("selected rank pill is not bigger than the unselected pill")
 			for stat_id in CharacterMenu.STATS:
-				if ["str", "dex", "con"].find(str(stat_id["id"])) == -1:
+				if ["str", "erosion", "con"].find(str(stat_id["id"])) == -1:
 					failures.append("Character tab still lists removed attribute '%s'" % str(stat_id["id"]))
+			if str(CharacterMenu.STATS[1]["id"]) != "erosion" or str(CheckpointMenu.STATS[1]["id"]) != "erosion":
+				failures.append("Erosion attribute id is '%s' / '%s' instead of 'erosion'" % [str(CharacterMenu.STATS[1]["id"]), str(CheckpointMenu.STATS[1]["id"])])
 			for stat_id in CheckpointMenu.STATS:
-				if ["str", "dex", "con"].find(str(stat_id["id"])) == -1:
+				if ["str", "erosion", "con"].find(str(stat_id["id"])) == -1:
 					failures.append("Checkpoint menu still lists removed attribute '%s'" % str(stat_id["id"]))
 			var passive_desc := str(CharacterMenu.TALENTS[3]["desc"])
 			if passive_desc != "Hitting an enemy with the last round deals extra damage.":
@@ -4288,7 +4397,7 @@ func _run_charactertest() -> void:
 		await _wait_frames(2)
 		_level = 5
 		_blood = 200
-		_stats["dex"] = 12
+		_stats["erosion"] = 12
 		await _send_key(KEY_C)
 		if not character_menu.is_open():
 			failures.append("C did not reopen the character menu after the pause check")
@@ -4297,6 +4406,10 @@ func _run_charactertest() -> void:
 				failures.append("reopened character menu did not refresh level / blood (%s / %s)" % [character_menu._level_big_label.text, character_menu._blood_big_label.text])
 			if not character_menu._cost_line.text.contains("125"):
 				failures.append("level 5 offering cost is not 125 ('%s')" % character_menu._cost_line.text)
+			if character_menu._stat_strip_labels.has("crit_rate") and (character_menu._stat_strip_labels["crit_rate"] as Label).text != "6.0%":
+				failures.append("reopened stat strip CRIT RATE reads '%s' instead of 6.0%% at Erosion 12" % (character_menu._stat_strip_labels["crit_rate"] as Label).text)
+			if character_menu._break_efficiency_label == null or character_menu._break_efficiency_label.text != "12":
+				failures.append("reopened stat sheet Break Efficiency reads '%s' instead of 12 at Erosion 12" % (character_menu._break_efficiency_label.text if character_menu._break_efficiency_label != null else "<null>"))
 			if character_menu._selected_talent != -1 or character_menu._detail_open or (character_menu._talent_arc != null and character_menu._talent_arc.selected_index != -1):
 				failures.append("reopening the character menu did not reset the talent arc / detail selection")
 			if character_menu._talent_arc != null and character_menu._talent_arc.visible:
@@ -4317,7 +4430,7 @@ func _run_charactertest() -> void:
 	_restore_file_bytes(SaveSystem.SAVE_PATH, save_backup)
 	_restore_file_bytes(GameSettings.SETTINGS_PATH, settings_backup)
 	if failures.is_empty():
-		print("[charactertest] PASS - C opens the character menu over a paused world; Character shows live level, blood, offering cost, vitality and the three D&D attributes (STR / ERO / CON) with modifiers plus PlayerStats ATK/HP/DEF/CRIT totals; Weapon shows ATK-scaled strike damage; the stage mirrors the PS2Post PSX filter (shader, tuning, F2 live toggle) on its own viewport while the menu stays crisp; D / buttons / 1-4 / A / arrows switch tabs and the 3D stage changes stance, sword visibility and eases to a new camera rig; Talents clears the left column, centres the zoomed-out camera above the hunter and curves the four ornate talent medallions (Hunter's Strike / Basic Attack, E skill, Q ultimate, last-shot passive) beneath him, with the detail panel showing Lv. and opening only on click, swapping ABOUT / DETAILS (Basic Attack explains the five strikes and Ammunition rules and DETAILS lists only the five strike DMG percentages), collapsing on re-click or background click, and W / S moving only the highlight; Esc and C close cleanly; title and pause screens block it")
+		print("[charactertest] PASS - C opens the character menu over a paused world; Character shows live level, blood, offering cost, the HP / ATK / DEF / CRIT RATE / CRIT DMG stat strip and the three D&D attributes (STR / ERO / CON) with modifiers plus PlayerStats ATK/HP/DEF/CRIT totals; clicking the strip opens the stat sheet overlay with Base Stats (HP / ATK / DEF / CRIT Rate / CRIT DMG) and Advanced Stats (Break Efficiency only) with a circled i whose hover tooltip explains the break meter, closed by Esc / close button / scrim; Weapon shows ATK-scaled strike damage; the stage mirrors the PS2Post PSX filter (shader, tuning, F2 live toggle) on its own viewport while the menu stays crisp; D / buttons / 1-4 / A / arrows switch tabs and the 3D stage changes stance, sword visibility and eases to a new camera rig; Talents clears the left column, centres the zoomed-out camera above the hunter and curves the four ornate talent medallions (Hunter's Strike / Basic Attack, E skill, Q ultimate, last-shot passive) beneath him, with the detail panel showing Lv. and opening only on click, swapping ABOUT / DETAILS (Basic Attack explains the five strikes and Ammunition rules and DETAILS lists only the five strike DMG percentages), collapsing on re-click or background click, and W / S moving only the highlight; Esc and C close cleanly; title and pause screens block it")
 		await _quit_clean(0)
 	else:
 		for f in failures:
@@ -6374,17 +6487,17 @@ func _run_deserttest() -> void:
 	if rest_menu._base_rows["atk"]["preview"].get_theme_color("font_color") == CheckpointMenu.C_BLUE or rest_menu._base_rows["hp"]["preview"].get_theme_color("font_color") == CheckpointMenu.C_BLUE or rest_menu._base_rows["def"]["preview"].get_theme_color("font_color") == CheckpointMenu.C_BLUE:
 		failures.append("Erosion allocation highlighted unchanged base stats blue")
 	rest_menu._request_level_up()
-	if _level != 2 or int(_stats.get("dex", 0)) != 11 or _blood != 0:
-		failures.append("offering blood did not raise Erosion/level (level=%d dex=%d blood=%d)" % [_level, int(_stats.get("dex", 0)), _blood])
+	if _level != 2 or int(_stats.get("erosion", 0)) != 11 or _blood != 0:
+		failures.append("offering blood did not raise Erosion/level (level=%d erosion=%d blood=%d)" % [_level, int(_stats.get("erosion", 0)), _blood])
 	for stat_id in ["str", "con"]:
 		if int(_stats.get(stat_id, 0)) != 10:
 			failures.append("offering Erosion changed %s unexpectedly" % stat_id)
 	if absf(player.stats.atk - PlayerStats.REFERENCE_ATK) > 0.01 or absf(player.stats.hp - 100.0) > 0.01 or absf(player.max_hp - 100.0) > 0.01:
 		failures.append("Erosion level-up changed ATK/HP (atk %.2f, hp %.2f, max %.2f)" % [player.stats.atk, player.stats.hp, player.max_hp])
-	if absf(player.stats.crit_rate - (PlayerStats.BASE_CRIT_RATE + PlayerStats.CRIT_RATE_PER_DEX)) > 0.0001:
-		failures.append("Erosion 11 did not raise CRIT Rate to %.4f (got %.4f)" % [PlayerStats.BASE_CRIT_RATE + PlayerStats.CRIT_RATE_PER_DEX, player.stats.crit_rate])
-	if absf(player.stats.break_efficiency - (PlayerStats.BASE_BREAK_EFFICIENCY + PlayerStats.BREAK_EFFICIENCY_PER_DEX)) > 0.0001:
-		failures.append("Erosion 11 did not raise Break Efficiency to %.1f (got %.2f)" % [PlayerStats.BASE_BREAK_EFFICIENCY + PlayerStats.BREAK_EFFICIENCY_PER_DEX, player.stats.break_efficiency])
+	if absf(player.stats.crit_rate - (PlayerStats.BASE_CRIT_RATE + PlayerStats.CRIT_RATE_PER_EROSION)) > 0.0001:
+		failures.append("Erosion 11 did not raise CRIT Rate to %.4f (got %.4f)" % [PlayerStats.BASE_CRIT_RATE + PlayerStats.CRIT_RATE_PER_EROSION, player.stats.crit_rate])
+	if absf(player.stats.break_efficiency - (PlayerStats.BASE_BREAK_EFFICIENCY + PlayerStats.BREAK_EFFICIENCY_PER_EROSION)) > 0.0001:
+		failures.append("Erosion 11 did not raise Break Efficiency to %.1f (got %.2f)" % [PlayerStats.BASE_BREAK_EFFICIENCY + PlayerStats.BREAK_EFFICIENCY_PER_EROSION, player.stats.break_efficiency])
 	if rest_menu._break_label.text != "11" or rest_menu._base_rows["break"]["preview"].get_theme_color("font_color") == CheckpointMenu.C_BLUE:
 		failures.append("upgrade menu Break Efficiency did not refresh to 11 / clear the blue preview after Confirm")
 	if player.stats.level != 2:
@@ -6404,7 +6517,7 @@ func _run_deserttest() -> void:
 	if not hud.felled_label.text.contains("EROSION"):
 		failures.append("level-up note did not name EROSION ('%s')" % hud.felled_label.text)
 	rest_menu._request_level_up()
-	if _level != 2 or int(_stats.get("dex", 0)) != 11:
+	if _level != 2 or int(_stats.get("erosion", 0)) != 11:
 		failures.append("offering succeeded without enough blood")
 	await _send_key(KEY_ESCAPE)
 	if _rest_menu_open or rest_menu.is_open():
@@ -6432,7 +6545,7 @@ func _run_deserttest() -> void:
 		if not is_instance_valid(s) or not s.is_buried() or s.hp < DesertScorpion.MAX_HP - 0.01:
 			failures.append("death did not respawn scorpions fresh")
 			break
-	if _level != 2 or int(_stats.get("dex", 0)) != 11 or _blood != 0:
+	if _level != 2 or int(_stats.get("erosion", 0)) != 11 or _blood != 0:
 		failures.append("death did not preserve the hunter's level/stats")
 	player.restore_full_health()
 
@@ -6568,7 +6681,7 @@ func _run_deserttest() -> void:
 		if int(desert_snap.get("level", 0)) != 2:
 			failures.append("desert save did not record the raised level (%s)" % str(desert_snap.get("level", null)))
 		var snap_stats: Variant = desert_snap.get("stats", null)
-		if not (snap_stats is Dictionary) or int((snap_stats as Dictionary).get("dex", 0)) != 11:
+		if not (snap_stats is Dictionary) or int((snap_stats as Dictionary).get("erosion", 0)) != 11:
 			failures.append("desert save did not record the raised EROSION stat (%s)" % str(snap_stats))
 		if not bool(desert_snap.get("checkpoint_rested", false)):
 			failures.append("desert save did not record the rested checkpoint")
@@ -6605,7 +6718,7 @@ func _run_deserttest() -> void:
 		failures.append("cathedral load did not restore the hunter (hp=%.1f pos=%s)" % [player.hp, str(player.global_position)])
 	if _ending_started or _cutscene_running:
 		failures.append("cathedral load left the story running")
-	if _blood != 0 or _level != 1 or int(_stats.get("dex", 0)) != 10 or _checkpoint_rested:
+	if _blood != 0 or _level != 1 or int(_stats.get("erosion", 0)) != 10 or _checkpoint_rested:
 		failures.append("cathedral load did not clear the Pale Shore progression")
 	if player.stats.level != 1:
 		failures.append("cathedral load did not reset PlayerStats level to 1 (got %d)" % player.stats.level)
@@ -6628,8 +6741,8 @@ func _run_deserttest() -> void:
 		failures.append("desert load did not restore the desert fall threshold")
 	if absf(player.hp - 66.0) > 0.01 or player.global_position.distance_to(save_pos) > 0.8:
 		failures.append("desert load did not restore the hunter (hp=%.1f pos=%s)" % [player.hp, str(player.global_position)])
-	if _blood != DesertScorpion.BLOOD_REWARD or _level != 2 or int(_stats.get("dex", 0)) != 11 or not _checkpoint_rested:
-		failures.append("desert load did not restore progression (blood=%d level=%d dex=%d rested=%s)" % [_blood, _level, int(_stats.get("dex", 0)), str(_checkpoint_rested)])
+	if _blood != DesertScorpion.BLOOD_REWARD or _level != 2 or int(_stats.get("erosion", 0)) != 11 or not _checkpoint_rested:
+		failures.append("desert load did not restore progression (blood=%d level=%d erosion=%d rested=%s)" % [_blood, _level, int(_stats.get("erosion", 0)), str(_checkpoint_rested)])
 	if player.stats.level != 2:
 		failures.append("desert load did not restore PlayerStats level 2 (got %d)" % player.stats.level)
 	if not hud.progress_label.visible or not hud.progress_label.text.contains("LEVEL 2") or not hud.progress_label.text.contains("BLOOD %d" % DesertScorpion.BLOOD_REWARD):
