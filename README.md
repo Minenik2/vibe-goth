@@ -56,7 +56,7 @@ and **A** / **Left** (or **<**) removes one, so several points can be spread acr
 before committing. Queued gains and the **Base Stats** they raise highlight blue. **Enter**,
 **F**, **Space** or the **Confirm** button spends the total blood for every queued point. The
 left panel shows **Level**, **Blood Held** and **Blood Needed** over the three attributes
-(Strength, Dexterity, Constitution), while the right **Base Stats** panel previews the live
+(Strength, Erosion, Constitution), while the right **Base Stats** panel previews the live
 **HP**, **ATK**, **DEF** and **Break Efficiency** totals. **Esc**, **Tab** or the **Finish**
 button (beside **Confirm**) closes the screen.
 
@@ -133,7 +133,7 @@ like *Zenless Zone Zero*: the new page fades in with a brief gold flash, the sta
 - **CHARACTER** — relaxed three-quarter stance, greatsword sheathed on the back, the moon
   behind his shoulder. The page shows soul level, banked blood and a bar toward the next
   offering cost (`45 + (level − 1) × 20`), current **vitality** (drawn from HP), and the
-  three **D&D ability scores** — **STR**, **DEX**, **CON** — each with its score and modifier
+  three **D&D ability scores** — **STR**, **ERO** (Erosion), **CON** — each with its score and modifier
   (`floor((score − 10) / 2)`). **W** / **S**, hovering or clicking a row selects an attribute
   and its description panel updates (highlighted with a gold bar). The attributes feed the
   hunter's `PlayerStats` resource (`scripts/player_stats.gd`): **ATK = base + bonus**
@@ -141,8 +141,8 @@ like *Zenless Zone Zero*: the new page fades in with a brief gold flash, the sta
   maximum vitality), **DEF = base + bonus** (CON adds bonus DEF; defense uses hyperbolic
   scaling - atk × (C / (C + DEF)), with C = 100 editable as `EnemyStats.DEFENSE_C` in
   `scripts/enemy_stats.gd`: DEF 0 takes full damage, DEF 100 halves it, and mitigation never
-  reaches 100%), **CRIT Rate** (DEX adds 0.5% per point above 10), **CRIT DMG** (×1.5) and
-  **Break Efficiency** (starts at 10; DEX adds +1 per point above 10). The Character page also
+  reaches 100%), **CRIT Rate** (Erosion adds 0.5% per point above 10), **CRIT DMG** (×1.5) and
+  **Break Efficiency** (starts at 10; Erosion adds +1 per point above 10). The Character page also
   lists Break Efficiency beneath the three ability scores. All start at base ATK 100 / HP 100 /
   DEF 0 / CRIT Rate 5% / CRIT DMG 150% / Break Efficiency 10, so the starting hunter has the
   familiar 100 vitality and 14 / 17 / 21 / 26 / 34 base strike damage.
@@ -229,7 +229,7 @@ Save slots live in the main and pause menus (not in Options) and are stored toge
   post, facing and buried/emerged state, whether the ghoul was felled, whether the ruin was
   found and the stranger spoken to, the state of Chaythe's doors (open, sealed, or the pending
   unlock after the kill), whether the Vigil Flame was rested at (the shore respawn point), the
-  hunter's blood, level and D&D attributes (STR / DEX / CON), parked relic flags, collected count and play time.
+  hunter's blood, level and D&D attributes (STR / ERO / CON), parked relic flags, collected count and play time.
   Its summary looks like *The doors of Chaythe stand open · 04:12* or *The Pale Shore · the
   ruin lies beyond the dunes · 06:30*.
 - Loading closes the menu, restores the saved world exactly (reopening or re-sealing the
@@ -296,7 +296,7 @@ reads **FIND THE RUIN**.
   ghoul; bosses award blood on death and cannot be drained). Landed sword and handgun blows also
   flash the gothic hitmarker at centre screen. At the
   Vigil Flame, spend banked blood to raise attributes by +1 each — **STR** (adds 1 ATK),
-  **DEX** (adds 0.5% CRIT Rate and 1 Break Efficiency) or **CON** (adds 5 HP and 1 DEF) (all
+  **Erosion** (adds 0.5% CRIT Rate and 1 Break Efficiency) or **CON** (adds 5 HP and 1 DEF) (all
   start at 10, with the bonuses of `PlayerStats`). Queue points before committing with **D** / **Right** (or the **>**
   chevron) to add and **A** / **Left** (or **<**) to remove, spreading them across attributes if
   you like; every queued point raises the level by 1. The Level Up screen shows
@@ -394,7 +394,7 @@ Break Efficiency (`dealt × BREAK_GAIN_PER_DAMAGE × (break_efficiency / 10)`, w
 default **100**), the meter resets and the enemy is **stunned for 1 second** and left
 **vulnerable for 5 seconds**, taking **1.5×** damage for the whole window (the 1-second stun
 overlaps the 5-second vulnerability). The break meter stays empty and does not build while the
-enemy is stunned or vulnerable. Break Efficiency starts at **10** and rises by **+1 per DEX
+enemy is stunned or vulnerable. Break Efficiency starts at **10** and rises by **+1 per Erosion
 point above 10**; the break stun length, vulnerability length, damage multiplier and base gain
 rate live in `EnemyStats` (`BREAK_STUN_TIME`, `VULNERABLE_TIME`, `VULNERABLE_DAMAGE_MULT`) and
 `PlayerStats` (`BREAK_GAIN_PER_DAMAGE`).
@@ -591,7 +591,8 @@ Combat constants live at the top of their scripts:
   `HP_PER_CON = 5`, `DEF_PER_CON = 1`, `CRIT_RATE_PER_DEX = 0.005`,
   `BREAK_EFFICIENCY_PER_DEX = 1`, `BASE_BREAK_EFFICIENCY = 10`, `BREAK_GAIN_PER_DAMAGE = 1`,
   `REFERENCE_ATK = 100`). `PlayerStats.break_gain(dealt, break_efficiency)` returns the break
-  meter added by a hit.
+  meter added by a hit. Erosion is displayed in the UI as ERO / Erosion but keeps the legacy
+  `dex` attribute id (and `*_PER_DEX` constant names) so existing saves and tests stay compatible.
 - `scripts/enemy_stats.gd` — `EnemyStats` resource shared by every enemy: editable `display_name`,
   `felled`, `boss`, `max_hp`, `def`, `break_threshold` (default 100), `attack`, `heavy_attack`,
   `blood_reward` and `scale`, plus `DEFENSE_C := 100.0` (the hyperbolic defense constant C),
@@ -603,7 +604,7 @@ Combat constants live at the top of their scripts:
 - `scripts/main.gd` — `RELICS_ENABLED` (parked relic hunt), `GATE_UNLOCK_DELAY` (pause
   between the ghoul's death and the gate opening), `HARVEST_DURATION` / `HARVEST_RANGE`
   (holding absorb beside a husk), `CHECKPOINT_RANGE` / `CHECKPOINT_HEIGHT` (Vigil Flame
-  interaction), `STAT_IDS` / `STAT_LABELS` (the three D&D attributes STR / DEX / CON) and
+  interaction), `STAT_IDS` / `STAT_LABELS` (the three D&D attributes STR / ERO / CON) and
   `_level_up_cost()` (`45 + (level - 1) × 20`).
 - `scripts/scorpion.gd` — `DesertScorpion`; fallback `BLOOD_REWARD` / `MAX_HP` constants and
   attack wind-ups/timings. Live HP, attack damage, DEF and blood reward come from
@@ -915,7 +916,7 @@ scripts/
                        its own environment/lights, spawn and scorpion spots
   checkpoint_menu.gd   CheckpointMenu: the Vigil Flame's Level Up overlay - Level / Blood
                        Held / Blood Needed ledger and the three attribute rows (Strength /
-                       Dexterity / Constitution) on the left, live Base Stats (HP / ATK /
+                       Erosion / Constitution) on the left, live Base Stats (HP / ATK /
                        DEF / Break Efficiency) on the right, with preview arrows, A / D / arrow-key and clickable
                        chevron point allocation, multi-point blue highlighting, Confirm and
                        Finish buttons, keyboard / mouse selection, offer/refuse state and close
@@ -928,7 +929,7 @@ scripts/
                        attire and the Talents overlay (full-screen arc + on-click slide-in
                        detail panel)
   player_stats.gd      PlayerStats: hunter combat resource - soul level, base / bonus ATK,
-                       HP, DEF, CRIT Rate, CRIT DMG and Break Efficiency, fed by STR / DEX /
+                       HP, DEF, CRIT Rate, CRIT DMG and Break Efficiency, fed by STR / Erosion /
                        CON; supplies the maximum vitality, five-hit ATK scaling and break
                        meter gain
   talent_arc.gd        TalentArc: procedural ink-wing crescent of four spiked-ring skill
@@ -1128,7 +1129,7 @@ godot.exe --headless --path . -- --startuptest
 # Character menu test: blocks C over the title screen and pause menu, opens the
 # menu with C in play (paused tree, locked hunter, freed cursor, pause menu
 # locked) and checks the live record on the Character page (level 3 / 95 blood
-# / 85 cost, vitality 63 / 100, three attribute rows STR 12 +1 / DEX 11 +0 /
+# / 85 cost, vitality 63 / 100, three attribute rows STR 12 +1 / ERO 11 +0 /
 # CON 10 +0, PlayerStats level 3 and ATK/HP/DEF/CRIT/Break Efficiency totals, ATK-scaled strike damage,
 # Basic Attack ABOUT copy / header, ATK-scaled Weapon page damage, unlocked
 # Cleaver's Might, locked Quickened Step 11 / 12), that the stage PSX pass uses shaders/ps2.gdshader
@@ -1179,7 +1180,7 @@ godot.exe --headless --path . -- --guntest
 # slays one, verifies no felled/slain note was written and that the husk persists;
 # holds the absorb binding beside the husk (crimson drain FX into the left hand,
 # husk dissolve, +45 blood); rests at the Vigil Flame (heal, checkpoint, all
-# scorpions reset buried, Level Up menu with Break Efficiency preview), buys DEX +1 / level 2
+# scorpions reset buried, Level Up menu with Break Efficiency preview), buys Erosion +1 / level 2
 # (raising CRIT Rate and Break Efficiency to 11), confirms Esc
 # closes the menu, and verifies death returns to the flame with enemies reset;
 # checks the ruin threshold, the stranger's interact prompt, the Dialogue Manager
@@ -1220,7 +1221,7 @@ godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=star
 # (passive medallion clicked, detail panel expanded on ABOUT) and
 # 65_talents_details (panel switched to DETAILS), then 66_talents_strike_about
 # and 67_talents_strike_details (Basic Attack ABOUT / DMG percentages) –
-# at showcase level 4 / 118 blood / mixed attributes (STR 13, DEX 12, CON 11,
+# at showcase level 4 / 118 blood / mixed attributes (STR 13, ERO 12, CON 11,
 # ATK 115, HP 110). Included at the end of
 # the default full run too.
 godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=character_menu

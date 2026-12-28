@@ -27,7 +27,7 @@ const C_BLUE_BG := Color(0.07, 0.13, 0.25, 0.58)
 
 const STATS := [
 	{"id": "str", "abbr": "STR", "name": "STRENGTH", "title": "Strength", "desc": "Raw might. The arm that carries the greatsword."},
-	{"id": "dex", "abbr": "DEX", "name": "DEXTERITY", "title": "Dexterity", "desc": "Grace under the blade. A steadier hand, a quicker step, and a keener eye for breaking an enemy's guard."},
+	{"id": "dex", "abbr": "ERO", "name": "EROSION", "title": "Erosion", "desc": "A corroding touch. A keener eye for weak points, raising CRIT Rate and Break Efficiency."},
 	{"id": "con", "abbr": "CON", "name": "CONSTITUTION", "title": "Constitution", "desc": "The body's stubbornness. Endure what would break lesser men."},
 ]
 

@@ -4,7 +4,7 @@ extends CanvasLayer
 ## by default). A dedicated 3D stage renders the hunter on the right side of
 ## the screen against a blood-moon apse while the left column carries the
 ## hunter's record: soul level, banked blood, vitality and the three D&D-style
-## attributes (STR / DEX / CON), plus weapon, gear and talent pages.
+## attributes (STR / ERO / CON), plus weapon, gear and talent pages.
 ##
 ## The top tab bar (CHARACTER / WEAPON / GEAR / TALENTS) is clickable or driven
 ## with A / D: switching tabs smoothly orbits and re-frames the stage camera,
@@ -40,7 +40,7 @@ const TAB_RIGS := [
 
 const STATS := [
 	{"id": "str", "abbr": "STR", "name": "STRENGTH", "desc": "Raw might. The arm that carries the greatsword."},
-	{"id": "dex", "abbr": "DEX", "name": "DEXTERITY", "desc": "Grace under the blade. A steadier hand, a quicker step, and a keener eye for breaking an enemy's guard."},
+	{"id": "dex", "abbr": "ERO", "name": "EROSION", "desc": "A corroding touch. A keener eye for weak points, raising CRIT Rate and Break Efficiency."},
 	{"id": "con", "abbr": "CON", "name": "CONSTITUTION", "desc": "The body's stubbornness. Endure what would break lesser men."},
 ]
 
@@ -1155,7 +1155,7 @@ func _build_character_page() -> VBoxContainer:
 		page.add_child(row)
 		_stat_rows.append({"panel": row, "value": val, "mod": mod})
 
-	# Derived base stat fed by DEX.
+	# Derived base stat fed by Erosion.
 	var break_panel := _panel_box(16, 9)
 	page.add_child(break_panel)
 	var break_h := HBoxContainer.new()

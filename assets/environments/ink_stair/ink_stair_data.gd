@@ -132,6 +132,6 @@ const RESTED_NOTE := "THE VIGIL CANDLE  ·  RESTED"
 const STAT_IDS := ["str", "dex", "con"]
 const STAT_LABELS := {
 	"str": "STRENGTH",
-	"dex": "DEXTERITY",
+	"dex": "EROSION",
 	"con": "CONSTITUTION",
 }

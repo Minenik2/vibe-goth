@@ -58,7 +58,7 @@ const LEVEL_UP_COST_BASE := 45
 const LEVEL_UP_COST_STEP := 20
 const STAT_IDS := ["str", "dex", "con"]
 const STAT_LABELS := {
-	"str": "STRENGTH", "dex": "DEXTERITY", "con": "CONSTITUTION",
+	"str": "STRENGTH", "dex": "EROSION", "con": "CONSTITUTION",
 }
 ## Opening of a fresh journey: the Genesis 9:5 card on black, then the arrival
 ## cinematic in which the hunter walks up the southern processional way into
@@ -634,7 +634,7 @@ func _base_stats() -> Dictionary:
 
 ## Pushes the soul level and D&D attributes into the hunter's PlayerStats
 ## resource so bonus ATK / HP / DEF / CRIT (and the vitality total) follow
-## STR / CON / DEX.
+## STR / CON / Erosion.
 func _apply_player_stats() -> void:
 	if is_instance_valid(player):
 		player.stats.level = maxi(1, _level)
@@ -3937,7 +3937,7 @@ func _run_charactertest() -> void:
 				failures.append("Constitution row shows %s / %s instead of 10 / +0" % [con_val, con_mod])
 		# PlayerStats: ATK = base + bonus, HP = base + bonus, DEF = base + bonus,
 		# CRIT Rate / CRIT DMG, fed by the three attributes (STR -> ATK,
-		# CON -> HP / DEF, DEX -> CRIT Rate).
+		# CON -> HP / DEF, Erosion -> CRIT Rate / Break Efficiency).
 		if player.stats == null:
 			failures.append("hunter has no PlayerStats resource")
 		else:
@@ -3948,9 +3948,9 @@ func _run_charactertest() -> void:
 			if absf(player.stats.def - (player.stats.base_def + player.stats.bonus_def)) > 0.001:
 				failures.append("DEF is not base + bonus")
 			if absf(player.stats.crit_rate - 0.055) > 0.0001:
-				failures.append("CRIT Rate is %.4f instead of 0.055 from DEX 11" % player.stats.crit_rate)
+				failures.append("CRIT Rate is %.4f instead of 0.055 from Erosion 11" % player.stats.crit_rate)
 			if absf(player.stats.break_efficiency - 11.0) > 0.001:
-				failures.append("Break Efficiency is %.2f instead of 11 from DEX 11" % player.stats.break_efficiency)
+				failures.append("Break Efficiency is %.2f instead of 11 from Erosion 11" % player.stats.break_efficiency)
 			if character_menu._break_efficiency_label == null or character_menu._break_efficiency_label.text != "11":
 				failures.append("Character tab Break Efficiency reads '%s' instead of 11" % (character_menu._break_efficiency_label.text if character_menu._break_efficiency_label != null else "<null>"))
 			if absf(player.stats.crit_dmg - PlayerStats.BASE_CRIT_DMG) > 0.001:
@@ -4317,7 +4317,7 @@ func _run_charactertest() -> void:
 	_restore_file_bytes(SaveSystem.SAVE_PATH, save_backup)
 	_restore_file_bytes(GameSettings.SETTINGS_PATH, settings_backup)
 	if failures.is_empty():
-		print("[charactertest] PASS - C opens the character menu over a paused world; Character shows live level, blood, offering cost, vitality and the three D&D attributes (STR / DEX / CON) with modifiers plus PlayerStats ATK/HP/DEF/CRIT totals; Weapon shows ATK-scaled strike damage; the stage mirrors the PS2Post PSX filter (shader, tuning, F2 live toggle) on its own viewport while the menu stays crisp; D / buttons / 1-4 / A / arrows switch tabs and the 3D stage changes stance, sword visibility and eases to a new camera rig; Talents clears the left column, centres the zoomed-out camera above the hunter and curves the four ornate talent medallions (Hunter's Strike / Basic Attack, E skill, Q ultimate, last-shot passive) beneath him, with the detail panel showing Lv. and opening only on click, swapping ABOUT / DETAILS (Basic Attack explains the five strikes and Ammunition rules and DETAILS lists only the five strike DMG percentages), collapsing on re-click or background click, and W / S moving only the highlight; Esc and C close cleanly; title and pause screens block it")
+		print("[charactertest] PASS - C opens the character menu over a paused world; Character shows live level, blood, offering cost, vitality and the three D&D attributes (STR / ERO / CON) with modifiers plus PlayerStats ATK/HP/DEF/CRIT totals; Weapon shows ATK-scaled strike damage; the stage mirrors the PS2Post PSX filter (shader, tuning, F2 live toggle) on its own viewport while the menu stays crisp; D / buttons / 1-4 / A / arrows switch tabs and the 3D stage changes stance, sword visibility and eases to a new camera rig; Talents clears the left column, centres the zoomed-out camera above the hunter and curves the four ornate talent medallions (Hunter's Strike / Basic Attack, E skill, Q ultimate, last-shot passive) beneath him, with the detail panel showing Lv. and opening only on click, swapping ABOUT / DETAILS (Basic Attack explains the five strikes and Ammunition rules and DETAILS lists only the five strike DMG percentages), collapsing on re-click or background click, and W / S moving only the highlight; Esc and C close cleanly; title and pause screens block it")
 		await _quit_clean(0)
 	else:
 		for f in failures:
@@ -6355,36 +6355,36 @@ func _run_deserttest() -> void:
 	rest_menu._rows[2]["chev_l"].pressed.emit()
 	if rest_menu._rows[2]["preview"].text != "10" or rest_menu._hp_preview.text != "100" or rest_menu._def_preview.text != "0":
 		failures.append("CON left chevron did not remove the queued point")
-	# Queue DEXTERITY (index 1) with the Right arrow key, remove it with Left,
+	# Queue Erosion (index 1) with the Right arrow key, remove it with Left,
 	# then queue it again via its right chevron: 45 blood buys level 2.
 	rest_menu._select(1)
 	if rest_menu._selected != 1:
-		failures.append("checkpoint menu could not select DEXTERITY")
+		failures.append("checkpoint menu could not select Erosion")
 	await _send_key(KEY_RIGHT)
 	if rest_menu._rows[1]["preview"].text != "11" or rest_menu._blood_preview.text != "0" or rest_menu._cost_label.text != "45":
-		failures.append("Right arrow did not queue a DEX point (DEX %s, blood %s, needed %s)" % [rest_menu._rows[1]["preview"].text, rest_menu._blood_preview.text, rest_menu._cost_label.text])
+		failures.append("Right arrow did not queue an Erosion point (ERO %s, blood %s, needed %s)" % [rest_menu._rows[1]["preview"].text, rest_menu._blood_preview.text, rest_menu._cost_label.text])
 	await _send_key(KEY_LEFT)
 	if rest_menu._rows[1]["preview"].text != "10" or rest_menu._blood_preview.text != "45" or rest_menu._cost_label.text != "45":
-		failures.append("Left arrow did not remove the queued DEX point (DEX %s, blood %s, needed %s)" % [rest_menu._rows[1]["preview"].text, rest_menu._blood_preview.text, rest_menu._cost_label.text])
+		failures.append("Left arrow did not remove the queued Erosion point (ERO %s, blood %s, needed %s)" % [rest_menu._rows[1]["preview"].text, rest_menu._blood_preview.text, rest_menu._cost_label.text])
 	rest_menu._rows[1]["chev_r"].pressed.emit()
 	if rest_menu._rows[1]["preview"].text != "11" or rest_menu._hp_preview.text != "100" or rest_menu._atk_preview.text != "100" or rest_menu._def_preview.text != "0" or rest_menu._break_preview.text != "11":
-		failures.append("DEX preview should show DEX 11 / Break Efficiency 11 and leave base HP / ATK / DEF unchanged")
+		failures.append("Erosion preview should show ERO 11 / Break Efficiency 11 and leave base HP / ATK / DEF unchanged")
 	if rest_menu._base_rows["break"]["preview"].get_theme_color("font_color") != CheckpointMenu.C_BLUE:
-		failures.append("DEX allocation did not highlight the increased Break Efficiency blue")
+		failures.append("Erosion allocation did not highlight the increased Break Efficiency blue")
 	if rest_menu._base_rows["atk"]["preview"].get_theme_color("font_color") == CheckpointMenu.C_BLUE or rest_menu._base_rows["hp"]["preview"].get_theme_color("font_color") == CheckpointMenu.C_BLUE or rest_menu._base_rows["def"]["preview"].get_theme_color("font_color") == CheckpointMenu.C_BLUE:
-		failures.append("DEX allocation highlighted unchanged base stats blue")
+		failures.append("Erosion allocation highlighted unchanged base stats blue")
 	rest_menu._request_level_up()
 	if _level != 2 or int(_stats.get("dex", 0)) != 11 or _blood != 0:
-		failures.append("offering blood did not raise DEX/level (level=%d dex=%d blood=%d)" % [_level, int(_stats.get("dex", 0)), _blood])
+		failures.append("offering blood did not raise Erosion/level (level=%d dex=%d blood=%d)" % [_level, int(_stats.get("dex", 0)), _blood])
 	for stat_id in ["str", "con"]:
 		if int(_stats.get(stat_id, 0)) != 10:
-			failures.append("offering DEX changed %s unexpectedly" % stat_id)
+			failures.append("offering Erosion changed %s unexpectedly" % stat_id)
 	if absf(player.stats.atk - PlayerStats.REFERENCE_ATK) > 0.01 or absf(player.stats.hp - 100.0) > 0.01 or absf(player.max_hp - 100.0) > 0.01:
-		failures.append("DEX level-up changed ATK/HP (atk %.2f, hp %.2f, max %.2f)" % [player.stats.atk, player.stats.hp, player.max_hp])
+		failures.append("Erosion level-up changed ATK/HP (atk %.2f, hp %.2f, max %.2f)" % [player.stats.atk, player.stats.hp, player.max_hp])
 	if absf(player.stats.crit_rate - (PlayerStats.BASE_CRIT_RATE + PlayerStats.CRIT_RATE_PER_DEX)) > 0.0001:
-		failures.append("DEX 11 did not raise CRIT Rate to %.4f (got %.4f)" % [PlayerStats.BASE_CRIT_RATE + PlayerStats.CRIT_RATE_PER_DEX, player.stats.crit_rate])
+		failures.append("Erosion 11 did not raise CRIT Rate to %.4f (got %.4f)" % [PlayerStats.BASE_CRIT_RATE + PlayerStats.CRIT_RATE_PER_DEX, player.stats.crit_rate])
 	if absf(player.stats.break_efficiency - (PlayerStats.BASE_BREAK_EFFICIENCY + PlayerStats.BREAK_EFFICIENCY_PER_DEX)) > 0.0001:
-		failures.append("DEX 11 did not raise Break Efficiency to %.1f (got %.2f)" % [PlayerStats.BASE_BREAK_EFFICIENCY + PlayerStats.BREAK_EFFICIENCY_PER_DEX, player.stats.break_efficiency])
+		failures.append("Erosion 11 did not raise Break Efficiency to %.1f (got %.2f)" % [PlayerStats.BASE_BREAK_EFFICIENCY + PlayerStats.BREAK_EFFICIENCY_PER_DEX, player.stats.break_efficiency])
 	if rest_menu._break_label.text != "11" or rest_menu._base_rows["break"]["preview"].get_theme_color("font_color") == CheckpointMenu.C_BLUE:
 		failures.append("upgrade menu Break Efficiency did not refresh to 11 / clear the blue preview after Confirm")
 	if player.stats.level != 2:
@@ -6401,8 +6401,8 @@ func _run_deserttest() -> void:
 		failures.append("Finish button was not placed next to Confirm")
 	if not hud.progress_label.text.contains("LEVEL 2") or not hud.progress_label.text.contains("BLOOD 0"):
 		failures.append("HUD progress did not update after levelling ('%s')" % hud.progress_label.text)
-	if not hud.felled_label.text.contains("DEXTERITY"):
-		failures.append("level-up note did not name DEXTERITY ('%s')" % hud.felled_label.text)
+	if not hud.felled_label.text.contains("EROSION"):
+		failures.append("level-up note did not name EROSION ('%s')" % hud.felled_label.text)
 	rest_menu._request_level_up()
 	if _level != 2 or int(_stats.get("dex", 0)) != 11:
 		failures.append("offering succeeded without enough blood")
@@ -6569,7 +6569,7 @@ func _run_deserttest() -> void:
 			failures.append("desert save did not record the raised level (%s)" % str(desert_snap.get("level", null)))
 		var snap_stats: Variant = desert_snap.get("stats", null)
 		if not (snap_stats is Dictionary) or int((snap_stats as Dictionary).get("dex", 0)) != 11:
-			failures.append("desert save did not record the raised DEXTERITY stat (%s)" % str(snap_stats))
+			failures.append("desert save did not record the raised EROSION stat (%s)" % str(snap_stats))
 		if not bool(desert_snap.get("checkpoint_rested", false)):
 			failures.append("desert save did not record the rested checkpoint")
 		if not str(SaveSystem.get_slot_info(2).get("summary", "")).contains("Pale Shore"):

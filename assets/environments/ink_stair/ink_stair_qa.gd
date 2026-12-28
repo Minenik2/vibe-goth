@@ -749,7 +749,7 @@ func _test_checkpoint_and_levelup() -> void:
 	_check((level.rest_menu._rows[0]["panel"].get_theme_stylebox("panel") as StyleBoxFlat).bg_color == CheckpointMenu.C_BLUE_BG
 		and (level.rest_menu._rows[2]["panel"].get_theme_stylebox("panel") as StyleBoxFlat).bg_color == CheckpointMenu.C_BLUE_BG_SELECTED,
 		"queued rows use blue panel backgrounds (selected brighter)")
-	# A third point (DEX) would cost 45 + 65 + 85 = 195 > 120 blood: refused.
+	# A third point (Erosion) would cost 45 + 65 + 85 = 195 > 120 blood: refused.
 	level.rest_menu._select(1)
 	level.rest_menu._add_point(1)
 	_check(level.rest_menu._pending_total() == 2 and level.rest_menu._pending_of("dex") == 0

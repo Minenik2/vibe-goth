@@ -8,7 +8,8 @@ extends Resource
 ##   DEF = base_def + bonus_def
 ##   Break Efficiency = base_break_efficiency + bonus_break_efficiency
 ## Bonus pools are fed by the hunter's three D&D attributes: STR raises ATK,
-## CON raises HP and DEF, and DEX raises CRIT Rate and Break Efficiency.
+## CON raises HP and DEF, and Erosion (stored under the legacy `dex` id) raises
+## CRIT Rate and Break Efficiency.
 ## CRIT DMG is carried here as the multiplier applied to a critical strike.
 ##
 ## Break Efficiency starts at 10 and multiplies how fast hunter hits fill an
@@ -23,8 +24,8 @@ const REFERENCE_ATK := 100.0
 
 const ATTR_BASELINE := 10
 ## Bonus granted per attribute point above ATTR_BASELINE.
-## STR grants +1 ATK, CON grants +5 HP (and +1 DEF), DEX grants +0.5% CRIT
-## Rate and +1 Break Efficiency.
+## STR grants +1 ATK, CON grants +5 HP (and +1 DEF), Erosion grants +0.5%
+## CRIT Rate and +1 Break Efficiency.
 const ATK_PER_STR := 1.0
 const HP_PER_CON := 5.0
 const DEF_PER_CON := 1.0
@@ -70,12 +71,12 @@ var def: float:
 	get:
 		return base_def + bonus_def
 
-## CRIT Rate as a 0..1 chance (base + DEX bonus).
+## CRIT Rate as a 0..1 chance (base + Erosion bonus).
 var crit_rate: float:
 	get:
 		return clampf(base_crit_rate + bonus_crit_rate, 0.0, 1.0)
 
-## Break Efficiency = base + DEX bonus (starts at 10).
+## Break Efficiency = base + Erosion bonus (starts at 10).
 var break_efficiency: float:
 	get:
 		return maxf(base_break_efficiency + bonus_break_efficiency, 0.0)
