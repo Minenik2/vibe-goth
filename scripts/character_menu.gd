@@ -3,8 +3,8 @@ extends CanvasLayer
 ## The hunter's character screen (opened with the `character_menu` binding, C
 ## by default). A dedicated 3D stage renders the hunter on the right side of
 ## the screen against a blood-moon apse while the left column carries the
-## hunter's record: soul level, banked blood, vitality and the three D&D-style
-## attributes (STR / ERO / CON), plus weapon, gear and talent pages.
+## hunter's record: soul level, banked blood, vitality and the three attributes
+## (Strength / Erosion / Constitution), plus weapon, gear and talent pages.
 ##
 ## The top tab bar (CHARACTER / WEAPON / GEAR / TALENTS) is clickable or driven
 ## with A / D: switching tabs smoothly orbits and re-frames the stage camera,
@@ -39,9 +39,9 @@ const TAB_RIGS := [
 ]
 
 const STATS := [
-	{"id": "str", "abbr": "STR", "name": "STRENGTH", "desc": "Raw might. The arm that carries the greatsword."},
-	{"id": "erosion", "abbr": "ERO", "name": "EROSION", "desc": "A corroding touch. A keener eye for weak points, raising CRIT Rate and Break Efficiency."},
-	{"id": "con", "abbr": "CON", "name": "CONSTITUTION", "desc": "The body's stubbornness. Endure what would break lesser men."},
+	{"id": "str", "name": "Strength", "desc": "Increases ATK"},
+	{"id": "erosion", "name": "Erosion", "desc": "Increases CRIT Rate and Break Efficiency"},
+	{"id": "con", "name": "Constitution", "desc": "Increases HP and DEF"},
 ]
 
 ## Core stats shown in the Character page summary strip and the stat sheet's
@@ -418,11 +418,7 @@ func refresh(level: int, blood: int, stats: Dictionary, cost: int, hp: float = 1
 		var stat_id := str(STATS[i]["id"])
 		var score := int(_stats.get(stat_id, 10))
 		var val_label: Label = _stat_rows[i]["value"]
-		var mod_label: Label = _stat_rows[i]["mod"]
 		val_label.text = str(score)
-		var mod := _modifier(score)
-		mod_label.text = "%+d" % mod
-		mod_label.add_theme_color_override("font_color", C_GOLD if mod > 0 else Color(0.78, 0.68, 0.62, 0.9))
 	var ps := PlayerStats.new()
 	ps.apply_attributes(_stats)
 	var stat_def := def_value if def_value >= 0.0 else ps.def
@@ -1287,7 +1283,7 @@ func _build_character_page() -> VBoxContainer:
 	_paint_stat_strip()
 
 	# Attributes.
-	page.add_child(_section("ATTRIBUTES", "D&D ABILITY SCORES"))
+	page.add_child(_section("ATTRIBUTES"))
 	for i in range(STATS.size()):
 		var row := PanelContainer.new()
 		row.name = "StatRow_%s" % str(STATS[i]["id"])
@@ -1297,36 +1293,26 @@ func _build_character_page() -> VBoxContainer:
 		h.add_theme_constant_override("separation", 10)
 		h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		row.add_child(h)
-		var abbr := _label(str(STATS[i]["abbr"]), f_caps_med, 13, C_GOLD, 3)
-		abbr.custom_minimum_size = Vector2(46, 0)
-		h.add_child(abbr)
-		var nm := _label(str(STATS[i]["name"]), f_caps_med, 13, C_IVORY, 3)
+		var nm := _label(str(STATS[i]["name"]), f_caps_med, 15, C_IVORY, 3)
 		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(nm)
 		var val := _label("10", f_title, 21, C_IVORY, 4, HORIZONTAL_ALIGNMENT_RIGHT)
 		val.custom_minimum_size = Vector2(44, 0)
 		h.add_child(val)
-		var mod := _label("+0", f_caps_med, 12, Color(0.78, 0.68, 0.62, 0.9), 3, HORIZONTAL_ALIGNMENT_CENTER)
-		mod.custom_minimum_size = Vector2(52, 0)
-		h.add_child(mod)
 		row.gui_input.connect(_on_stat_gui_input.bind(i))
 		row.mouse_entered.connect(_on_stat_hover.bind(i))
 		page.add_child(row)
-		_stat_rows.append({"panel": row, "value": val, "mod": mod})
+		_stat_rows.append({"panel": row, "value": val})
 
 	var desc_panel := _panel_box(16, 9)
 	page.add_child(desc_panel)
-	_stat_desc_label = _label("", f_body_i, 17, Color(0.86, 0.80, 0.76, 0.94), 3)
+	_stat_desc_label = _label("", f_body_i, 17, Color(0.86, 0.80, 0.76, 0.94), 3, HORIZONTAL_ALIGNMENT_CENTER)
 	_stat_desc_label.name = "StatDescription"
 	_stat_desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_stat_desc_label.custom_minimum_size = Vector2(0, 44)
+	_stat_desc_label.custom_minimum_size = Vector2(0, 34)
 	desc_panel.add_child(_stat_desc_label)
 
 	return page
-
-
-func _modifier(score: int) -> int:
-	return floori((score - 10) / 2.0)
 
 
 func _paint_stat_rows() -> void:
@@ -1340,14 +1326,12 @@ func _paint_stat_rows() -> void:
 			border = Color(0.95, 0.66, 0.42, 0.92)
 		var sb := _flat(bg, border, 1, 2, 14, 4, 3 if selected else 0)
 		row.add_theme_stylebox_override("panel", sb)
-		var abbr_label := row.get_child(0).get_child(0) as Label
-		if abbr_label != null:
-			abbr_label.add_theme_color_override("font_color", C_GOLD if selected else Color(0.76, 0.62, 0.44, 0.9))
+		var name_label := row.get_child(0).get_child(0) as Label
+		if name_label != null:
+			name_label.add_theme_color_override("font_color", C_GOLD if selected else C_IVORY)
 	if _stat_desc_label != null and _selected_stat >= 0 and _selected_stat < STATS.size():
 		var info: Dictionary = STATS[_selected_stat]
-		var stat_id := str(info["id"])
-		var score := int(_stats.get(stat_id, 10))
-		_stat_desc_label.text = "%s  (%s)  —  modifier %+d\n%s" % [str(info["name"]), str(info["abbr"]), _modifier(score), str(info["desc"])]
+		_stat_desc_label.text = str(info["desc"])
 
 
 func _select_stat(index: int, silent: bool = false) -> void:

@@ -818,6 +818,15 @@ func _test_checkpoint_and_levelup() -> void:
 # Character menu (pauses the tree)
 # ---------------------------------------------------------------------------
 
+func character_menu_has_legacy_attr_text(cmenu) -> bool:
+	var attr_page: Node = (cmenu._stat_rows[0]["panel"] as Node).get_parent()
+	for nd in attr_page.find_children("*", "Label", true, false):
+		var lt := (nd as Label).text
+		if lt.contains("D&D") or lt.contains("ABILITY SCORES") or lt.begins_with("+") or lt.contains("STRENGTH") or lt.contains("EROSION") or lt.contains("CONSTITUTION"):
+			return true
+	return false
+
+
 func _test_character_menu() -> void:
 	print("-- character menu --")
 	var start: Vector3 = level.marker_pos("MARKER_Start_Gate")
@@ -832,8 +841,29 @@ func _test_character_menu() -> void:
 	# Character page stat strip + clickable stat sheet overlay.
 	_check(level.character_menu._stat_strip != null and level.character_menu._stat_strip_labels.size() == 5,
 		"character page builds the five-cell stat strip")
-	_check(str(level.character_menu.STATS[1]["id"]) == "erosion" and str(level.character_menu.STATS[1]["abbr"]) == "ERO",
-		"character menu uses the erosion attribute id / ERO abbreviation")
+	_check(str(level.character_menu.STATS[1]["id"]) == "erosion" and str(level.character_menu.STATS[1]["name"]) == "Erosion",
+		"character menu uses the erosion attribute id / Erosion name")
+	var attr_names_ok: bool = level.character_menu.STATS.size() == 3
+	var attr_help := ["Increases ATK", "Increases CRIT Rate and Break Efficiency", "Increases HP and DEF"]
+	var attr_names := ["Strength", "Erosion", "Constitution"]
+	for si in range(3):
+		var srow: Dictionary = level.character_menu._stat_rows[si]
+		var spane: Control = srow["panel"]
+		if str(level.character_menu.STATS[si]["name"]) != attr_names[si] or srow.has("mod") \
+				or spane.get_child(0).get_child_count() != 2 \
+				or (spane.get_child(0).get_child(0) as Label).text != attr_names[si]:
+			attr_names_ok = false
+	_check(attr_names_ok and not character_menu_has_legacy_attr_text(level.character_menu),
+		"character attributes show only full names + score, no abbr / modifier / D&D subtitle")
+	level.character_menu._on_stat_hover(0)
+	var hover_ok: bool = level.character_menu._stat_desc_label.text == attr_help[0]
+	level.character_menu._on_stat_hover(1)
+	hover_ok = hover_ok and level.character_menu._stat_desc_label.text == attr_help[1]
+	level.character_menu._on_stat_hover(2)
+	hover_ok = hover_ok and level.character_menu._stat_desc_label.text == attr_help[2]
+	_check(hover_ok, "hovering each attribute shows its simple explanation",
+		level.character_menu._stat_desc_label.text)
+	level.character_menu._on_stat_hover(0)
 	_check(level.character_menu._stat_sheet != null and not level.character_menu._stat_sheet.visible and not level.character_menu._stat_sheet_open,
 		"stat sheet starts hidden")
 	var strip_click := InputEventMouseButton.new()
@@ -943,8 +973,9 @@ func _test_respawn_resets_enemies() -> void:
 	var br_overlay_before: int = hud.combat_overlay.break_flashes
 	var br_bar_before: int = target.world_bar.break_flash_count
 	var br_sfx_before: int = level.audio.play_log.size()
-	target.take_damage(50.0, Vector3(0.0, 0.0, 1.0), 1, 10.0)
-	target.take_damage(50.0, Vector3(0.0, 0.0, 1.0), 2, 10.0)
+	var br_hit: float = target.break_threshold * 0.5
+	target.take_damage(br_hit, Vector3(0.0, 0.0, 1.0), 1, 10.0)
+	target.take_damage(br_hit, Vector3(0.0, 0.0, 1.0), 2, 10.0)
 	_check(target.is_stunned() and target.break_meter == 0.0 and absf(target.world_bar.get_break_ratio()) < 0.001,
 		"break still stuns and resets the meter to zero",
 		"meter %.1f / ratio %.2f" % [target.break_meter, target.world_bar.get_break_ratio()])

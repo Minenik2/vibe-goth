@@ -140,10 +140,12 @@ like *Zenless Zone Zero*: the new page fades in with a brief gold flash, the sta
   **Break Efficiency**, with a circled **i** button that reveals (and hides on a second click) the
   explanation *"The higher the character's break efficiency, the faster you build up the enemy's stun bar."* The sheet closes
   with Esc, its close button, or a click on the scrim (Esc closes the sheet first, leaving the
-  character menu open). Below the strip, the page lists the three **D&D ability scores** —
-  **STR**, **ERO** (Erosion), **CON** — each with its score and modifier
-  (`floor((score − 10) / 2)`). **W** / **S**, hovering or clicking a row selects an attribute
-  and its description panel updates (highlighted with a gold bar). The attributes feed the
+  character menu open). Below the strip, the **ATTRIBUTES** section lists the three attributes —
+  **Strength**, **Erosion** and **Constitution** — each showing only its full name and score
+  (no abbreviation, modifier or "D&D ability scores" subtitle). **W** / **S**, hovering or
+  clicking a row selects an attribute (highlighted with a gold bar) and its panel shows a
+  simple explanation: *Increases ATK*, *Increases CRIT Rate and Break Efficiency*, or
+  *Increases HP and DEF*. The attributes feed the
   hunter's `PlayerStats` resource (`scripts/player_stats.gd`): **ATK = base + bonus**
   (STR adds bonus ATK), **HP = base + bonus** (CON adds bonus HP, and HP is the hunter's
   maximum vitality), **DEF = base + bonus** (CON adds bonus DEF; defense uses hyperbolic
@@ -1157,7 +1159,8 @@ godot.exe --headless --path . -- --startuptest
 # / 85 cost, stat strip HP 100 / ATK 102 / DEF 0 / CRIT RATE 5.5% / CRIT DMG
 # 150.0%, clicking it opens the stat sheet with Base Stats rows and Advanced
 # Stats Break Efficiency 11 plus the click-toggled info explanation, closed by Esc / the
-# close button, three attribute rows STR 12 +1 / ERO 11 +0 / CON 10 +0,
+# close button, three attribute rows Strength 12 / Erosion 11 / Constitution 10 with
+# only full names + scores and simple hover explanations,
 # PlayerStats level 3 and ATK/HP/DEF/CRIT/Break Efficiency totals, ATK-scaled strike damage,
 # Basic Attack ABOUT copy / header, ATK-scaled Weapon page damage, unlocked
 # Cleaver's Might, locked Quickened Step 11 / 12), that the stage PSX pass uses shaders/ps2.gdshader
@@ -1303,7 +1306,7 @@ dedicated camera in front of the coiled hunter), 72_ult_strike (the crimson-gold
 at impact) and 73_ult_cooldown (cooldown seconds on the gauge in the normal follow camera); it
 runs before the ending chapter switch and before the character-menu set.
 The `character_menu` set captures 60_character (relaxed stance, HP / ATK / DEF / CRIT RATE /
-CRIT DMG stat strip and three D&D attributes panel), 61_weapon (drawn greatsword guard,
+CRIT DMG stat strip and three-attribute panel Strength / Erosion / Constitution), 61_weapon (drawn greatsword guard,
 ATK-scaled five-hit chain), 62_gear (attire turn, panoply list), 63_talents (clean full-screen
 view with the hunter top-centre above the ornate curved four-medallion constellation),
 64_talents_detail (Last Shot medallion clicked: arc slid left, detail panel expanded on ABOUT),

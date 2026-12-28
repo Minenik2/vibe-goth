@@ -3541,24 +3541,31 @@ func _run_combattest() -> void:
 	ghoul.passive = true
 	ghoul.reset_enemy()
 	await _wait_frames(2)
-	if absf(ghoul.break_threshold - 100.0) > 0.001:
-		failures.append("ghoul break threshold is %.1f instead of 100" % ghoul.break_threshold)
+	# The threshold is editable on res://resource/enemies/*.tres, so the test
+	# builds against whatever value the resource carries.
+	var br_thr := ghoul.break_threshold
+	if br_thr <= 1.0:
+		failures.append("ghoul break threshold is %.1f (must be positive)" % br_thr)
 	if ghoul.break_meter != 0.0 or ghoul.world_bar == null or ghoul.world_bar.get_break_ratio() != 0.0:
 		failures.append("ghoul break meter did not start empty")
 	if absf(PlayerStats.break_gain(20.0, 10.0) - 20.0) > 0.01 or absf(PlayerStats.break_gain(20.0, 20.0) - 40.0) > 0.01:
 		failures.append("Break Efficiency did not scale break gain (10 -> %.1f, 20 -> %.1f)" % [PlayerStats.break_gain(20.0, 10.0), PlayerStats.break_gain(20.0, 20.0)])
 	var break_dir := Vector3(0.0, 0.0, -1.0)
-	var br_dealt := ghoul.take_damage(50.0, break_dir, 1, PlayerStats.BASE_BREAK_EFFICIENCY)
-	if absf(br_dealt - 50.0) > 0.01 or absf(ghoul.break_meter - 50.0) > 0.01:
-		failures.append("hit 1 break build reads %.1f dealt / %.1f meter instead of 50 / 50" % [br_dealt, ghoul.break_meter])
+	var br_h1 := br_thr * 0.5
+	var br_h2 := br_thr * 0.3
+	var br_h3 := br_thr * 0.1
+	var br_h4 := br_thr - br_h1 - br_h2 - br_h3
+	var br_dealt := ghoul.take_damage(br_h1, break_dir, 1, PlayerStats.BASE_BREAK_EFFICIENCY)
+	if absf(br_dealt - br_h1) > 0.01 or absf(ghoul.break_meter - br_h1) > 0.01:
+		failures.append("hit 1 break build reads %.1f dealt / %.1f meter instead of %.1f / %.1f" % [br_dealt, ghoul.break_meter, br_h1, br_h1])
 	if ghoul.is_stunned() or ghoul.is_vulnerable():
 		failures.append("ghoul broke before the meter filled")
 	if ghoul.world_bar == null or absf(ghoul.world_bar.get_break_ratio() - 0.5) > 0.02:
 		failures.append("floating world break bar did not track the meter (ratio %.2f instead of 0.50)" % (ghoul.world_bar.get_break_ratio() if ghoul.world_bar != null else -1.0))
-	ghoul.take_damage(30.0, break_dir, 2, PlayerStats.BASE_BREAK_EFFICIENCY)
-	ghoul.take_damage(10.0, break_dir, 3, PlayerStats.BASE_BREAK_EFFICIENCY)
-	if ghoul.is_stunned() or ghoul.is_vulnerable() or absf(ghoul.break_meter - 90.0) > 0.01:
-		failures.append("break meter should sit at 90 and still be unbroken before the last 10")
+	ghoul.take_damage(br_h2, break_dir, 2, PlayerStats.BASE_BREAK_EFFICIENCY)
+	ghoul.take_damage(br_h3, break_dir, 3, PlayerStats.BASE_BREAK_EFFICIENCY)
+	if ghoul.is_stunned() or ghoul.is_vulnerable() or absf(ghoul.break_meter - (br_h1 + br_h2 + br_h3)) > 0.01:
+		failures.append("break meter should sit at %.1f and still be unbroken before the last %.1f" % [br_h1 + br_h2 + br_h3, br_h4])
 	# Break impact hooks: camera kick, HUD/overlay flash, world burst + audio.
 	player._shake = 0.0
 	player._fov_punch = 0.0
@@ -3567,7 +3574,7 @@ func _run_combattest() -> void:
 	var break_bar_before: int = ghoul.world_bar.break_flash_count
 	var break_callouts_before: int = hud.combat_overlay.callouts_spawned
 	var break_sfx_before: int = audio.play_log.size()
-	ghoul.take_damage(10.0, break_dir, 3, PlayerStats.BASE_BREAK_EFFICIENCY)
+	ghoul.take_damage(br_h4, break_dir, 3, PlayerStats.BASE_BREAK_EFFICIENCY)
 	if not ghoul.is_stunned() or not ghoul.is_vulnerable():
 		failures.append("filling the break meter did not stun and make the ghoul vulnerable")
 	if ghoul.break_flash <= 0.0:
@@ -4097,14 +4104,34 @@ func _run_charactertest() -> void:
 		if character_menu._stat_rows.size() != 3:
 			failures.append("Character tab listed %d attribute rows instead of 3" % character_menu._stat_rows.size())
 		else:
-			var str_val := (character_menu._stat_rows[0]["value"] as Label).text
-			var str_mod := (character_menu._stat_rows[0]["mod"] as Label).text
-			var con_val := (character_menu._stat_rows[2]["value"] as Label).text
-			var con_mod := (character_menu._stat_rows[2]["mod"] as Label).text
-			if str_val != "12" or str_mod != "+1":
-				failures.append("Strength row shows %s / %s instead of 12 / +1" % [str_val, str_mod])
-			if con_val != "10" or con_mod != "+0":
-				failures.append("Constitution row shows %s / %s instead of 10 / +0" % [con_val, con_mod])
+			var attr_names := ["Strength", "Erosion", "Constitution"]
+			var attr_vals := ["12", "11", "10"]
+			var attr_help := ["Increases ATK", "Increases CRIT Rate and Break Efficiency", "Increases HP and DEF"]
+			for si in range(3):
+				var srow: Dictionary = character_menu._stat_rows[si]
+				var spane: Control = srow["panel"]
+				if srow.has("mod"):
+					failures.append("attribute row %d still carries a modifier label" % si)
+				if spane.get_child_count() != 1 or spane.get_child(0).get_child_count() != 2:
+					failures.append("attribute row %d should show only the full name and score" % si)
+				else:
+					var nm := spane.get_child(0).get_child(0) as Label
+					var vv := spane.get_child(0).get_child(1) as Label
+					if nm == null or nm.text != attr_names[si]:
+						failures.append("attribute row %d name reads '%s' instead of %s" % [si, nm.text if nm != null else "<null>", attr_names[si]])
+					if vv == null or vv.text != attr_vals[si]:
+						failures.append("attribute row %d value reads '%s' instead of %s" % [si, vv.text if vv != null else "<null>", attr_vals[si]])
+				character_menu._on_stat_hover(si)
+				if character_menu._stat_desc_label == null or character_menu._stat_desc_label.text != attr_help[si]:
+					failures.append("hovering %s shows '%s' instead of '%s'" % [attr_names[si], character_menu._stat_desc_label.text if character_menu._stat_desc_label != null else "<null>", attr_help[si]])
+			# Only the full attribute names remain: no abbreviations, modifiers,
+			# "D&D ABILITY SCORES" subtitle or narrative descriptions.
+			var attr_page: Node = (character_menu._stat_rows[0]["panel"] as Node).get_parent()
+			for nd in attr_page.find_children("*", "Label", true, false):
+				var lt := (nd as Label).text
+				if lt.contains("D&D") or lt.contains("ABILITY SCORES") or lt.begins_with("+") or lt.contains("STRENGTH") or lt.contains("EROSION") or lt.contains("CONSTITUTION"):
+					failures.append("Character attributes panel still shows legacy text '%s'" % lt)
+			character_menu._on_stat_hover(0)
 		# PlayerStats: ATK = base + bonus, HP = base + bonus, DEF = base + bonus,
 		# CRIT Rate / CRIT DMG, fed by the three attributes (STR -> ATK,
 		# CON -> HP / DEF, Erosion -> CRIT Rate / Break Efficiency).
@@ -4493,7 +4520,7 @@ func _run_charactertest() -> void:
 	_restore_file_bytes(SaveSystem.SAVE_PATH, save_backup)
 	_restore_file_bytes(GameSettings.SETTINGS_PATH, settings_backup)
 	if failures.is_empty():
-		print("[charactertest] PASS - C opens the character menu over a paused world; Character shows live level, blood, offering cost, the HP / ATK / DEF / CRIT RATE / CRIT DMG stat strip and the three D&D attributes (STR / ERO / CON) with modifiers plus PlayerStats ATK/HP/DEF/CRIT totals; clicking the strip opens the stat sheet overlay with Base Stats (HP / ATK / DEF / CRIT Rate / CRIT DMG) and Advanced Stats (Break Efficiency only) with a circled i that toggles the break-meter explanation on click (never on hover), closed by Esc / close button / scrim; Weapon shows ATK-scaled strike damage; the stage mirrors the PS2Post PSX filter (shader, tuning, F2 live toggle) on its own viewport while the menu stays crisp; D / buttons / 1-4 / A / arrows switch tabs and the 3D stage changes stance, sword visibility and eases to a new camera rig; Talents clears the left column, centres the zoomed-out camera above the hunter and curves the four ornate talent medallions (Hunter's Strike / Basic Attack, E skill, Q ultimate, last-shot passive) beneath him, with the detail panel showing Lv. and opening only on click, swapping ABOUT / DETAILS (Basic Attack explains the five strikes and Ammunition rules and DETAILS lists only the five strike DMG percentages), collapsing on re-click or background click, and W / S moving only the highlight; Esc and C close cleanly; title and pause screens block it")
+		print("[charactertest] PASS - C opens the character menu over a paused world; Character shows live level, blood, offering cost, the HP / ATK / DEF / CRIT RATE / CRIT DMG stat strip and the three attributes (Strength / Erosion / Constitution) shown as full names + scores only, with simple hover explanations (Increases ATK / Increases CRIT Rate and Break Efficiency / Increases HP and DEF) and no modifiers or D&D subtitle, plus PlayerStats ATK/HP/DEF/CRIT totals; clicking the strip opens the stat sheet overlay with Base Stats (HP / ATK / DEF / CRIT Rate / CRIT DMG) and Advanced Stats (Break Efficiency only) with a circled i that toggles the break-meter explanation on click (never on hover), closed by Esc / close button / scrim; Weapon shows ATK-scaled strike damage; the stage mirrors the PS2Post PSX filter (shader, tuning, F2 live toggle) on its own viewport while the menu stays crisp; D / buttons / 1-4 / A / arrows switch tabs and the 3D stage changes stance, sword visibility and eases to a new camera rig; Talents clears the left column, centres the zoomed-out camera above the hunter and curves the four ornate talent medallions (Hunter's Strike / Basic Attack, E skill, Q ultimate, last-shot passive) beneath him, with the detail panel showing Lv. and opening only on click, swapping ABOUT / DETAILS (Basic Attack explains the five strikes and Ammunition rules and DETAILS lists only the five strike DMG percentages), collapsing on re-click or background click, and W / S moving only the highlight; Esc and C close cleanly; title and pause screens block it")
 		await _quit_clean(0)
 	else:
 		for f in failures:
