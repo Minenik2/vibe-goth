@@ -47,6 +47,14 @@ func _wait_frames(n: int) -> void:
 		await level.get_tree().physics_frame
 
 
+func _ui_sound_count(audio_node, from_idx: int, suffix: String) -> int:
+	var heard := 0
+	for i in range(from_idx, audio_node.ui_play_log.size()):
+		if str(audio_node.ui_play_log[i]).ends_with(suffix):
+			heard += 1
+	return heard
+
+
 func _read_bytes(path: String) -> PackedByteArray:
 	if not FileAccess.file_exists(path):
 		return PackedByteArray()
@@ -695,8 +703,10 @@ func _test_checkpoint_and_levelup() -> void:
 			level.rest_menu._cost_label.text, str(level.rest_menu._offer_btn.disabled)])
 
 	# One STR point via the right chevron: +1 STR / +1 ATK, level 1 -> 2,
-	# blood 120 -> 75, and the boosted attribute / ATK turn blue.
+	# blood 120 -> 75, and the boosted attribute / ATK turn blue. Queueing a
+	# point plays clock_tick.ogg on its own flat non-positional voice.
 	level.rest_menu._select(0)
+	var tick_mark: int = level.audio.ui_play_log.size()
 	level.rest_menu._rows[0]["chev_r"].pressed.emit()
 	_check(level.rest_menu._atk_preview.text == "101" and level.rest_menu._rows[0]["preview"].text == "11"
 		and level.rest_menu._level_preview.text == "2" and level.rest_menu._blood_preview.text == "75"
@@ -706,12 +716,21 @@ func _test_checkpoint_and_levelup() -> void:
 			level.rest_menu._atk_preview.text, level.rest_menu._rows[0]["preview"].text,
 			level.rest_menu._level_preview.text, level.rest_menu._blood_preview.text,
 			level.rest_menu._cost_label.text])
+	var tick_voice: AudioStreamPlayer = level.audio._clock_tick_voice
+	_check(_ui_sound_count(level.audio, tick_mark, "clock_tick.ogg") == 1
+		and tick_voice != null and tick_voice.playing
+		and tick_voice.stream == GameAudio.SFX_CLOCK_TICK
+		and absf(tick_voice.volume_db - GameAudio.CLOCK_TICK_DB) < 0.001
+		and is_equal_approx(tick_voice.pitch_scale, 1.0),
+		"allocating a point plays clock_tick.ogg on the clock-tick voice",
+		"heard %d" % _ui_sound_count(level.audio, tick_mark, "clock_tick.ogg"))
 	_check(level.rest_menu._rows[0]["preview"].get_theme_color("font_color") == CheckpointMenu.C_BLUE
 		and level.rest_menu._base_rows["atk"]["preview"].get_theme_color("font_color") == CheckpointMenu.C_BLUE
 		and level.rest_menu._base_rows["hp"]["preview"].get_theme_color("font_color") != CheckpointMenu.C_BLUE
 		and level.rest_menu._base_rows["def"]["preview"].get_theme_color("font_color") != CheckpointMenu.C_BLUE,
 		"queued STR highlights the attribute and increased ATK blue")
 	# Second STR point via the right chevron: escalating cost 45 + 65 = 110.
+	tick_mark = level.audio.ui_play_log.size()
 	level.rest_menu._rows[0]["chev_r"].pressed.emit()
 	_check(level.rest_menu._rows[0]["preview"].text == "12" and level.rest_menu._atk_preview.text == "102"
 		and level.rest_menu._level_preview.text == "3" and level.rest_menu._blood_preview.text == "10"
@@ -721,11 +740,16 @@ func _test_checkpoint_and_levelup() -> void:
 			level.rest_menu._rows[0]["preview"].text, level.rest_menu._atk_preview.text,
 			level.rest_menu._level_preview.text, level.rest_menu._blood_preview.text,
 			level.rest_menu._cost_label.text])
+	_check(_ui_sound_count(level.audio, tick_mark, "clock_tick.ogg") == 1,
+		"each extra allocated point ticks again")
 	# Left chevron removes one queued point again.
+	tick_mark = level.audio.ui_play_log.size()
 	level.rest_menu._rows[0]["chev_l"].pressed.emit()
 	_check(level.rest_menu._rows[0]["preview"].text == "11" and level.rest_menu._atk_preview.text == "101"
 		and level.rest_menu._level_preview.text == "2" and level.rest_menu._cost_label.text == "45",
 		"left chevron removes one queued STR point")
+	_check(_ui_sound_count(level.audio, tick_mark, "clock_tick.ogg") == 1,
+		"removing a queued point also plays clock_tick.ogg")
 	# Queue CON as a second attribute (total cost still 110): CON previews
 	# +5 HP / +1 DEF while ATK keeps its +1 from STR.
 	level.rest_menu._select(2)
@@ -749,8 +773,10 @@ func _test_checkpoint_and_levelup() -> void:
 	_check((level.rest_menu._rows[0]["panel"].get_theme_stylebox("panel") as StyleBoxFlat).bg_color == CheckpointMenu.C_BLUE_BG
 		and (level.rest_menu._rows[2]["panel"].get_theme_stylebox("panel") as StyleBoxFlat).bg_color == CheckpointMenu.C_BLUE_BG_SELECTED,
 		"queued rows use blue panel backgrounds (selected brighter)")
-	# A third point (Erosion) would cost 45 + 65 + 85 = 195 > 120 blood: refused.
+	# A third point (Erosion) would cost 45 + 65 + 85 = 195 > 120 blood: refused
+	# silently (no tick for a refused allocation).
 	level.rest_menu._select(1)
+	tick_mark = level.audio.ui_play_log.size()
 	level.rest_menu._add_point(1)
 	_check(level.rest_menu._pending_total() == 2 and level.rest_menu._pending_of("erosion") == 0
 		and level.rest_menu._cost_label.text == "110" and level.rest_menu._blood_preview.text == "10"
@@ -759,9 +785,16 @@ func _test_checkpoint_and_levelup() -> void:
 		"pending %d erosion %d cost %s blood %s" % [
 			level.rest_menu._pending_total(), level.rest_menu._pending_of("erosion"),
 			level.rest_menu._cost_label.text, level.rest_menu._blood_preview.text])
+	_check(_ui_sound_count(level.audio, tick_mark, "clock_tick.ogg") == 0,
+		"a refused allocation stays silent")
 	# Confirm commits every queued point: STR +1 and CON +1, level 1 -> 3,
-	# blood 120 -> 10 (45 + 65), next offering 85.
+	# blood 120 -> 10 (45 + 65), next offering 85, and one clock tick for the spend.
+	tick_mark = level.audio.ui_play_log.size()
 	level.rest_menu._request_level_up()
+	_check(_ui_sound_count(level.audio, tick_mark, "clock_tick.ogg") == 1
+		and level.audio._clock_tick_voice.playing,
+		"Confirming / spending queued points plays clock_tick.ogg",
+		"heard %d" % _ui_sound_count(level.audio, tick_mark, "clock_tick.ogg"))
 	_check(level.level == 3 and int(level.stats["str"]) == 11 and int(level.stats["con"]) == 11
 		and int(level.stats["erosion"]) == 10,
 		"Confirm committed STR +1 and CON +1 at soul level 3",

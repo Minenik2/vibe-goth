@@ -632,10 +632,16 @@ func _paint_row(i: int) -> void:
 
 
 func _play_ui_sound(method_name: String) -> void:
-	if is_instance_valid(Engine.get_main_loop()):
-		var audio := (Engine.get_main_loop() as SceneTree).root.get_node_or_null("Audio")
-		if audio != null and audio.has_method(method_name):
-			audio.call(method_name)
+	if not is_instance_valid(Engine.get_main_loop()):
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	# The audio director can sit under the main scene or under a standalone
+	# level (Ink Stair), so find it by group rather than by a fixed path.
+	var audio: Node = tree.get_first_node_in_group("game_audio")
+	if audio == null:
+		audio = tree.root.get_node_or_null("Audio")
+	if audio != null and audio.has_method(method_name):
+		audio.call(method_name)
 
 
 func _select(i: int) -> void:
@@ -660,7 +666,7 @@ func _add_point(i: int) -> void:
 	var stat_id := str(STATS[i]["id"])
 	_pending[stat_id] = _pending_of(stat_id) + 1
 	_redraw()
-	_play_ui_sound("play_ui_hover")
+	_play_ui_sound("play_clock_tick")
 
 
 ## Remove one queued point from attribute row `i` (never below zero).
@@ -675,7 +681,7 @@ func _remove_point(i: int) -> void:
 		return
 	_pending[stat_id] = queued - 1
 	_redraw()
-	_play_ui_sound("play_ui_hover")
+	_play_ui_sound("play_clock_tick")
 
 
 func _request_level_up() -> void:
@@ -698,6 +704,7 @@ func _request_level_up() -> void:
 	if _open and _pending_total() > 0:
 		_reset_pending()
 		_redraw()
+	_play_ui_sound("play_clock_tick")
 
 
 func _request_close() -> void:

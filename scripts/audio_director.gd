@@ -24,6 +24,7 @@ const SFX_ENEMY_HIT: AudioStream = preload("res://assets/sfx/enemyHit.ogg")
 const SFX_FOOTSTEP: AudioStream = preload("res://assets/sfx/footstep.ogg")
 const SFX_UI_HOVER: AudioStream = preload("res://assets/sfx/ui_menu_hover.ogg")
 const SFX_UI_CONFIRM: AudioStream = preload("res://assets/sfx/ui_menu_confirm.ogg")
+const SFX_CLOCK_TICK: AudioStream = preload("res://assets/sfx/clock_tick.ogg")
 
 const BUS_MASTER := "Master"
 const BUS_MUSIC := "Music"
@@ -50,6 +51,7 @@ const FOOTSTEP_WALK_DB := -10.0
 const FOOTSTEP_SPRINT_DB := -9.0
 const UI_HOVER_DB := -20.0
 const UI_CONFIRM_DB := -15.0
+const CLOCK_TICK_DB := -12.0
 const HANDGUN_DB := -7.0
 const HANDGUN_EMPTY_DB := -18.0
 const BREAK_DB := -8.0
@@ -63,6 +65,7 @@ var _voices: Array[AudioStreamPlayer3D] = []
 var _next_voice := 0
 var _ui_hover_voice: AudioStreamPlayer
 var _ui_confirm_voice: AudioStreamPlayer
+var _clock_tick_voice: AudioStreamPlayer
 var _dodge_voice: AudioStreamPlayer
 var _break_voice: AudioStreamPlayer
 var _step_flip := 0
@@ -79,6 +82,7 @@ var ui_play_log: Array = []
 func _ready() -> void:
 	# Music and menu sounds must keep playing while the scene tree is paused.
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	add_to_group("game_audio")
 	_ensure_buses()
 
 	for stream in [MUSIC_TITLE, MUSIC_EXPLORE, MUSIC_COMBAT]:
@@ -106,6 +110,7 @@ func _ready() -> void:
 
 	_ui_hover_voice = _make_flat_voice("UiHoverVoice")
 	_ui_confirm_voice = _make_flat_voice("UiConfirmVoice")
+	_clock_tick_voice = _make_flat_voice("ClockTickVoice")
 	_dodge_voice = _make_flat_voice("DodgeVoice")
 	_break_voice = _make_flat_voice("BreakVoice")
 
@@ -317,8 +322,16 @@ func play_ui_confirm() -> void:
 	_ui_one_shot(_ui_confirm_voice, SFX_UI_CONFIRM, UI_CONFIRM_DB)
 
 
-## Non-positional UI blip on its own voice. Hover and confirm never share a
-## player, so hovering another button cannot interrupt a confirm chime.
+## Level Up screen interaction tick: plays when queuing / removing a point and
+## when Confirm spends the queued points. On its own voice so rapid point
+## allocation restarts the tick cleanly without cutting hover or confirm.
+func play_clock_tick() -> void:
+	_ui_one_shot(_clock_tick_voice, SFX_CLOCK_TICK, CLOCK_TICK_DB)
+
+
+## Non-positional UI blip on its own voice. Hover, confirm and the level-up
+## clock tick never share a player, so hovering another button cannot interrupt
+## a confirm chime.
 func _ui_one_shot(voice: AudioStreamPlayer, stream: AudioStream, db: float) -> void:
 	if voice == null:
 		return
@@ -370,7 +383,7 @@ func shutdown() -> void:
 	for voice in _voices:
 		voice.stop()
 		voice.stream = null
-	for flat_voice in [_ui_hover_voice, _ui_confirm_voice, _dodge_voice, _break_voice]:
+	for flat_voice in [_ui_hover_voice, _ui_confirm_voice, _clock_tick_voice, _dodge_voice, _break_voice]:
 		if flat_voice != null:
 			flat_voice.stop()
 			flat_voice.stream = null

@@ -314,8 +314,9 @@ reads **FIND THE RUIN**.
   highlighting the queued attributes and any increased base stats in blue. The first point
   costs 45 blood and each subsequent level costs 20 more, so queued points cost the escalating
   total (`45 + (level - 1) × 20` for each point); **Confirm** is greyed out when nothing is
-  queued or the banked blood cannot cover the whole total. **Esc**, **Tab** or the **Finish**
-  button beside **Confirm** leaves the menu.
+  queued or the banked blood cannot cover the whole total. Queueing, removing and spending
+  points each tick with `clock_tick.ogg`. **Esc**, **Tab** or the **Finish** button beside
+  **Confirm** leaves the menu.
 - **Dune Scorpions** lie buried at ambush spots along the pilgrim road, the hub and the two
   looping routes, and burst out as you approach. They fight like the ghoul — telegraphed pincer
   and tail-lash strikes, a stagger, the same lock-on, dodge and 5-hit chain. A floating hp bar sits
@@ -584,6 +585,10 @@ The score and all combat audio are hand-made and live in `assets/music/` and `as
   returns from Options or the slot list, or Tab/Esc backs out of a menu. Hover and confirm each
   have their own non-positional voice, so hovering another button never cuts off a confirm
   chime.
+- **Level Up**: `clock_tick.ogg` plays on its own flat non-positional voice whenever a point is
+  queued or removed in the Vigil Flame offering screen (chevrons, **A** / **D** or the arrow
+  keys) and once when **Confirm** spends the queued points; a refused allocation (not enough
+  blood) stays silent.
 
 Sword, claw, impact and footstep samples play through a pool of 12 positional voices with
 distance falloff, so fights pan and fade naturally around the camera. The dash and the menu
