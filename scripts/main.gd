@@ -6330,6 +6330,10 @@ func _run_deserttest() -> void:
 		failures.append("checkpoint menu did not refresh after levelling (level %s -> %s, blood %s -> %s, needed %s)" % [rest_menu._level_label.text, rest_menu._level_preview.text, rest_menu._blood_label.text, rest_menu._blood_preview.text, rest_menu._cost_label.text])
 	if not rest_menu._offer_btn.disabled:
 		failures.append("Confirm stayed enabled without enough blood")
+	if rest_menu._finish_btn == null or rest_menu._finish_btn.text != "Finish" or rest_menu._finish_btn.disabled:
+		failures.append("Finish button missing, mislabeled or disabled in the upgrade menu")
+	elif rest_menu._finish_btn.get_parent() != rest_menu._offer_btn.get_parent() or rest_menu._finish_btn.get_index() != rest_menu._offer_btn.get_index() + 1:
+		failures.append("Finish button was not placed next to Confirm")
 	if not hud.progress_label.text.contains("LEVEL 2") or not hud.progress_label.text.contains("BLOOD 0"):
 		failures.append("HUD progress did not update after levelling ('%s')" % hud.progress_label.text)
 	if not hud.felled_label.text.contains("DEXTERITY"):

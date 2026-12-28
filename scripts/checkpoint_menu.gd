@@ -8,8 +8,8 @@ extends CanvasLayer
 ## (HP / ATK / DEF). Allocate points with A / D, the left / right arrow keys,
 ## or by clicking the chevrons beside the selected attribute; allocated gains
 ## and the Base Stats they raise highlight blue, and Confirm spends the total
-## blood for every queued point. Built entirely in code to match the game's
-## type and palette.
+## blood for every queued point, while Finish leaves the screen. Built entirely
+## in code to match the game's type and palette.
 
 signal level_up_requested(stat_id: String)
 signal closed
@@ -64,6 +64,7 @@ var _atk_preview: Label
 var _def_label: Label
 var _def_preview: Label
 var _offer_btn: Button
+var _finish_btn: Button
 
 var _open := false
 var _selected := 0
@@ -367,12 +368,22 @@ func _build() -> void:
 			"preview": prev, "chev_l": chev_l, "chev_r": chev_r,
 		})
 
+	var action_row := HBoxContainer.new()
+	action_row.name = "ActionButtons"
+	action_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	action_row.add_theme_constant_override("separation", 14)
+	action_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	left_col.add_child(action_row)
 	_offer_btn = _button("Confirm", f_body, 19)
 	_offer_btn.name = "ConfirmButton"
-	_offer_btn.custom_minimum_size = Vector2(220, 42)
-	_offer_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_offer_btn.custom_minimum_size = Vector2(164, 42)
 	_offer_btn.pressed.connect(_request_level_up)
-	left_col.add_child(_offer_btn)
+	action_row.add_child(_offer_btn)
+	_finish_btn = _button("Finish", f_body, 19)
+	_finish_btn.name = "FinishButton"
+	_finish_btn.custom_minimum_size = Vector2(164, 42)
+	_finish_btn.pressed.connect(_request_close)
+	action_row.add_child(_finish_btn)
 
 	# ---- Right column: Base Stats (HP / ATK / DEF) -------------------------
 	var right_col := VBoxContainer.new()
@@ -433,7 +444,7 @@ func _build() -> void:
 	base_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	right_v.add_child(base_fill)
 
-	_hint_label = _label("W / S  ·  CHOOSE        A / D  OR  < / >  ·  POINTS        ENTER / F  ·  CONFIRM        ESC / TAB  ·  LEAVE", f_caps, 10, Color(0.72, 0.64, 0.60, 0.9), 3, HORIZONTAL_ALIGNMENT_CENTER)
+	_hint_label = _label("W / S  ·  CHOOSE        A / D  OR  < / >  ·  POINTS        ENTER / F  ·  CONFIRM        ESC / TAB / FINISH  ·  LEAVE", f_caps, 10, Color(0.72, 0.64, 0.60, 0.9), 3, HORIZONTAL_ALIGNMENT_CENTER)
 	_hint_label.name = "HintLabel"
 	content.add_child(_hint_label)
 

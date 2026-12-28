@@ -793,9 +793,16 @@ func _test_checkpoint_and_levelup() -> void:
 			level.level, int(level.stats["dex"]), level.blood])
 	level.blood = 75
 	level._refresh_progress_hud()
-	level.rest_menu.close(false)
+	_check(level.rest_menu._finish_btn != null and level.rest_menu._finish_btn.text == "Finish"
+		and not level.rest_menu._finish_btn.disabled,
+		"Finish button is present and enabled")
+	_check(level.rest_menu._finish_btn.get_parent() == level.rest_menu._offer_btn.get_parent()
+		and level.rest_menu._finish_btn.get_index() == level.rest_menu._offer_btn.get_index() + 1,
+		"Finish is placed next to Confirm")
+	level.rest_menu._finish_btn.pressed.emit()
 	await _wait_frames(2)
-	_check(not level.rest_menu_open and not player.input_locked, "checkpoint menu closed after levelling")
+	_check(not level.rest_menu_open and not level.rest_menu.is_open() and not player.input_locked,
+		"Finish button closes the checkpoint menu and returns control")
 	_check(level.blood == 75 and level.level == 3, "blood / level state consistent",
 		"level %d blood %d" % [level.level, level.blood])
 

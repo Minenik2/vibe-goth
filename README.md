@@ -57,7 +57,8 @@ before committing. Queued gains and the **Base Stats** they raise highlight blue
 **F**, **Space** or the **Confirm** button spends the total blood for every queued point. The
 left panel shows **Level**, **Blood Held** and **Blood Needed** over the three attributes
 (Strength, Dexterity, Constitution), while the right **Base Stats** panel previews the live
-**HP**, **ATK** and **DEF** totals. **Esc** or **Tab** closes the screen.
+**HP**, **ATK** and **DEF** totals. **Esc**, **Tab** or the **Finish** button (beside
+**Confirm**) closes the screen.
 
 These are the default bindings. Every action except **Mouse** look, **Mouse wheel** zoom,
 **Esc** back/cancel and the character menu's page keys can be rebound in **Options → Controls** —
@@ -303,7 +304,8 @@ reads **FIND THE RUIN**.
   highlighting the queued attributes and any increased base stats in blue. The first point
   costs 45 blood and each subsequent level costs 20 more, so queued points cost the escalating
   total (`45 + (level - 1) × 20` for each point); **Confirm** is greyed out when nothing is
-  queued or the banked blood cannot cover the whole total. **Esc** or **Tab** leaves the menu.
+  queued or the banked blood cannot cover the whole total. **Esc**, **Tab** or the **Finish**
+  button beside **Confirm** leaves the menu.
 - **Dune Scorpions** lie buried at ambush spots along the pilgrim road, the hub and the two
   looping routes, and burst out as you approach. They fight like the ghoul — telegraphed pincer
   and tail-lash strikes, a stagger, the same lock-on, dodge and 5-hit chain. A floating hp bar sits
@@ -889,8 +891,9 @@ scripts/
                        Held / Blood Needed ledger and the three attribute rows (Strength /
                        Dexterity / Constitution) on the left, live Base Stats (HP / ATK /
                        DEF) on the right, with preview arrows, A / D / arrow-key and clickable
-                       chevron point allocation, multi-point blue highlighting, Confirm
-                       button, keyboard / mouse selection, offer/refuse state and close handling
+                       chevron point allocation, multi-point blue highlighting, Confirm and
+                       Finish buttons, keyboard / mouse selection, offer/refuse state and close
+                       handling
   character_menu.gd    CharacterMenu: the C-key character screen - a 3D showcase stage
                        (SubViewport / World3D, pedestal, apse, blood moon, lights, live
                        HunterModel) on the right, the hunter's record on the left, and the
