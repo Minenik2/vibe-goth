@@ -182,10 +182,10 @@ like *Zenless Zone Zero*: the new page fades in with a brief gold flash, the sta
      line *"One cut is a warning. Five is the verdict."* (`1 / 10`). Its **ABOUT** tab carries
      only that explanation plus the flavor quote, and its **DETAILS** tab lists only the five
      damage percentages (1st-5th strike DMG, computed from `HunterPlayer.ATTACKS`).
-  2. **SKILL UPGRADE** - detail kind **SKILL** - *"Press skill to expend 1 Ammunition and fire
+  2. **TELL-TALE SHOT** - detail kind **SKILL** - *"Press skill to expend 1 Ammunition and fire
      the gun at a locked target, dealing DMG. Max Ammunition: 5"* with the flavor line *"Five
      rounds, and one last word."* (`1 / 10`).
-  3. **ULTIMATE UPGRADE** - detail kind **ULTIMATE** - *"Launch an attack that deals DMG"*
+  3. **WALPURGISNACHT** - detail kind **ULTIMATE** - *"Launch an attack that deals DMG"*
      (`1 / 10`).
   4. **LAST SHOT** - detail kind **SKILL PASSIVE** - *"Hitting an enemy with the last round
      deals extra damage."* (`1 / 10`).
@@ -671,7 +671,7 @@ Combat constants live at the top of their scripts:
   `dist` / `fov` / `shift` / `focus_y` / `model_yaw`), `TABS`, `STATS` (attribute names and
   descriptions), `STAT_SUMMARY` (stat strip / Base Stats rows), `BREAK_EFFICIENCY_HELP` (the
   Break Efficiency click-to-reveal explanation), `ATTACK_NOTES`, `GEAR_ITEMS` and `TALENTS` (the four medallions in
-  left-to-right arc order: Hunter's Strike, E skill upgrade, Q ultimate upgrade, last-shot
+  left-to-right arc order: Hunter's Strike, E Tell-Tale Shot, Q Walpurgisnacht, last-shot
   passive, each with badge / emblem / rank / cost / requirement / ABOUT and DETAILS copy;
   Hunter's Strike's DETAILS lines are rebuilt live from `HunterPlayer.ATTACKS` as 1st–5th
   strike DMG percentages). The Talents

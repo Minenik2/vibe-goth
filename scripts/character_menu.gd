@@ -153,7 +153,7 @@ const TALENTS := [
 		"accent": Color(0.86, 0.70, 0.48),
 	},
 	{
-		"id": "skill", "badge": "E", "name": "Skill Upgrade", "emblem": "gun",
+		"id": "skill", "badge": "E", "name": "Tell-Tale Shot", "emblem": "gun",
 		"kind": "Skill", "rank": 1, "max_rank": 10, "cost": 400, "requires": 3,
 		"desc": "Press skill to expend 1 Ammunition and fire the gun at a locked target, dealing DMG.
 
@@ -170,7 +170,7 @@ Max Ammunition: 5",
 		"accent": Color(0.82, 0.78, 0.70),
 	},
 	{
-		"id": "ultimate", "badge": "Q", "name": "Ultimate Upgrade", "emblem": "wrath",
+		"id": "ultimate", "badge": "Q", "name": "Walpurgisnacht", "emblem": "wrath",
 		"kind": "Ultimate", "rank": 1, "max_rank": 10, "cost": 600, "requires": 4,
 		"desc": "Launch an attack that deals DMG",
 		"about_header": "",

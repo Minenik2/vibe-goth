@@ -4199,7 +4199,7 @@ func _run_charactertest() -> void:
 		else:
 			var expect_ids := ["basic", "skill", "ultimate", "passive"]
 			var expect_badges := ["LEFT CLICK", "E", "Q", "PASSIVE"]
-			var expect_names := ["Hunter's Strike", "Skill Upgrade", "Ultimate Upgrade", "Last Shot"]
+			var expect_names := ["Hunter's Strike", "Tell-Tale Shot", "Walpurgisnacht", "Last Shot"]
 			for i in range(4):
 				var info: Dictionary = CharacterMenu.TALENTS[i]
 				if str(info["id"]) != expect_ids[i] or str(info["badge"]) != expect_badges[i] or str(info["name"]) != expect_names[i]:
@@ -4460,7 +4460,7 @@ func _run_charactertest() -> void:
 				skill_click.pressed = true
 				skill_click.position = arc.get_node_center(1)
 				arc._gui_input(skill_click)
-				if character_menu._selected_talent != 1 or character_menu._detail_title.text != "Skill Upgrade" or character_menu._detail_tab != "about":
+				if character_menu._selected_talent != 1 or character_menu._detail_title.text != "Tell-Tale Shot" or character_menu._detail_tab != "about":
 					failures.append("clicking the E skill medallion did not swap details (selected %d, title '%s', tab '%s')" % [character_menu._selected_talent, character_menu._detail_title.text, character_menu._detail_tab])
 				var bg_click := InputEventMouseButton.new()
 				bg_click.button_index = MOUSE_BUTTON_LEFT
