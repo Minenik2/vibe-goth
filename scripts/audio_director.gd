@@ -12,6 +12,7 @@ extends Node
 const MUSIC_TITLE: AudioStream = preload("res://assets/music/castle3_song.ogg")
 const MUSIC_EXPLORE: AudioStream = preload("res://assets/music/castle1_song.ogg")
 const MUSIC_COMBAT: AudioStream = preload("res://assets/music/castle2_song.ogg")
+const MUSIC_CHARACTER: AudioStream = preload("res://assets/music/character_menu.ogg")
 
 const SFX_ATTACKS: Array = [
 	preload("res://assets/sfx/attack1.ogg"),
@@ -26,6 +27,8 @@ const SFX_FOOTSTEP: AudioStream = preload("res://assets/sfx/footstep.ogg")
 const SFX_UI_HOVER: AudioStream = preload("res://assets/sfx/ui_menu_hover.ogg")
 const SFX_UI_CONFIRM: AudioStream = preload("res://assets/sfx/ui_menu_confirm.ogg")
 const SFX_CLOCK_TICK: AudioStream = preload("res://assets/sfx/clock_tick.ogg")
+const SFX_TALENT_HOVER: AudioStream = preload("res://assets/sfx/talent_hover.ogg")
+const SFX_TALENT_HIT: AudioStream = preload("res://assets/sfx/talent_hit.ogg")
 
 const BUS_MASTER := "Master"
 const BUS_MUSIC := "Music"
@@ -35,6 +38,7 @@ const SETTINGS_PATH := "user://audio_settings.cfg"
 const TITLE_DB := -23.0
 const EXPLORE_DB := -20.0
 const COMBAT_DB := -20.0
+const CHARACTER_DB := -20.0
 const MUSIC_FADE := 1.4
 const SILENT_DB := -60.0
 const SFX_VOICES := 12
@@ -53,6 +57,8 @@ const FOOTSTEP_SPRINT_DB := -9.0
 const UI_HOVER_DB := -20.0
 const UI_CONFIRM_DB := -15.0
 const CLOCK_TICK_DB := -15.0
+const TALENT_HOVER_DB := -20.0
+const TALENT_HIT_DB := -15.0
 const HANDGUN_DB := -7.0
 const HANDGUN_EMPTY_DB := -18.0
 const BREAK_DB := -8.0
@@ -60,6 +66,7 @@ const BREAK_DB := -8.0
 var _deck: Array[AudioStreamPlayer] = []
 var _active_deck := 0
 var _music_mode := ""
+var _music_before_character := ""
 var _music_tween: Tween
 
 var _voices: Array[AudioStreamPlayer3D] = []
@@ -67,6 +74,8 @@ var _next_voice := 0
 var _ui_hover_voice: AudioStreamPlayer
 var _ui_confirm_voice: AudioStreamPlayer
 var _clock_tick_voice: AudioStreamPlayer
+var _talent_hover_voice: AudioStreamPlayer
+var _talent_hit_voice: AudioStreamPlayer
 var _dodge_voice: AudioStreamPlayer
 var _break_voice: AudioStreamPlayer
 var _step_flip := 0
@@ -86,7 +95,7 @@ func _ready() -> void:
 	add_to_group("game_audio")
 	_ensure_buses()
 
-	for stream in [MUSIC_TITLE, MUSIC_EXPLORE, MUSIC_COMBAT]:
+	for stream in [MUSIC_TITLE, MUSIC_EXPLORE, MUSIC_COMBAT, MUSIC_CHARACTER]:
 		if stream is AudioStreamOggVorbis:
 			(stream as AudioStreamOggVorbis).loop = true
 
@@ -112,6 +121,8 @@ func _ready() -> void:
 	_ui_hover_voice = _make_flat_voice("UiHoverVoice")
 	_ui_confirm_voice = _make_flat_voice("UiConfirmVoice")
 	_clock_tick_voice = _make_flat_voice("ClockTickVoice")
+	_talent_hover_voice = _make_flat_voice("TalentHoverVoice")
+	_talent_hit_voice = _make_flat_voice("TalentHitVoice")
 	_dodge_voice = _make_flat_voice("DodgeVoice")
 	_break_voice = _make_flat_voice("BreakVoice")
 
@@ -200,6 +211,26 @@ func play_explore_music() -> void:
 	_set_music("explore")
 
 
+## Switches the score to the character menu theme, remembering whatever was
+## playing (exploration, combat, ...) so closing the menu restores it.
+func play_character_menu_music() -> void:
+	if _music_mode == "character":
+		return
+	_music_before_character = _music_mode
+	_set_music("character")
+
+
+## Leaves the character menu theme and resumes the score that preceded it.
+func stop_character_menu_music() -> void:
+	if _music_mode != "character":
+		return
+	var previous := _music_before_character
+	_music_before_character = ""
+	if previous == "" or previous == "character":
+		previous = "explore"
+	_set_music(previous)
+
+
 func _set_music(mode: String) -> void:
 	if mode == _music_mode:
 		return
@@ -209,6 +240,8 @@ func _set_music(mode: String) -> void:
 			_crossfade(MUSIC_TITLE, TITLE_DB)
 		"combat":
 			_crossfade(MUSIC_COMBAT, COMBAT_DB)
+		"character":
+			_crossfade(MUSIC_CHARACTER, CHARACTER_DB)
 		_:
 			_crossfade(MUSIC_EXPLORE, EXPLORE_DB)
 
@@ -330,6 +363,17 @@ func play_clock_tick() -> void:
 	_ui_one_shot(_clock_tick_voice, SFX_CLOCK_TICK, CLOCK_TICK_DB)
 
 
+## Talents page: hovering / keyboard-highlighting a medallion plays its own
+## hover sample, and clicking a medallion plays the talent hit sample. Each has
+## a dedicated flat voice so a click is never cut off by the hover blip.
+func play_talent_hover() -> void:
+	_ui_one_shot(_talent_hover_voice, SFX_TALENT_HOVER, TALENT_HOVER_DB)
+
+
+func play_talent_hit() -> void:
+	_ui_one_shot(_talent_hit_voice, SFX_TALENT_HIT, TALENT_HIT_DB)
+
+
 ## Non-positional UI blip on its own voice. Hover, confirm and the level-up
 ## clock tick never share a player, so hovering another button cannot interrupt
 ## a confirm chime.
@@ -390,7 +434,7 @@ func shutdown() -> void:
 	for voice in _voices:
 		voice.stop()
 		voice.stream = null
-	for flat_voice in [_ui_hover_voice, _ui_confirm_voice, _clock_tick_voice, _dodge_voice, _break_voice]:
+	for flat_voice in [_ui_hover_voice, _ui_confirm_voice, _clock_tick_voice, _talent_hover_voice, _talent_hit_voice, _dodge_voice, _break_voice]:
 		if flat_voice != null:
 			flat_voice.stop()
 			flat_voice.stream = null

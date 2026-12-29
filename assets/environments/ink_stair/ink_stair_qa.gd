@@ -880,6 +880,9 @@ func _test_character_menu() -> void:
 	_check(level._can_open_character_menu(), "character menu can open on the floor")
 	level._open_character_menu()
 	_check(level.character_menu.is_open(), "character menu opens")
+	_check(level.audio._music_mode == "character"
+		and level.audio._deck[level.audio._active_deck].stream == GameAudio.MUSIC_CHARACTER,
+		"character menu plays character_menu.ogg")
 	_check(level.get_tree().paused, "opening the character menu pauses the tree")
 	_check(player.input_locked, "player control locked inside the character menu")
 	_check(not player.mouse_captured, "mouse released inside the character menu")
@@ -942,6 +945,7 @@ func _test_character_menu() -> void:
 	await level.get_tree().process_frame
 	await _wait_frames(2)
 	_check(not level.character_menu.is_open(), "character menu closes")
+	_check(level.audio._music_mode != "character", "closing the character menu leaves the character theme")
 	_check(not level.get_tree().paused, "closing the character menu unpauses the tree")
 	_check(not player.input_locked, "player control restored after the character menu")
 	# Make sure nothing is left paused even if a check failed mid-way.

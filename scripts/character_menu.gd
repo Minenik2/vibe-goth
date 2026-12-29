@@ -355,6 +355,7 @@ func open(level: int, blood: int, stats: Dictionary, cost: int, hp: float = -1.0
 	_cam_cur["dist"] = float(_cam_target["dist"]) + 0.85
 	_cam_cur["fov"] = float(_cam_target["fov"]) + 3.0
 	_apply_camera()
+	_play_ui("play_character_menu_music")
 	_play_ui("play_ui_confirm")
 
 
@@ -370,6 +371,7 @@ func close(silent: bool = false) -> void:
 		_tab_tween.kill()
 	if _flash_tween and _flash_tween.is_valid():
 		_flash_tween.kill()
+	_play_ui("stop_character_menu_music")
 	if not silent:
 		_play_ui("play_ui_confirm")
 		closed.emit()
@@ -2175,7 +2177,7 @@ func _select_talent(index: int, silent: bool = false) -> void:
 	if _detail_open:
 		_refresh_talent_detail_costs()
 	if not silent:
-		_play_ui("play_ui_hover")
+		_play_ui("play_talent_hover")
 
 
 func _cycle_talent(step: int) -> void:
@@ -2192,6 +2194,7 @@ func _on_talent_node_clicked(index: int) -> void:
 		return
 	if index < 0 or index >= TALENTS.size():
 		return
+	_play_ui("play_talent_hit")
 	if _detail_open and _selected_talent == index:
 		_close_talent_detail()
 		return
@@ -2205,7 +2208,6 @@ func _on_talent_node_clicked(index: int) -> void:
 		_detail_holder.mouse_filter = Control.MOUSE_FILTER_STOP
 	if _talent_arc != null:
 		_talent_arc.set_selected(index)
-	_play_ui("play_ui_confirm")
 
 
 func _on_talent_background_clicked() -> void:
@@ -2221,7 +2223,7 @@ func _on_talent_node_hovered(index: int) -> void:
 	if index != _hovered_talent:
 		_hovered_talent = index
 		if index >= 0:
-			_play_ui("play_ui_hover")
+			_play_ui("play_talent_hover")
 
 
 func _close_talent_detail(immediate: bool = false) -> void:
@@ -2363,6 +2365,9 @@ func _input(event: InputEvent) -> void:
 func _play_ui(method: String) -> void:
 	if not is_inside_tree():
 		return
-	var audio := get_tree().root.get_node_or_null("Audio")
+	var tree := get_tree()
+	var audio: Node = tree.get_first_node_in_group("game_audio")
+	if audio == null:
+		audio = tree.root.get_node_or_null("Audio")
 	if audio != null and audio.has_method(method):
 		audio.call(method)

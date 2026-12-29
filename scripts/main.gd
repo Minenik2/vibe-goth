@@ -4014,9 +4014,12 @@ func _run_charactertest() -> void:
 		_blood = 95
 		_stats = {"str": 12, "erosion": 11, "con": 10}
 		player.hp = 63.0
+		var music_before_open: String = audio._music_mode
 		await _send_key(KEY_C)
 		if not character_menu.is_open() or not character_menu.visible:
 			failures.append("C did not open the character menu in gameplay")
+		if audio._music_mode != "character" or audio._deck[audio._active_deck].stream != GameAudio.MUSIC_CHARACTER:
+			failures.append("character menu did not play character_menu.ogg (mode=%s)" % audio._music_mode)
 		if not get_tree().paused:
 			failures.append("opening the character menu did not pause the scene tree")
 		if not player.input_locked or player.mouse_captured:
@@ -4384,12 +4387,36 @@ func _run_charactertest() -> void:
 				await _send_key(KEY_W)
 				if character_menu._selected_talent != 0:
 					failures.append("W on Talents did not return to the Hunter's Strike medallion (selected %d)" % character_menu._selected_talent)
-				# Clicking the passive medallion (index 3) expands the detail panel.
+				# Hovering a talent medallion plays talent_hover.ogg on its own flat voice.
+				var talent_hover_mark: int = audio.ui_play_log.size()
+				var node_hover := InputEventMouseMotion.new()
+				node_hover.position = arc.get_node_center(2)
+				arc._gui_input(node_hover)
+				var saw_talent_hover := false
+				for i in range(talent_hover_mark, audio.ui_play_log.size()):
+					if str(audio.ui_play_log[i]).ends_with("talent_hover.ogg"):
+						saw_talent_hover = true
+				if not saw_talent_hover:
+					failures.append("hovering a talent medallion did not play talent_hover.ogg")
+				if audio._talent_hover_voice == null or audio._talent_hover_voice.stream != GameAudio.SFX_TALENT_HOVER \
+						or absf(audio._talent_hover_voice.volume_db - GameAudio.TALENT_HOVER_DB) > 0.001:
+					failures.append("talent hover sfx did not play on its flat voice at TALENT_HOVER_DB")
+				# Clicking the passive medallion (index 3) plays talent_hit.ogg and expands the detail panel.
+				var talent_hit_mark: int = audio.ui_play_log.size()
 				var node_click := InputEventMouseButton.new()
 				node_click.button_index = MOUSE_BUTTON_LEFT
 				node_click.pressed = true
 				node_click.position = arc.get_node_center(3)
 				arc._gui_input(node_click)
+				var saw_talent_hit := false
+				for i in range(talent_hit_mark, audio.ui_play_log.size()):
+					if str(audio.ui_play_log[i]).ends_with("talent_hit.ogg"):
+						saw_talent_hit = true
+				if not saw_talent_hit:
+					failures.append("clicking a talent medallion did not play talent_hit.ogg")
+				if audio._talent_hit_voice == null or audio._talent_hit_voice.stream != GameAudio.SFX_TALENT_HIT \
+						or absf(audio._talent_hit_voice.volume_db - GameAudio.TALENT_HIT_DB) > 0.001:
+					failures.append("talent hit sfx did not play on its flat voice at TALENT_HIT_DB")
 				if character_menu._selected_talent != 3 or not character_menu._detail_open:
 					failures.append("clicking the passive medallion did not open its details (selected %d, open %s)" % [character_menu._selected_talent, str(character_menu._detail_open)])
 				if character_menu._detail_title.text != "Last Shot" or character_menu._detail_kind.text != "SKILL PASSIVE":
@@ -4507,6 +4534,8 @@ func _run_charactertest() -> void:
 		await _wait_frames(2)
 		if character_menu.is_open() or character_menu.visible:
 			failures.append("Esc did not close the character menu")
+		if audio._music_mode != music_before_open:
+			failures.append("closing the character menu did not restore the previous music (mode=%s, expected %s)" % [audio._music_mode, music_before_open])
 		if get_tree().paused:
 			failures.append("closing the character menu left the scene tree paused")
 		if player.input_locked:
@@ -4559,7 +4588,7 @@ func _run_charactertest() -> void:
 	_restore_file_bytes(SaveSystem.SAVE_PATH, save_backup)
 	_restore_file_bytes(GameSettings.SETTINGS_PATH, settings_backup)
 	if failures.is_empty():
-		print("[charactertest] PASS - C opens the character menu over a paused world; Character shows live level, blood, offering cost, the HP / ATK / DEF / CRIT RATE / CRIT DMG stat strip and the three attributes (Strength / Erosion / Constitution) shown as full names + scores only, with simple hover explanations (Increases ATK / Increases CRIT Rate and Break Efficiency / Increases HP and DEF) and no modifiers or D&D subtitle, plus PlayerStats ATK/HP/DEF/CRIT totals; clicking the strip opens the stat sheet overlay with Base Stats (HP / ATK / DEF / CRIT Rate / CRIT DMG) and Advanced Stats (Break Efficiency only) with a circled i that toggles the break-meter explanation on click (never on hover), closed by Esc / close button / scrim; Weapon shows ATK-scaled strike damage; the stage mirrors the PS2Post PSX filter (shader, tuning, F2 live toggle) on its own viewport while the menu stays crisp; D / buttons / 1-4 / A / arrows switch tabs and the 3D stage changes stance, sword visibility and eases to a new camera rig; Talents clears the left column, centres the zoomed-out camera above the hunter and curves the four ornate talent medallions (Hunter's Strike / Basic Attack, E skill, Q ultimate, last-shot passive) beneath him, with the detail panel showing Lv. and opening only on click, swapping ABOUT / DETAILS (Basic Attack explains the five strikes and Ammunition rules and DETAILS lists only the five strike DMG percentages), collapsing on re-click or background click, and W / S moving only the highlight; Esc and C close cleanly; title and pause screens block it")
+		print("[charactertest] PASS - C opens the character menu over a paused world; Character shows live level, blood, offering cost, the HP / ATK / DEF / CRIT RATE / CRIT DMG stat strip and the three attributes (Strength / Erosion / Constitution) shown as full names + scores only, with simple hover explanations (Increases ATK / Increases CRIT Rate and Break Efficiency / Increases HP and DEF) and no modifiers or D&D subtitle, plus PlayerStats ATK/HP/DEF/CRIT totals; clicking the strip opens the stat sheet overlay with Base Stats (HP / ATK / DEF / CRIT Rate / CRIT DMG) and Advanced Stats (Break Efficiency only) with a circled i that toggles the break-meter explanation on click (never on hover), closed by Esc / close button / scrim; Weapon shows ATK-scaled strike damage; the stage mirrors the PS2Post PSX filter (shader, tuning, F2 live toggle) on its own viewport while the menu stays crisp; D / buttons / 1-4 / A / arrows switch tabs and the 3D stage changes stance, sword visibility and eases to a new camera rig; Talents clears the left column, centres the zoomed-out camera above the hunter and curves the four ornate talent medallions (Hunter's Strike / Basic Attack, E skill, Q ultimate, last-shot passive) beneath him, with the detail panel showing Lv. and opening only on click, swapping ABOUT / DETAILS (Basic Attack explains the five strikes and Ammunition rules and DETAILS lists only the five strike DMG percentages), collapsing on re-click or background click, and W / S moving only the highlight; the character menu plays character_menu.ogg and restores the previous score on close, talent medallions play talent_hover.ogg / talent_hit.ogg on dedicated voices, Esc and C close cleanly, and title and pause screens block it")
 		await _quit_clean(0)
 	else:
 		for f in failures:
