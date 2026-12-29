@@ -572,13 +572,16 @@ ghoul) and crumble the husk into drifting ash. Two seconds after it falls the ba
 The score and all combat audio are hand-made and live in `assets/music/` and `assets/sfx/`;
 `scripts/audio_director.gd` (`GameAudio`) mixes them at runtime.
 
-- **Score**: `castle3_song.ogg` is the title theme, `castle1_song.ogg` the exploration theme,
-  `castle2_song.ogg` the combat theme and `character_menu.ogg` the character menu theme. The two
-  decks crossfade over 1.4 s whenever the screen changes, the character menu opens or closes,
-  the ghoul starts or stops engaging the hunter or the game begins; closing the character menu
-  restores whatever score was playing before it opened. The combat theme is held for 3.6 s
-  through a boss's fall and 2.4 s after an ordinary enemy dies before the exploration theme
-  returns. All loops are seamless.
+- **Score**: `castle3_song.ogg` is the title theme, `castle2_song.ogg` the combat theme and
+  `character_menu.ogg` the character menu theme. Exploration is a shuffled playlist of
+  `castle1_song.ogg`, `gothic_gritty1.mp3` and `gothic_gritty2.mp3`: each visit to the
+  exploration score draws a track from a shuffled bag so all three play in random order with no
+  back-to-back repeats, and the next track crossfades in just before the current one ends. The
+  two decks crossfade over 1.4 s whenever the screen changes, the character menu opens or
+  closes, the ghoul starts or stops engaging the hunter or the game begins; closing the
+  character menu restores whatever score was playing before it opened. The combat theme is held
+  for 3.6 s through a boss's fall and 2.4 s after an ordinary enemy dies before the exploration
+  playlist returns. All loops are seamless.
 - **Sword**: each of the first four links of the chain has its own sample (`attack1`–`attack4`),
   played positionally from the hunter with a little random pitch. The finisher reuses the
   heaviest sample pitched down for extra weight.
@@ -665,7 +668,7 @@ Combat constants live at the top of their scripts:
 - `scripts/desert_builder.gd` — `CHECKPOINT_LOCAL`, `SCORPION_SPOTS`, the `BRANCH_*` loop
   polylines and `SKY_TIERS` / `SUMMIT_LOCAL` / `SUMMIT_TOP_Y` (Skyward Ruin layout).
 - `scripts/audio_director.gd` — `TITLE_DB`, `EXPLORE_DB`, `COMBAT_DB`, `CHARACTER_DB`, `MUSIC_FADE`,
-  `SFX_VOICES`, the per-sound dB offsets (`ATTACK_DB`, `FOOTSTEP_WALK_DB`,
+  `EXPLORE_TRACKS` (the shuffled exploration playlist), `SFX_VOICES`, the per-sound dB offsets (`ATTACK_DB`, `FOOTSTEP_WALK_DB`,
   `FOOTSTEP_SPRINT_DB`, `UI_HOVER_DB`, `UI_CONFIRM_DB`, `TALENT_HOVER_DB`, `TALENT_HIT_DB`, …)
   and the pitch ranges.
 - `scripts/game_menu.gd` — title screen (Continue / New Game / Load Game / Options / Quit),
@@ -1080,8 +1083,9 @@ shaders/
   vignette.gdshader    Screen vignette + respawn / damage flash
   desert_sky.gdshader  Pale Shore sky: dark teal-to-black gradient, low pale sun glow, haze
   desert_sand.gdshader Wind-rippled pale sand with dune shading
-assets/music/          Hand-made score: castle3_song (title), castle1_song (exploration),
-                       castle2_song (combat), character_menu (character menu)
+assets/music/          Hand-made score: castle3_song (title), castle1_song + gothic_gritty1/2
+                       (shuffled exploration playlist), castle2_song (combat), character_menu
+                       (character menu)
 assets/sfx/            Hand-made swings (attack1-4), dash, bullet_impact handgun shot,
                        enemyHit impact, footstep, the ui_menu_hover / ui_menu_confirm menu blips
                        and the talent_hover / talent_hit talent-page samples

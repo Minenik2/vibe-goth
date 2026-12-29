@@ -1,7 +1,8 @@
 class_name GameAudio
 extends Node
 ## Central audio for Crimson Vesper: a two-deck score that crossfades between
-## the title, exploration and combat themes, a pool of positional one-shots
+## the title, shuffled exploration playlist, combat and character-menu themes,
+## a pool of positional one-shots
 ## for sword swings, footsteps, claws and impacts (capped at their authored dB
 ## so a close camera never amplifies them), a flat non-positional roll
 ## voice, and non-positional UI blips (hover and confirm each on their own
@@ -11,8 +12,12 @@ extends Node
 
 const MUSIC_TITLE: AudioStream = preload("res://assets/music/castle3_song.ogg")
 const MUSIC_EXPLORE: AudioStream = preload("res://assets/music/castle1_song.ogg")
+const MUSIC_GOTHIC_GRITTY_1: AudioStream = preload("res://assets/music/gothic_gritty1.mp3")
+const MUSIC_GOTHIC_GRITTY_2: AudioStream = preload("res://assets/music/gothic_gritty2.mp3")
 const MUSIC_COMBAT: AudioStream = preload("res://assets/music/castle2_song.ogg")
 const MUSIC_CHARACTER: AudioStream = preload("res://assets/music/character_menu.ogg")
+## Exploration plays these in shuffled order, advancing when a track nears its end.
+const EXPLORE_TRACKS: Array = [MUSIC_EXPLORE, MUSIC_GOTHIC_GRITTY_1, MUSIC_GOTHIC_GRITTY_2]
 
 const SFX_ATTACKS: Array = [
 	preload("res://assets/sfx/attack1.ogg"),
@@ -68,6 +73,8 @@ var _active_deck := 0
 var _music_mode := ""
 var _music_before_character := ""
 var _music_tween: Tween
+var _explore_bag: Array = []
+var _explore_current: AudioStream = null
 
 var _voices: Array[AudioStreamPlayer3D] = []
 var _next_voice := 0
@@ -95,15 +102,24 @@ func _ready() -> void:
 	add_to_group("game_audio")
 	_ensure_buses()
 
-	for stream in [MUSIC_TITLE, MUSIC_EXPLORE, MUSIC_COMBAT, MUSIC_CHARACTER]:
+	for stream in [MUSIC_TITLE, MUSIC_COMBAT, MUSIC_CHARACTER]:
 		if stream is AudioStreamOggVorbis:
 			(stream as AudioStreamOggVorbis).loop = true
+		elif stream is AudioStreamMP3:
+			(stream as AudioStreamMP3).loop = true
+	# Exploration tracks hand off to the next shuffled track near their end.
+	for stream in EXPLORE_TRACKS:
+		if stream is AudioStreamOggVorbis:
+			(stream as AudioStreamOggVorbis).loop = false
+		elif stream is AudioStreamMP3:
+			(stream as AudioStreamMP3).loop = false
 
 	for i in range(2):
 		var deck := AudioStreamPlayer.new()
 		deck.name = "MusicDeck%d" % i
 		deck.bus = &"Music"
 		deck.volume_db = SILENT_DB
+		deck.finished.connect(_on_music_deck_finished.bind(deck))
 		add_child(deck)
 		_deck.append(deck)
 
@@ -228,10 +244,17 @@ func stop_character_menu_music() -> void:
 	_music_before_character = ""
 	if previous == "" or previous == "character":
 		previous = "explore"
-	_set_music(previous)
+	if previous == "explore" and _explore_current != null:
+		_set_music_enabled("explore", true)
+	else:
+		_set_music(previous)
 
 
 func _set_music(mode: String) -> void:
+	_set_music_enabled(mode, false)
+
+
+func _set_music_enabled(mode: String, resume_explore_current: bool) -> void:
 	if mode == _music_mode:
 		return
 	_music_mode = mode
@@ -243,7 +266,56 @@ func _set_music(mode: String) -> void:
 		"character":
 			_crossfade(MUSIC_CHARACTER, CHARACTER_DB)
 		_:
-			_crossfade(MUSIC_EXPLORE, EXPLORE_DB)
+			var track := _explore_current
+			if track == null or not resume_explore_current:
+				track = _next_explore_track()
+			_crossfade(track, EXPLORE_DB)
+
+
+## Draws the next exploration track from a shuffled bag: every track plays once
+## per cycle in random order, with no immediate repeat at a cycle boundary.
+func _next_explore_track() -> AudioStream:
+	if EXPLORE_TRACKS.is_empty():
+		return MUSIC_EXPLORE
+	if _explore_bag.is_empty():
+		var refill: Array = EXPLORE_TRACKS.duplicate()
+		refill.shuffle()
+		if _explore_current != null and refill.size() > 1 and refill[0] == _explore_current:
+			var swap_idx := randi_range(1, refill.size() - 1)
+			var first = refill[0]
+			refill[0] = refill[swap_idx]
+			refill[swap_idx] = first
+		_explore_bag = refill
+	_explore_current = _explore_bag.pop_front()
+	return _explore_current
+
+
+## Crossfades to the next shuffled exploration track.
+func _advance_explore() -> void:
+	if _music_mode != "explore":
+		return
+	_crossfade(_next_explore_track(), EXPLORE_DB)
+
+
+## Runs while the tree is paused (process_mode ALWAYS): starts the next shuffled
+## exploration track just before the current one ends, keeping the crossfade
+## continuous. The deck's `finished` signal is a fallback if a track ends early.
+func _process(_delta: float) -> void:
+	if _music_mode != "explore":
+		return
+	var deck: AudioStreamPlayer = _deck[_active_deck]
+	if deck.stream == null or not deck.playing:
+		return
+	var length := deck.stream.get_length()
+	if length <= 0.0:
+		return
+	if deck.get_playback_position() >= maxf(0.0, length - MUSIC_FADE):
+		_advance_explore()
+
+
+func _on_music_deck_finished(deck: AudioStreamPlayer) -> void:
+	if deck == _deck[_active_deck]:
+		_advance_explore()
 
 
 func _crossfade(stream: AudioStream, target_db: float) -> void:

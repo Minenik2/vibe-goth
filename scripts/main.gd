@@ -5418,6 +5418,35 @@ func _run_menutest() -> void:
 		failures.append("HUD did not appear when the game began")
 	if audio._music_mode != "explore":
 		failures.append("exploration theme did not start after leaving the title (mode=%s)" % audio._music_mode)
+	# Exploration runs a shuffled playlist of castle1_song plus the two
+	# gothic_gritty tracks, cycling through all three without immediate repeats.
+	var explore_tracks: Array = GameAudio.EXPLORE_TRACKS
+	if explore_tracks.size() != 3 or not explore_tracks.has(GameAudio.MUSIC_EXPLORE) \
+			or not explore_tracks.has(GameAudio.MUSIC_GOTHIC_GRITTY_1) or not explore_tracks.has(GameAudio.MUSIC_GOTHIC_GRITTY_2):
+		failures.append("exploration playlist does not contain castle1_song + both gothic_gritty tracks")
+	else:
+		for t in explore_tracks:
+			if t is AudioStreamOggVorbis and (t as AudioStreamOggVorbis).loop:
+				failures.append("exploration Ogg track loops instead of handing off to the next shuffled track")
+			elif t is AudioStreamMP3 and (t as AudioStreamMP3).loop:
+				failures.append("exploration MP3 track loops instead of handing off to the next shuffled track")
+		var start_track: AudioStream = audio._deck[audio._active_deck].stream
+		if not explore_tracks.has(start_track):
+			failures.append("exploration did not start with a shuffled playlist track")
+		var seen_explore := {}
+		seen_explore[start_track] = true
+		var previous_track: AudioStream = start_track
+		for i in range(5):
+			audio._advance_explore()
+			var current_track: AudioStream = audio._deck[audio._active_deck].stream
+			if current_track == previous_track:
+				failures.append("exploration shuffle repeated the same track back-to-back")
+			if not explore_tracks.has(current_track):
+				failures.append("exploration advanced to a track outside the playlist")
+			seen_explore[current_track] = true
+			previous_track = current_track
+		if seen_explore.size() != explore_tracks.size():
+			failures.append("exploration shuffle did not cycle through all %d tracks" % explore_tracks.size())
 	if not menu.gameplay_active:
 		failures.append("menu did not mark gameplay active after Begin")
 	var saw_confirm := false
@@ -5582,7 +5611,7 @@ func _run_menutest() -> void:
 	ps2.set_effect_enabled(GameSettings.psx_filter)
 
 	if failures.is_empty():
-		print("[menutest] PASS - title/pause/options flow ok; NEW GAME/Continue/Load buttons wired, save controls absent from Options; Options tabs Audio/Display/Controls work - PSX filter toggle updates/persists the post-process, controls list scrolls, rebinding Jump to J updates InputMap, Esc cancels, Reset Defaults restores; HUD title block and hint panel removed, vitality bar top-left, lock-on prompt phrase matches lock_on; Master/Sound/Music sliders drive the buses in dB and persist; hover never cuts off the confirm chime; dash.ogg plays on a flat DODGE_DB voice; ui hover + confirm sfx and %d walk footsteps played; pause freezes the world; exit-to-menu and quit signals fired" % steps_heard)
+		print("[menutest] PASS - title/pause/options flow ok; NEW GAME/Continue/Load buttons wired, save controls absent from Options; Options tabs Audio/Display/Controls work - PSX filter toggle updates/persists the post-process, controls list scrolls, rebinding Jump to J updates InputMap, Esc cancels, Reset Defaults restores; HUD title block and hint panel removed, vitality bar top-left, lock-on prompt phrase matches lock_on; Master/Sound/Music sliders drive the buses in dB and persist; hover never cuts off the confirm chime; dash.ogg plays on a flat DODGE_DB voice; ui hover + confirm sfx and %d walk footsteps played; exploration shuffles castle1_song + both gothic_gritty tracks without back-to-back repeats; pause freezes the world; exit-to-menu and quit signals fired" % steps_heard)
 		await _quit_clean(0)
 	else:
 		for f in failures:
