@@ -5421,6 +5421,20 @@ func _run_menutest() -> void:
 			steps_heard += 1
 	if steps_heard < 2:
 		failures.append("walking did not play footstep samples (heard %d)" % steps_heard)
+	# Positional one-shots are capped at their authored dB so pulling the camera
+	# close to the hunter or an enemy never boosts them above their normal level.
+	var proximity_voices := 0
+	for v in audio._voices:
+		if v.stream == null:
+			continue
+		proximity_voices += 1
+		if v.max_db > v.volume_db + 0.001:
+			failures.append("positional voice %s can boost to %.2f dB above its authored %.2f dB when close" % [v.name, v.max_db, v.volume_db])
+		var close_att: float = linear_to_db(1.0 / ((0.2 / maxf(v.unit_size, 0.001)) + 0.00001)) + v.volume_db
+		if minf(close_att, v.max_db) > v.volume_db + 0.001:
+			failures.append("positional voice %s gets louder when the camera is 0.2 m away (%.2f dB vs %.2f dB)" % [v.name, minf(close_att, v.max_db), v.volume_db])
+	if proximity_voices == 0:
+		failures.append("no positional voices played during the walk to verify the proximity cap")
 
 	# ---- 5b. Dash SFX plays dash.ogg on a flat, non-positional DODGE_DB voice
 	player.velocity = Vector3.ZERO

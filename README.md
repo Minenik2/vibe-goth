@@ -605,7 +605,9 @@ The score and all combat audio are hand-made and live in `assets/music/` and `as
   blood) stays silent.
 
 Sword, claw, impact and footstep samples play through a pool of 12 positional voices with
-distance falloff, so fights pan and fade naturally around the camera. The dash and the menu
+distance falloff, so fights pan and fade naturally around the camera. Each positional voice is
+capped at its authored dB (`max_db = volume_db`), so pulling the camera close to the hunter or an
+enemy never makes a sound louder; distance only fades and pans it. The dash and the menu
 blips use dedicated flat non-positional voices on the `Sound` bus. Music runs on the `Music`
 bus; both buses route into `Master`, so the Options sliders control each group independently.
 Volume levels, fade time and the voice count are constants at the top of

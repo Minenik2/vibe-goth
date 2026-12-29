@@ -2,7 +2,8 @@ class_name GameAudio
 extends Node
 ## Central audio for Crimson Vesper: a two-deck score that crossfades between
 ## the title, exploration and combat themes, a pool of positional one-shots
-## for sword swings, footsteps, claws and impacts, a flat non-positional roll
+## for sword swings, footsteps, claws and impacts (capped at their authored dB
+## so a close camera never amplifies them), a flat non-positional roll
 ## voice, and non-positional UI blips (hover and confirm each on their own
 ## voice so a hover never cuts a confirm chime short). Volumes are split across
 ## the Master / Music / Sound buses and the player's choices are saved to
@@ -363,6 +364,12 @@ func _one_shot(stream: AudioStream, world_pos: Vector3, db: float, pitch: float)
 	voice.stream = stream
 	voice.global_position = world_pos
 	voice.volume_db = db
+	# Cap the 3D attenuation at the authored db. Inverse-distance attenuation
+	# boosts sounds as the listener approaches, so a close camera (spring-arm
+	# collision, aim stance, ultimate close-up) would otherwise make the same
+	# sample much louder. Distance can still fade and pan the voice, but never
+	# push it above its normal level.
+	voice.max_db = db
 	voice.pitch_scale = pitch
 	voice.play()
 	play_log.append(stream.resource_path)
