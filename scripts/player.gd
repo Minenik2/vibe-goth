@@ -150,9 +150,10 @@ var _aiming := false
 var _aim_blend := 0.0
 
 # --- Combat state ----------------------------------------------------------
-## Base/bonus ATK, HP, DEF and CRIT pools; bonus stats come from the D&D
-## attributes (STR / ERO / CON) through set_attributes().
-var stats: PlayerStats = PlayerStats.new()
+## Base/bonus ATK, HP, DEF and CRIT pools; base values are copied from the
+## editable resource/player.tres and bonus stats come from the D&D attributes
+## (STR / ERO / CON) through set_attributes().
+var stats: PlayerStats = PlayerStats.load_base()
 var hp := 100.0
 ## Maximum vitality, derived from PlayerStats.hp (base + bonus HP).
 var max_hp: float:

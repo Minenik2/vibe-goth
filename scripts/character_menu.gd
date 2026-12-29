@@ -335,7 +335,7 @@ func _spaced(base: Font, spacing: int) -> FontVariation:
 # Public API (driven by main.gd)
 # ---------------------------------------------------------------------------
 
-func open(level: int, blood: int, stats: Dictionary, cost: int, hp: float = 100.0, max_hp: float = 100.0, atk: float = 100.0, def_value: float = -1.0, crit_rate_value: float = -1.0, crit_dmg_value: float = -1.0, break_value: float = -1.0) -> void:
+func open(level: int, blood: int, stats: Dictionary, cost: int, hp: float = -1.0, max_hp: float = -1.0, atk: float = -1.0, def_value: float = -1.0, crit_rate_value: float = -1.0, crit_dmg_value: float = -1.0, break_value: float = -1.0) -> void:
 	_open = true
 	visible = true
 	if _viewport != null:
@@ -395,15 +395,17 @@ func get_active_tab_id() -> String:
 
 ## Refreshes the live record shown across the pages. Optional stat overrides
 ## let callers pass the hunter's live PlayerStats totals; when omitted they are
-## derived from the D&D attributes.
-func refresh(level: int, blood: int, stats: Dictionary, cost: int, hp: float = 100.0, max_hp: float = 100.0, atk: float = 100.0, def_value: float = -1.0, crit_rate_value: float = -1.0, crit_dmg_value: float = -1.0, break_value: float = -1.0) -> void:
+## derived from resource/player.tres plus the D&D attributes.
+func refresh(level: int, blood: int, stats: Dictionary, cost: int, hp: float = -1.0, max_hp: float = -1.0, atk: float = -1.0, def_value: float = -1.0, crit_rate_value: float = -1.0, crit_dmg_value: float = -1.0, break_value: float = -1.0) -> void:
 	_level = maxi(1, level)
 	_blood = maxi(0, blood)
 	_stats = stats.duplicate()
 	_cost = maxi(1, cost)
-	_hp = hp
-	_max_hp = maxf(1.0, max_hp)
-	_atk = maxf(1.0, atk)
+	var ps := PlayerStats.load_base()
+	ps.apply_attributes(_stats)
+	_hp = hp if hp >= 0.0 else ps.hp
+	_max_hp = maxf(1.0, max_hp if max_hp >= 0.0 else ps.hp)
+	_atk = maxf(1.0, atk if atk >= 0.0 else ps.atk)
 
 	_level_chip_label.text = "Lv. %d" % _level
 	_blood_chip_label.text = "BLOOD  %d" % _blood
@@ -419,8 +421,6 @@ func refresh(level: int, blood: int, stats: Dictionary, cost: int, hp: float = 1
 		var score := int(_stats.get(stat_id, 10))
 		var val_label: Label = _stat_rows[i]["value"]
 		val_label.text = str(score)
-	var ps := PlayerStats.new()
-	ps.apply_attributes(_stats)
 	var stat_def := def_value if def_value >= 0.0 else ps.def
 	var stat_crit_rate := crit_rate_value if crit_rate_value >= 0.0 else ps.crit_rate
 	var stat_crit_dmg := crit_dmg_value if crit_dmg_value >= 0.0 else ps.crit_dmg

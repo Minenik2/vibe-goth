@@ -686,12 +686,24 @@ func _test_checkpoint_and_levelup() -> void:
 	var atk0: float = player.stats.atk
 	var def0: float = player.stats.def
 	var mhp0: float = player.max_hp
+	var res_ps := PlayerStats.load_base()
+	var base_hp_txt := "%d" % roundi(res_ps.hp)
+	var base_atk_txt := "%d" % roundi(res_ps.atk)
+	var base_atk_plus1 := "%d" % roundi(res_ps.atk + 1.0)
+	var base_atk_plus2 := "%d" % roundi(res_ps.atk + 2.0)
+	var base_hp_plus5 := "%d" % roundi(res_ps.hp + 5.0)
+	_check(is_equal_approx(player.stats.base_atk, res_ps.base_atk)
+		and is_equal_approx(player.stats.base_hp, res_ps.base_hp)
+		and is_equal_approx(atk0, res_ps.atk)
+		and is_equal_approx(mhp0, res_ps.hp),
+		"hunter base stats mirror resource/player.tres",
+		"atk %.1f/%.1f hp %.1f/%.1f" % [player.stats.base_atk, res_ps.base_atk, player.stats.base_hp, res_ps.base_hp])
 	level._open_checkpoint_menu()
 	_check(level.rest_menu_open, "checkpoint menu reopens for levelling")
 	_check(level._level_up_cost() == 45, "first offering costs 45", str(level._level_up_cost()))
-	_check(level.rest_menu._hp_label.text == "100" and level.rest_menu._atk_label.text == "100"
+	_check(level.rest_menu._hp_label.text == base_hp_txt and level.rest_menu._atk_label.text == base_atk_txt
 		and level.rest_menu._def_label.text == "0" and level.rest_menu._break_label.text == "10",
-		"base stats show HP 100 / ATK 100 / DEF 0 / Break Efficiency 10",
+		"base stats show HP %s / ATK %s / DEF 0 / Break Efficiency 10" % [base_hp_txt, base_atk_txt],
 		"%s / %s / %s / %s" % [level.rest_menu._hp_label.text, level.rest_menu._atk_label.text, level.rest_menu._def_label.text, level.rest_menu._break_label.text])
 	_check(is_equal_approx(player.stats.break_efficiency, 10.0),
 		"Break Efficiency starts at 10", "%.1f" % player.stats.break_efficiency)
@@ -708,7 +720,7 @@ func _test_checkpoint_and_levelup() -> void:
 	level.rest_menu._select(0)
 	var tick_mark: int = level.audio.ui_play_log.size()
 	level.rest_menu._rows[0]["chev_r"].pressed.emit()
-	_check(level.rest_menu._atk_preview.text == "101" and level.rest_menu._rows[0]["preview"].text == "11"
+	_check(level.rest_menu._atk_preview.text == base_atk_plus1 and level.rest_menu._rows[0]["preview"].text == "11"
 		and level.rest_menu._level_preview.text == "2" and level.rest_menu._blood_preview.text == "75"
 		and level.rest_menu._cost_label.text == "45" and not level.rest_menu._offer_btn.disabled,
 		"queued STR previews +1 ATK / level 2 / 75 blood",
@@ -732,10 +744,10 @@ func _test_checkpoint_and_levelup() -> void:
 	# Second STR point via the right chevron: escalating cost 45 + 65 = 110.
 	tick_mark = level.audio.ui_play_log.size()
 	level.rest_menu._rows[0]["chev_r"].pressed.emit()
-	_check(level.rest_menu._rows[0]["preview"].text == "12" and level.rest_menu._atk_preview.text == "102"
+	_check(level.rest_menu._rows[0]["preview"].text == "12" and level.rest_menu._atk_preview.text == base_atk_plus2
 		and level.rest_menu._level_preview.text == "3" and level.rest_menu._blood_preview.text == "10"
 		and level.rest_menu._cost_label.text == "110",
-		"second queued STR point previews STR 12 / ATK 102 / level 3 / 10 blood / cost 110",
+		"second queued STR point previews STR 12 / ATK %s / level 3 / 10 blood / cost 110" % base_atk_plus2,
 		"%s / %s / level %s / blood %s / cost %s" % [
 			level.rest_menu._rows[0]["preview"].text, level.rest_menu._atk_preview.text,
 			level.rest_menu._level_preview.text, level.rest_menu._blood_preview.text,
@@ -745,7 +757,7 @@ func _test_checkpoint_and_levelup() -> void:
 	# Left chevron removes one queued point again.
 	tick_mark = level.audio.ui_play_log.size()
 	level.rest_menu._rows[0]["chev_l"].pressed.emit()
-	_check(level.rest_menu._rows[0]["preview"].text == "11" and level.rest_menu._atk_preview.text == "101"
+	_check(level.rest_menu._rows[0]["preview"].text == "11" and level.rest_menu._atk_preview.text == base_atk_plus1
 		and level.rest_menu._level_preview.text == "2" and level.rest_menu._cost_label.text == "45",
 		"left chevron removes one queued STR point")
 	_check(_ui_sound_count(level.audio, tick_mark, "clock_tick.ogg") == 1,
@@ -754,11 +766,11 @@ func _test_checkpoint_and_levelup() -> void:
 	# +5 HP / +1 DEF while ATK keeps its +1 from STR.
 	level.rest_menu._select(2)
 	level.rest_menu._rows[2]["chev_r"].pressed.emit()
-	_check(level.rest_menu._hp_preview.text == "105" and level.rest_menu._def_preview.text == "1"
-		and level.rest_menu._atk_preview.text == "101" and level.rest_menu._rows[2]["preview"].text == "11"
+	_check(level.rest_menu._hp_preview.text == base_hp_plus5 and level.rest_menu._def_preview.text == "1"
+		and level.rest_menu._atk_preview.text == base_atk_plus1 and level.rest_menu._rows[2]["preview"].text == "11"
 		and level.rest_menu._level_preview.text == "3" and level.rest_menu._blood_preview.text == "10"
 		and level.rest_menu._cost_label.text == "110",
-		"CON + STR previews HP 105 / DEF 1 / ATK 101 / level 3 / cost 110",
+		"CON + STR previews HP %s / DEF 1 / ATK %s / level 3 / cost 110" % [base_hp_plus5, base_atk_plus1],
 		"%s / %s / %s / level %s / blood %s / cost %s" % [
 			level.rest_menu._hp_preview.text, level.rest_menu._def_preview.text,
 			level.rest_menu._atk_preview.text, level.rest_menu._level_preview.text,

@@ -152,9 +152,14 @@ like *Zenless Zone Zero*: the new page fades in with a brief gold flash, the sta
   scaling - atk × (C / (C + DEF)), with C = 100 editable as `EnemyStats.DEFENSE_C` in
   `scripts/enemy_stats.gd`: DEF 0 takes full damage, DEF 100 halves it, and mitigation never
   reaches 100%), **CRIT Rate** (Erosion adds 0.5% per point above 10), **CRIT DMG** (×1.5) and
-  **Break Efficiency** (starts at 10; Erosion adds +1 per point above 10). All start at base ATK 100 / HP 100 /
-  DEF 0 / CRIT Rate 5% / CRIT DMG 150% / Break Efficiency 10, so the starting hunter has the
-  familiar 100 vitality and 14 / 17 / 21 / 26 / 34 base strike damage.
+  **Break Efficiency** (starts at 10; Erosion adds +1 per point above 10). The hunter's base
+  values come from the editable **`resource/player.tres`** (`base_atk`, `base_hp`, `base_def`,
+  `base_crit_rate`, `crit_dmg`, `base_break_efficiency`): edit the `.tres` and the next scene
+  load (game, Character sheet, Level Up previews, Ink Stair and Testing Ground) picks up the
+  change. With the script defaults the base is ATK 100 / HP 100 / DEF 0 / CRIT Rate 5% /
+  CRIT DMG 150% / Break Efficiency 10, giving 14 / 17 / 21 / 26 / 34 base strike damage; for
+  example, setting `base_atk = 60` / `base_hp = 80` in the resource starts the hunter with 80
+  vitality and scales the chain to 8.4 / 10.2 / 12.6 / 15.6 / 20.4.
 - **WEAPON** - staggers into a guard with the greatsword drawn, the blade catching a cold glow.
   The page lists **Vesper**, the evening greatsword: damage range, hit count and reach read
   from `HunterPlayer.ATTACKS` and scaled by the hunter's live **ATK** (`strike_damage_at`),
@@ -289,7 +294,8 @@ wasteland under a dark teal-to-black sky, laid out like a compact, vertical Dark
 location. A colossal beached ark lies canted in the sand with its torn white sails hanging
 loose; thin poles topped with crow ornaments line the pilgrim road; small boat hulls, rocks, a
 dark horse and its cloaked rider dot the dunes. The chapter card fades in and the quest tracker
-reads **FIND THE RUIN**.
+reads **FIND THE RUIN**. Once control returns, the **Tab** pause menu (Resume / Save Game /
+Load Game / Options / Exit to Menu) is available again just as in Chapter I.
 
 - **The Vigil Flame** shrine stands at the crossroads of the shore, ringed by a stepped
   plinth, a coiled sword and a crimson-gold flame. Walk up and press **F** to rest: vitality is
@@ -507,9 +513,10 @@ current **ATK** (`damage x ATK / 100`).
 | 4 | **Wheel of Vesper** | 26 | +0 | 3.05 m / 180° | Full spinning sweep that hits on both sides |
 | 5 | **Vesper's Verdict** | 34 | +2 | 3.30 m / 98° | Committed lunging execution with a crimson crescent |
 
-At the starting ATK 100 the full chain deals 112 damage - exactly the ghoul's health - so a
-clean, uninterrupted five-hit string fells it from full, and the 1st / 3rd / 5th strikes feed
-1 / 1 / 2 Ammunition into the handgun on hit. Hits 1-3 flinch the ghoul (brief stagger and knockback,
+At ATK 100 the full chain deals 112 damage - exactly the ghoul's health - so a clean,
+uninterrupted five-hit string fells it from full, and the 1st / 3rd / 5th strikes feed
+1 / 1 / 2 Ammunition into the handgun on hit. At other ATK values the chain total scales as
+`112 x ATK / 100` (for example, at base ATK 60 it deals 67.2). Hits 1-3 flinch the ghoul (brief stagger and knockback,
 but they never cancel a blow it has already started); hit 4 staggers it longer; hit 5
 flings it back and staggers it for almost a second. Every strike pops an escalating,
 colour-coded damage number over the ghoul and drains the floating hp bar above its 3D model
@@ -539,8 +546,9 @@ as each wind-up builds: a quick two-claw **Rake** (20 damage) and a heavier over
 
 ### Getting hit, falling and dying
 
-The hunter's maximum vitality is the **HP** total on `PlayerStats` - 100 at the start
-(100 base + 5 per CON point above 10) - shown top left. A ghoul's blow costs its resource
+The hunter's maximum vitality is the **HP** total on `PlayerStats` - `base_hp` from
+`resource/player.tres` plus 5 per CON point above 10 (script default base 100; edit the
+resource to change it) - shown top left. A ghoul's blow costs its resource
 attack value (20 Rake / 26 Slam by default) before hyperbolic DEF mitigation -
 atk × (C / (C + DEF)) with C = 100 editable in `scripts/enemy_stats.gd` - and the same
 formula reduces the hunter's blows against an enemy's resource DEF. A ghoul's HP, attack
@@ -617,8 +625,11 @@ Combat constants live at the top of their scripts:
   `crit_rate`, `break_efficiency`, and the attribute scaling constants (`ATK_PER_STR = 1`,
   `HP_PER_CON = 5`, `DEF_PER_CON = 1`, `CRIT_RATE_PER_EROSION = 0.005`,
   `BREAK_EFFICIENCY_PER_EROSION = 1`, `BASE_BREAK_EFFICIENCY = 10`, `BREAK_GAIN_PER_DAMAGE = 1`,
-  `REFERENCE_ATK = 100`). `PlayerStats.break_gain(dealt, break_efficiency)` returns the break
-  meter added by a hit. Erosion is stored under the `erosion` attribute id in saves, stats
+  `REFERENCE_ATK = 100`, `RESOURCE_PATH = "res://resource/player.tres"`).
+  `PlayerStats.load_base()` loads and duplicates the editable `resource/player.tres` so the
+  hunter, Character sheet and Level Up previews share its base values without mutating the
+  cached resource. `PlayerStats.break_gain(dealt, break_efficiency)` returns the break meter
+  added by a hit. Erosion is stored under the `erosion` attribute id in saves, stats
   dictionaries and UI constants.
 - `scripts/enemy_stats.gd` — `EnemyStats` resource shared by every enemy: editable `display_name`,
   `felled`, `boss`, `max_hp`, `def`, `break_threshold` (default 100), `attack`, `heavy_attack`,
@@ -946,7 +957,8 @@ scripts/
   checkpoint_menu.gd   CheckpointMenu: the Vigil Flame's Level Up overlay - Level / Blood
                        Held / Blood Needed ledger and the three attribute rows (Strength /
                        Erosion / Constitution) on the left, live Base Stats (HP / ATK /
-                       DEF / Break Efficiency) on the right, with preview arrows, A / D / arrow-key and clickable
+                       DEF / Break Efficiency) derived from resource/player.tres on the right,
+                       with preview arrows, A / D / arrow-key and clickable
                        chevron point allocation, multi-point blue highlighting, Confirm and
                        Finish buttons, keyboard / mouse selection, offer/refuse state and close
                        handling
@@ -956,11 +968,13 @@ scripts/
                        CHARACTER / WEAPON / GEAR / TALENTS tabs with per-tab camera rigs,
                        showcase poses, the clickable HP / ATK / DEF / CRIT RATE / CRIT DMG
                        stat strip opening the Base Stats / Advanced Stats sheet overlay,
-                       D&D attribute stats, ATK-scaled five-hit chain, attire and the
-                       Talents overlay (full-screen arc + on-click slide-in detail panel)
+                       D&D attribute stats fed by resource/player.tres, ATK-scaled five-hit
+                       chain, attire and the Talents overlay (full-screen arc + on-click
+                       slide-in detail panel)
   player_stats.gd      PlayerStats: hunter combat resource - soul level, base / bonus ATK,
                        HP, DEF, CRIT Rate, CRIT DMG and Break Efficiency, fed by STR / Erosion /
-                       CON; supplies the maximum vitality, five-hit ATK scaling and break
+                       CON; load_base() duplicates editable resource/player.tres for the hunter
+                       and menus; supplies the maximum vitality, five-hit ATK scaling and break
                        meter gain
   talent_arc.gd        TalentArc: procedural ink-wing crescent of four spiked-ring skill
                        medallions, layered feathers, central gothic sword and ink splatter
@@ -1116,7 +1130,8 @@ godot.exe --headless --path . -- --walktest
 # break detonation (world burst FX, world/HUD/overlay break-bar flare + BREAK!
 # callout, camera kick and layered break stinger), a
 # 1 s stun + 5 s 1.5x vulnerability that pauses/refills on reset, the 5-hit
-# chain damage table and damage numbers, that every
+# chain damage table and damage numbers (staged from the live ATK and enemy
+# break threshold so it works with any resource/player.tres), that every
 # swing and impact played its sample with the combat score engaged, and the
 # ghoul's death pose.
 godot.exe --headless --path . -- --combattest
@@ -1161,8 +1176,9 @@ godot.exe --headless --path . -- --startuptest
 # Character menu test: blocks C over the title screen and pause menu, opens the
 # menu with C in play (paused tree, locked hunter, freed cursor, pause menu
 # locked) and checks the live record on the Character page (level 3 / 95 blood
-# / 85 cost, stat strip HP 100 / ATK 102 / DEF 0 / CRIT RATE 5.5% / CRIT DMG
-# 150.0%, clicking it opens the stat sheet with Base Stats rows and Advanced
+# / 85 cost, hunter base stats mirror resource/player.tres, stat strip (HP/ATK
+# from the resource plus attribute bonuses, with default CRIT RATE 5.5% /
+# CRIT DMG 150.0%), clicking it opens the stat sheet with Base Stats rows and Advanced
 # Stats Break Efficiency 11 plus the click-toggled info explanation, closed by Esc / the
 # close button, three attribute rows Strength 12 / Erosion 11 / Constitution 10 with
 # only full names + scores and simple hover explanations,
@@ -1212,7 +1228,8 @@ godot.exe --headless --path . -- --guntest
 # parasite cutscene synchronously (parasite on the hand, inspect / panic / raise /
 # strike / collapse poses, camera fade, chapter card) and ends awake in the Pale
 # Shore with full health, quest FIND THE RUIN, the LEVEL/BLOOD HUD and scorpion lock
-# targets; triggers the ambush, locks on, checks the DUNE SCORPION bar, wounds and
+# targets, with the Tab pause menu opening and closing again; triggers the ambush,
+# locks on, checks the DUNE SCORPION bar, wounds and
 # slays one, verifies no felled/slain note was written and that the husk persists;
 # holds the absorb binding beside the husk (crimson drain FX into the left hand,
 # husk dissolve, +45 blood); rests at the Vigil Flame (heal, checkpoint, all
@@ -1260,7 +1277,8 @@ godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=star
 # 68_character_stat_sheet / 69_character_stat_sheet_tip (the Character stat
 # sheet overlay open, then with the Break Efficiency explanation clicked open) –
 # at showcase level 4 / 118 blood / mixed attributes (STR 13, ERO 12, CON 11,
-# HP 105 / ATK 103 / DEF 1 / CRIT Rate 6.0% / CRIT DMG 150.0% / Break Efficiency 12).
+# with HP / ATK / DEF from resource/player.tres plus their attribute bonuses and
+# CRIT Rate 6.0% / CRIT DMG 150.0% / Break Efficiency 12).
 # Included at the end of the default full run too.
 godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=character_menu
 

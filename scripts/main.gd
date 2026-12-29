@@ -2194,6 +2194,11 @@ func _run_cutscene(serial: int) -> void:
 	if not _dialogue_active and not _final_ending and _chapter == CHAPTER_DESERT:
 		_cutscene_running = false
 		p.set_control_enabled(true)
+		# _start_ending() closed the menu (gameplay_active = false) for the
+		# cutscene; hand the pause menu back now that Chapter II is in control.
+		if is_instance_valid(menu):
+			menu.gameplay_active = true
+			menu.pause_locked = false
 	_sync_combat_hud()
 
 
@@ -3641,6 +3646,16 @@ func _run_combattest() -> void:
 	player.teleport(Vector3(0.0, bridge_y, -24.4), 0.0, -0.10)
 	player.safe_position = Vector3(0.0, bridge_y, -24.4)
 	await _wait_frames(6)
+	# Stage the ghoul at the full chain's damage so the chain death check stays
+	# valid whatever ATK / break threshold resource/player.tres and the enemy
+	# resources carry: hold the break meter closed during the chain and leave
+	# a hair of HP so the fifth strike lands the kill cleanly.
+	var chain_total := 0.0
+	for si in range(1, 6):
+		chain_total += player.strike_damage(si)
+	var chain_break_backup := ghoul.break_threshold
+	ghoul.break_threshold = 1000000.0
+	ghoul.hp = maxf(chain_total - 0.01, 0.01)
 	player.request_lock_toggle()
 	if player.lock_target != ghoul:
 		failures.append("could not acquire lock-on for the attack-chain test")
@@ -3662,6 +3677,8 @@ func _run_combattest() -> void:
 	await _wait_frames(2)
 	if is_instance_valid(ghoul) and ghoul.died.is_connected(on_died):
 		ghoul.died.disconnect(on_died)
+	if is_instance_valid(ghoul):
+		ghoul.break_threshold = chain_break_backup
 	var nums_after: int = hud.combat_overlay.numbers_spawned
 	var expected_log: Array = [1, 2, 3, 4, 5]
 	if player.attack_log != expected_log:
@@ -3955,6 +3972,24 @@ func _run_charactertest() -> void:
 	hud.skip_intro()
 	await _wait_frames(4)
 
+	# The hunter's base PlayerStats values come from the editable resource.
+	var stats_res := load(PlayerStats.RESOURCE_PATH) as PlayerStats
+	if stats_res == null:
+		failures.append("resource/player.tres could not be loaded as PlayerStats")
+		stats_res = PlayerStats.new()
+	var res_atk := stats_res.base_atk
+	var res_hp := stats_res.base_hp
+	var expect_atk_now := res_atk + 2.0
+	if player.stats == null:
+		failures.append("hunter has no PlayerStats resource")
+	else:
+		if absf(player.stats.base_atk - res_atk) > 0.001 or absf(player.stats.base_hp - res_hp) > 0.001:
+			failures.append("hunter base ATK/HP (%.2f / %.2f) do not mirror resource/player.tres (%.2f / %.2f)" % [player.stats.base_atk, player.stats.base_hp, res_atk, res_hp])
+		if player.stats == stats_res:
+			failures.append("hunter shares the cached resource/player.tres instance instead of duplicating it")
+		if absf(player.max_hp - stats_res.hp) > 0.01:
+			failures.append("hunter max HP %.2f does not mirror resource/player.tres HP %.2f" % [player.max_hp, stats_res.hp])
+
 	if not is_instance_valid(character_menu):
 		failures.append("character menu node was not created")
 	else:
@@ -4009,8 +4044,8 @@ func _run_charactertest() -> void:
 			failures.append("Character tab did not build the core stat strip")
 		else:
 			var strip_expect := {
-				"hp": "100",
-				"atk": "102",
+				"hp": "%d" % roundi(res_hp),
+				"atk": "%d" % roundi(expect_atk_now),
 				"def": "0",
 				"crit_rate": "5.5%",
 				"crit_dmg": "150.0%",
@@ -4038,7 +4073,7 @@ func _run_charactertest() -> void:
 				else:
 					var base_ids := ["hp", "atk", "def", "crit_rate", "crit_dmg"]
 					var base_labels := ["HP", "ATK", "DEF", "CRIT Rate", "CRIT DMG"]
-					var base_values := ["100", "102", "0", "5.5%", "150.0%"]
+					var base_values := ["%d" % roundi(res_hp), "%d" % roundi(expect_atk_now), "0", "5.5%", "150.0%"]
 					for bi in range(5):
 						var row: Dictionary = character_menu._stat_sheet_base_rows[bi]
 						if str(row["id"]) != base_ids[bi]:
@@ -4138,10 +4173,10 @@ func _run_charactertest() -> void:
 		if player.stats == null:
 			failures.append("hunter has no PlayerStats resource")
 		else:
-			if absf(player.stats.atk - (player.stats.base_atk + player.stats.bonus_atk)) > 0.001 or absf(player.stats.atk - 102.0) > 0.001:
-				failures.append("ATK is %.2f (base %.2f + bonus %.2f) instead of 100 + 2 from STR 12" % [player.stats.atk, player.stats.base_atk, player.stats.bonus_atk])
-			if absf(player.stats.hp - (player.stats.base_hp + player.stats.bonus_hp)) > 0.001 or absf(player.stats.hp - 100.0) > 0.001 or absf(player.max_hp - 100.0) > 0.001:
-				failures.append("HP is %.2f (base %.2f + bonus %.2f), max_hp %.2f instead of 100 + 0" % [player.stats.hp, player.stats.base_hp, player.stats.bonus_hp, player.max_hp])
+			if absf(player.stats.atk - (player.stats.base_atk + player.stats.bonus_atk)) > 0.001 or absf(player.stats.atk - expect_atk_now) > 0.001:
+				failures.append("ATK is %.2f (base %.2f + bonus %.2f) instead of %.2f + 2 from STR 12" % [player.stats.atk, player.stats.base_atk, player.stats.bonus_atk, res_atk])
+			if absf(player.stats.hp - (player.stats.base_hp + player.stats.bonus_hp)) > 0.001 or absf(player.stats.hp - res_hp) > 0.001 or absf(player.max_hp - res_hp) > 0.001:
+				failures.append("HP is %.2f (base %.2f + bonus %.2f), max_hp %.2f instead of %.2f + 0" % [player.stats.hp, player.stats.base_hp, player.stats.bonus_hp, player.max_hp, res_hp])
 			if absf(player.stats.def - (player.stats.base_def + player.stats.bonus_def)) > 0.001:
 				failures.append("DEF is not base + bonus")
 			if absf(player.stats.crit_rate - 0.055) > 0.0001:
@@ -4154,8 +4189,10 @@ func _run_charactertest() -> void:
 				failures.append("CRIT DMG is %.2f instead of %.2f" % [player.stats.crit_dmg, PlayerStats.BASE_CRIT_DMG])
 			if player.stats.level != 3:
 				failures.append("PlayerStats level is %d instead of 3" % player.stats.level)
-			if absf(player.strike_damage(1) - 14.28) > 0.01 or absf(player.strike_damage(5) - 34.68) > 0.01:
-				failures.append("ATK 102 strike damage reads %.2f / %.2f instead of 14.28 / 34.68" % [player.strike_damage(1), player.strike_damage(5)])
+			var expect_strike1 := HunterPlayer.strike_damage_at(expect_atk_now, 1)
+			var expect_strike5 := HunterPlayer.strike_damage_at(expect_atk_now, 5)
+			if absf(player.strike_damage(1) - expect_strike1) > 0.01 or absf(player.strike_damage(5) - expect_strike5) > 0.01:
+				failures.append("ATK %.2f strike damage reads %.2f / %.2f instead of %.2f / %.2f" % [expect_atk_now, player.strike_damage(1), player.strike_damage(5), expect_strike1, expect_strike5])
 		# Talents data: four paths in left-to-right order on the curved arc.
 		if CharacterMenu.TALENTS.size() != 4:
 			failures.append("Talents defined %d paths instead of 4" % CharacterMenu.TALENTS.size())
@@ -4244,18 +4281,20 @@ func _run_charactertest() -> void:
 				failures.append("Weapon tab did not switch the hunter to the weapon stance (got '%s')" % hunter.showcase_name)
 			if hunter.wield_sword == null or not hunter.wield_sword.visible or hunter.sword_rig.visible:
 				failures.append("Weapon tab did not draw the greatsword in the hunter's hand")
-			# Weapon page damage readouts follow the hunter's live ATK (102 here:
-			# 14/17/21/26/34 base strikes scale to 14.28/17.34/21.42/26.52/34.68,
-			# which round to 14/17/21/27/35).
-			var expect_weapon := ["14", "17", "21", "27", "35"]
+			# Weapon page damage readouts follow the hunter's live ATK
+			# (resource base + 2 from STR 12), scaled from the 14/17/21/26/34 table.
+			var expect_weapon: Array = []
+			for wi in range(5):
+				expect_weapon.append("%d" % roundi(HunterPlayer.strike_damage_at(expect_atk_now, wi + 1)))
+			var expect_chip := "%s – %s" % [expect_weapon[0], expect_weapon[4]]
 			if character_menu._weapon_dmg_labels.size() != 5:
 				failures.append("Weapon page listed %d strike damage values instead of 5" % character_menu._weapon_dmg_labels.size())
 			else:
 				for wi in range(5):
 					if character_menu._weapon_dmg_labels[wi].text != expect_weapon[wi]:
-						failures.append("Weapon page strike %d reads %s instead of %s at ATK 102" % [wi + 1, character_menu._weapon_dmg_labels[wi].text, expect_weapon[wi]])
-			if character_menu._weapon_dmg_chip == null or character_menu._weapon_dmg_chip.text != "14 – 35":
-				failures.append("Weapon page damage chip reads '%s' instead of 14 – 35 at ATK 102" % (character_menu._weapon_dmg_chip.text if character_menu._weapon_dmg_chip != null else "<null>"))
+						failures.append("Weapon page strike %d reads %s instead of %s at ATK %.2f" % [wi + 1, character_menu._weapon_dmg_labels[wi].text, expect_weapon[wi], expect_atk_now])
+			if character_menu._weapon_dmg_chip == null or character_menu._weapon_dmg_chip.text != expect_chip:
+				failures.append("Weapon page damage chip reads '%s' instead of %s at ATK %.2f" % [character_menu._weapon_dmg_chip.text if character_menu._weapon_dmg_chip != null else "<null>", expect_chip, expect_atk_now])
 			_check_character_tab_visibility(character_menu, 1, failures)
 			await get_tree().create_timer(0.85).timeout
 			var pos_weapon: Vector3 = cam.global_position
@@ -4918,6 +4957,11 @@ func _run_guntest() -> void:
 	ghoul.passive = true
 	ghoul.frozen = false
 	ghoul.reset_enemy()
+	# Keep the ghoul from breaking (and turning vulnerable) mid-cylinder so the
+	# five-round survival check holds whatever break_threshold the enemy
+	# resource carries.
+	var gun_break_backup := ghoul.break_threshold
+	ghoul.break_threshold = 1000000.0
 	player.restore_full_health()
 	player.stop_combat()
 	player.reset_ultimate()
@@ -5079,6 +5123,7 @@ func _run_guntest() -> void:
 		failures.append("ammo regeneration overflowed the cylinder (%d)" % player.gun_ammo)
 
 	# ---- 6. Ultimate and respawn gates / resets ------------------------------
+	ghoul.break_threshold = gun_break_backup
 	ghoul.reset_enemy()
 	ghoul.passive = true
 	ghoul.frozen = false
@@ -5679,7 +5724,7 @@ func _run_savetest() -> void:
 	menu._pause_resume_btn.pressed.emit()
 	await get_tree().process_frame
 	player.teleport(Vector3(-3.0, 0.2, 5.0), -0.5, -0.2)
-	player.hp = 100.0
+	player.hp = player.max_hp
 	player.health_changed.emit(player.hp, player.max_hp)
 	ghoul.passive = true
 	ghoul.hp = 112.0
@@ -5805,7 +5850,7 @@ func _run_savetest() -> void:
 		ghouls[0].passive = true
 	player.teleport(SPAWN_POINT + Vector3(0.0, 0.15, 0.0), 0.0, HunterPlayer.CAM_PITCH)
 	player.safe_position = SPAWN_POINT + Vector3(0.0, 0.15, 0.0)
-	player.hp = 100.0
+	player.hp = player.max_hp
 	player.health_changed.emit(player.hp, player.max_hp)
 	await _wait_frames(2)
 	if world.gate_unlocked or world.gate_body_left.collision_layer != 1 or ghouls.size() != 1:
@@ -6171,6 +6216,10 @@ func _run_deserttest() -> void:
 			backup = rf.get_buffer(rf.get_length())
 			rf.close()
 	SaveSystem.delete_all()
+	var base_ps := PlayerStats.load_base()
+	var base_hp_txt := "%d" % roundi(base_ps.hp)
+	var base_atk_txt := "%d" % roundi(base_ps.atk)
+	menu.enabled = true
 
 	player.set_mouse_captured(false)
 	if is_instance_valid(hud.intro_root):
@@ -6205,6 +6254,8 @@ func _run_deserttest() -> void:
 		pass
 	else:
 		failures.append("hunter lock targets do not point at the cathedral ghouls in Chapter I")
+	if player.stats == null or absf(player.stats.base_atk - base_ps.base_atk) > 0.001 or absf(player.stats.base_hp - base_ps.base_hp) > 0.001:
+		failures.append("hunter base ATK/HP do not mirror resource/player.tres (atk %.2f / hp %.2f)" % [player.stats.base_atk if player.stats != null else -1.0, player.stats.base_hp if player.stats != null else -1.0])
 
 	# ---- 2. A cathedral save slot for the chapter round-trip -----------------
 	if not world.gate_unlocked:
@@ -6297,6 +6348,17 @@ func _run_deserttest() -> void:
 		failures.append("desert environment not enabled after the cutscene")
 	if player.input_locked or _ending_started or _cutscene_running:
 		failures.append("hunter control not restored after waking")
+	# The pause menu must be reachable again once control returns in Chapter II.
+	if is_instance_valid(menu):
+		if not menu.gameplay_active or menu.pause_locked:
+			failures.append("pause menu stayed inactive/locked after the Pale Shore cutscene (active=%s locked=%s)" % [str(menu.gameplay_active), str(menu.pause_locked)])
+		await _send_key(KEY_TAB)
+		if menu.view != GameMenu.View.PAUSE or not get_tree().paused or not menu.visible:
+			failures.append("Tab did not open the pause menu in Chapter II (view=%d paused=%s visible=%s)" % [menu.view, str(get_tree().paused), str(menu.visible)])
+		else:
+			await _send_key(KEY_TAB)
+			if menu.view != GameMenu.View.HIDDEN or get_tree().paused or menu.visible:
+				failures.append("Tab did not close the Chapter II pause menu cleanly")
 	if hud.ending_root.visible:
 		failures.append("story overlay stayed up after waking")
 	if not hud.quest_root.visible or not hud.quest_title.text.contains("FIND THE RUIN"):
@@ -6512,8 +6574,8 @@ func _run_deserttest() -> void:
 		failures.append("upgrade menu blood rows read '%s -> %s' / needed '%s' instead of 45 -> 45 / 45 before allocating" % [rest_menu._blood_label.text, rest_menu._blood_preview.text, rest_menu._cost_label.text])
 	if rest_menu._base_rows["hp"]["name"].text != "HP" or rest_menu._base_rows["atk"]["name"].text != "ATK" or rest_menu._base_rows["def"]["name"].text != "DEF" or rest_menu._base_rows["break"]["name"].text != "Break Efficiency":
 		failures.append("upgrade menu base stat rows are not HP / ATK / DEF / Break Efficiency")
-	if rest_menu._hp_label.text != "100" or rest_menu._atk_label.text != "100" or rest_menu._def_label.text != "0" or rest_menu._break_label.text != "10":
-		failures.append("upgrade menu base stats read HP %s / ATK %s / DEF %s / Break %s instead of 100 / 100 / 0 / 10" % [rest_menu._hp_label.text, rest_menu._atk_label.text, rest_menu._def_label.text, rest_menu._break_label.text])
+	if rest_menu._hp_label.text != base_hp_txt or rest_menu._atk_label.text != base_atk_txt or rest_menu._def_label.text != "0" or rest_menu._break_label.text != "10":
+		failures.append("upgrade menu base stats read HP %s / ATK %s / DEF %s / Break %s instead of %s / %s / 0 / 10" % [rest_menu._hp_label.text, rest_menu._atk_label.text, rest_menu._def_label.text, rest_menu._break_label.text, base_hp_txt, base_atk_txt])
 	if rest_menu._rows.size() != 3:
 		failures.append("upgrade menu lists %d attributes instead of 3" % rest_menu._rows.size())
 	if not rest_menu._offer_btn.disabled:
@@ -6523,8 +6585,9 @@ func _run_deserttest() -> void:
 	await _send_key(KEY_D)
 	if rest_menu._level_preview.text != "2" or rest_menu._blood_preview.text != "0" or rest_menu._cost_label.text != "45":
 		failures.append("STR allocation ledger reads level %s, blood %s, needed %s instead of 2 / 0 / 45" % [rest_menu._level_preview.text, rest_menu._blood_preview.text, rest_menu._cost_label.text])
-	if rest_menu._rows[0]["preview"].text != "11" or rest_menu._atk_preview.text != "101" or rest_menu._hp_preview.text != "100" or rest_menu._def_preview.text != "0":
-		failures.append("STR preview reads %s / ATK %s / HP %s / DEF %s instead of 11 / 101 / 100 / 0" % [rest_menu._rows[0]["preview"].text, rest_menu._atk_preview.text, rest_menu._hp_preview.text, rest_menu._def_preview.text])
+	var base_atk_plus1 := "%d" % roundi(base_ps.atk + 1.0)
+	if rest_menu._rows[0]["preview"].text != "11" or rest_menu._atk_preview.text != base_atk_plus1 or rest_menu._hp_preview.text != base_hp_txt or rest_menu._def_preview.text != "0":
+		failures.append("STR preview reads %s / ATK %s / HP %s / DEF %s instead of 11 / %s / %s / 0" % [rest_menu._rows[0]["preview"].text, rest_menu._atk_preview.text, rest_menu._hp_preview.text, rest_menu._def_preview.text, base_atk_plus1, base_hp_txt])
 	if rest_menu._rows[0]["preview"].get_theme_color("font_color") != CheckpointMenu.C_BLUE:
 		failures.append("queued STR point did not highlight the attribute blue")
 	if rest_menu._rows[0]["name"].get_theme_color("font_color") != CheckpointMenu.C_BLUE or (rest_menu._rows[0]["panel"].get_theme_stylebox("panel") as StyleBoxFlat).bg_color != CheckpointMenu.C_BLUE_BG_SELECTED:
@@ -6541,22 +6604,23 @@ func _run_deserttest() -> void:
 		failures.append("second STR point was queued without enough blood (pending %d, level %s, blood %s, needed %s)" % [rest_menu._pending_total(), rest_menu._level_preview.text, rest_menu._blood_preview.text, rest_menu._cost_label.text])
 	# A removes the queued point again: previews and colours return to rest.
 	await _send_key(KEY_A)
-	if rest_menu._level_preview.text != "1" or rest_menu._blood_preview.text != "45" or rest_menu._rows[0]["preview"].text != "10" or rest_menu._atk_preview.text != "100":
+	if rest_menu._level_preview.text != "1" or rest_menu._blood_preview.text != "45" or rest_menu._rows[0]["preview"].text != "10" or rest_menu._atk_preview.text != base_atk_txt:
 		failures.append("A did not remove the queued STR point (level %s, blood %s, STR %s, ATK %s)" % [rest_menu._level_preview.text, rest_menu._blood_preview.text, rest_menu._rows[0]["preview"].text, rest_menu._atk_preview.text])
 	if rest_menu._rows[0]["preview"].get_theme_color("font_color") == CheckpointMenu.C_BLUE or rest_menu._base_rows["atk"]["preview"].get_theme_color("font_color") == CheckpointMenu.C_BLUE:
 		failures.append("blue highlight lingered after removing the queued point")
 	# Clicking the right chevron queues CON (+5 HP / +1 DEF preview), and the
 	# left chevron removes it again.
 	rest_menu._select(2)
+	var base_hp_plus5 := "%d" % roundi(base_ps.hp + 5.0)
 	rest_menu._rows[2]["chev_r"].pressed.emit()
-	if rest_menu._rows[2]["preview"].text != "11" or rest_menu._hp_preview.text != "105" or rest_menu._def_preview.text != "1" or rest_menu._atk_preview.text != "100":
-		failures.append("CON chevron preview reads %s / HP %s / DEF %s / ATK %s instead of 11 / 105 / 1 / 100" % [rest_menu._rows[2]["preview"].text, rest_menu._hp_preview.text, rest_menu._def_preview.text, rest_menu._atk_preview.text])
+	if rest_menu._rows[2]["preview"].text != "11" or rest_menu._hp_preview.text != base_hp_plus5 or rest_menu._def_preview.text != "1" or rest_menu._atk_preview.text != base_atk_txt:
+		failures.append("CON chevron preview reads %s / HP %s / DEF %s / ATK %s instead of 11 / %s / 1 / %s" % [rest_menu._rows[2]["preview"].text, rest_menu._hp_preview.text, rest_menu._def_preview.text, rest_menu._atk_preview.text, base_hp_plus5, base_atk_txt])
 	if rest_menu._base_rows["hp"]["preview"].get_theme_color("font_color") != CheckpointMenu.C_BLUE or rest_menu._base_rows["def"]["preview"].get_theme_color("font_color") != CheckpointMenu.C_BLUE:
 		failures.append("CON allocation did not highlight HP / DEF blue")
 	if rest_menu._base_rows["def"]["name"].get_theme_color("font_color") != CheckpointMenu.C_BLUE:
 		failures.append("increased DEF base stat label did not highlight blue")
 	rest_menu._rows[2]["chev_l"].pressed.emit()
-	if rest_menu._rows[2]["preview"].text != "10" or rest_menu._hp_preview.text != "100" or rest_menu._def_preview.text != "0":
+	if rest_menu._rows[2]["preview"].text != "10" or rest_menu._hp_preview.text != base_hp_txt or rest_menu._def_preview.text != "0":
 		failures.append("CON left chevron did not remove the queued point")
 	# Queue Erosion (index 1) with the Right arrow key, remove it with Left,
 	# then queue it again via its right chevron: 45 blood buys level 2.
@@ -6570,7 +6634,7 @@ func _run_deserttest() -> void:
 	if rest_menu._rows[1]["preview"].text != "10" or rest_menu._blood_preview.text != "45" or rest_menu._cost_label.text != "45":
 		failures.append("Left arrow did not remove the queued Erosion point (ERO %s, blood %s, needed %s)" % [rest_menu._rows[1]["preview"].text, rest_menu._blood_preview.text, rest_menu._cost_label.text])
 	rest_menu._rows[1]["chev_r"].pressed.emit()
-	if rest_menu._rows[1]["preview"].text != "11" or rest_menu._hp_preview.text != "100" or rest_menu._atk_preview.text != "100" or rest_menu._def_preview.text != "0" or rest_menu._break_preview.text != "11":
+	if rest_menu._rows[1]["preview"].text != "11" or rest_menu._hp_preview.text != base_hp_txt or rest_menu._atk_preview.text != base_atk_txt or rest_menu._def_preview.text != "0" or rest_menu._break_preview.text != "11":
 		failures.append("Erosion preview should show ERO 11 / Break Efficiency 11 and leave base HP / ATK / DEF unchanged")
 	if rest_menu._base_rows["break"]["preview"].get_theme_color("font_color") != CheckpointMenu.C_BLUE:
 		failures.append("Erosion allocation did not highlight the increased Break Efficiency blue")
@@ -6582,7 +6646,7 @@ func _run_deserttest() -> void:
 	for stat_id in ["str", "con"]:
 		if int(_stats.get(stat_id, 0)) != 10:
 			failures.append("offering Erosion changed %s unexpectedly" % stat_id)
-	if absf(player.stats.atk - PlayerStats.REFERENCE_ATK) > 0.01 or absf(player.stats.hp - 100.0) > 0.01 or absf(player.max_hp - 100.0) > 0.01:
+	if absf(player.stats.atk - base_ps.atk) > 0.01 or absf(player.stats.hp - base_ps.hp) > 0.01 or absf(player.max_hp - base_ps.hp) > 0.01:
 		failures.append("Erosion level-up changed ATK/HP (atk %.2f, hp %.2f, max %.2f)" % [player.stats.atk, player.stats.hp, player.max_hp])
 	if absf(player.stats.crit_rate - (PlayerStats.BASE_CRIT_RATE + PlayerStats.CRIT_RATE_PER_EROSION)) > 0.0001:
 		failures.append("Erosion 11 did not raise CRIT Rate to %.4f (got %.4f)" % [PlayerStats.BASE_CRIT_RATE + PlayerStats.CRIT_RATE_PER_EROSION, player.stats.crit_rate])

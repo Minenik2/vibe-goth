@@ -487,7 +487,7 @@ func refresh(level: int, blood: int, stats: Dictionary, cost: int, base_stats: D
 
 
 func _derive_base_stats() -> Dictionary:
-	var ps := PlayerStats.new()
+	var ps := PlayerStats.load_base()
 	ps.apply_attributes(_stats)
 	return {"hp": ps.hp, "atk": ps.atk, "def": ps.def, "break": ps.break_efficiency}
 
@@ -550,8 +550,9 @@ func _redraw() -> void:
 		prev.text = str(next_score)
 		_paint_row(i)
 
-	var hp_cur := float(_base_stats.get("hp", 100.0))
-	var atk_cur := float(_base_stats.get("atk", PlayerStats.REFERENCE_ATK))
+	var fallback_ps := PlayerStats.load_base()
+	var hp_cur := float(_base_stats.get("hp", fallback_ps.hp))
+	var atk_cur := float(_base_stats.get("atk", fallback_ps.atk))
 	var def_cur := float(_base_stats.get("def", 0.0))
 	var break_cur := float(_base_stats.get("break", PlayerStats.BASE_BREAK_EFFICIENCY))
 	var hp_next := hp_cur + PlayerStats.HP_PER_CON * _pending_of("con")

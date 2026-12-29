@@ -15,11 +15,18 @@ extends Resource
 ## enemy's break meter (see EnemyStats and the enemies' take_damage()).
 ##
 ## The five-hit sword chain scales its base damage values by ATK / REFERENCE_ATK,
-## so at the starting ATK (100) every strike deals exactly its tuned damage.
+## so at ATK 100 every strike deals exactly its tuned damage.
+##
+## The hunter's editable starting values live in resource/player.tres;
+## HunterPlayer duplicates that resource per instance (load_base()) so edits to
+## the .tres file immediately show up in the game without mutating the file.
 
 ## ATK the attack table's base damage numbers (14 / 17 / 21 / 26 / 34) are
 ## calibrated against.
 const REFERENCE_ATK := 100.0
+## Editable base-stats resource loaded for the hunter, the character menu and
+## the Level Up previews.
+const RESOURCE_PATH := "res://resource/player.tres"
 
 const ATTR_BASELINE := 10
 ## Bonus granted per attribute point above ATTR_BASELINE.
@@ -79,6 +86,18 @@ var crit_rate: float:
 var break_efficiency: float:
 	get:
 		return maxf(base_break_efficiency + bonus_break_efficiency, 0.0)
+
+
+## Loads a fresh, mutable copy of the editable base stats resource at
+## RESOURCE_PATH. Falls back to the script defaults if the file is missing or
+## invalid. Callers own the copy, so changing level / attributes never writes
+## back into the shared cached resource.
+static func load_base() -> PlayerStats:
+	var res := ResourceLoader.load(RESOURCE_PATH) as PlayerStats
+	if res == null:
+		return PlayerStats.new()
+	var copy := res.duplicate(true) as PlayerStats
+	return copy if copy != null else PlayerStats.new()
 
 
 ## Recomputes the bonus pools from the hunter's D&D attributes
