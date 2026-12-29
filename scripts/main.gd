@@ -5697,6 +5697,8 @@ func _run_savetest() -> void:
 		failures.append("slot list did not refresh with Slot 01 after saving")
 	if not menu._slots_status_label.text.to_lower().contains("saved") or not menu._slots_status_label.text.contains("Slot 01"):
 		failures.append("save status did not confirm Slot 01 ('%s')" % menu._slots_status_label.text)
+	if menu._slots_hint_label == null or menu._slots_hint_label.text != "Hold X on a slot to delete it." or not menu._slots_hint_label.visible:
+		failures.append("hold-X delete hint disappeared after saving ('%s')" % (menu._slots_hint_label.text if menu._slots_hint_label != null else "<missing>"))
 	if menu._title_continue_btn.disabled or menu._title_load_btn.disabled:
 		failures.append("Continue / Load title buttons stayed disabled after saving")
 	if menu._pause_load_btn.disabled:
@@ -6047,8 +6049,8 @@ func _run_savetest() -> void:
 		var row_del := _slot_button_for(8)
 		if row_del == null or not row_del.has_focus():
 			failures.append("newest slot row (Slot 08) was not focused when the Load Slots panel opened")
-		if menu._slots_status_label.text != "Hold X on a slot to delete it.":
-			failures.append("slot panel did not show the hold-X delete hint ('%s')" % menu._slots_status_label.text)
+		if menu._slots_hint_label == null or menu._slots_hint_label.text != "Hold X on a slot to delete it." or not menu._slots_hint_label.visible:
+			failures.append("slot panel did not show the hold-X delete hint ('%s')" % (menu._slots_hint_label.text if menu._slots_hint_label != null else "<missing>"))
 		# Short hold, then release: must cancel without touching the save.
 		await _send_key_state(KEY_X, true)
 		await get_tree().create_timer(0.45).timeout
@@ -6067,8 +6069,10 @@ func _run_savetest() -> void:
 		await _wait_frames(2)
 		if SaveSystem.slot_count() != 8 or SaveSystem.get_slot_info(8).is_empty():
 			failures.append("releasing X early still deleted a save slot")
-		if menu._delete_hold > 0.0 or menu._slots_status_label.text != "Hold X on a slot to delete it.":
+		if menu._delete_hold > 0.0 or menu._slots_status_label.text != "":
 			failures.append("releasing X early did not reset the delete progress ('%s', hold %.2f)" % [menu._slots_status_label.text, menu._delete_hold])
+		if menu._slots_hint_label == null or menu._slots_hint_label.text != "Hold X on a slot to delete it.":
+			failures.append("hold-X delete hint did not stay visible during and after a cancelled hold")
 		# Focus on BACK: holding X must do nothing.
 		menu._grab(menu._slots_back_btn)
 		await _wait_frames(2)
@@ -6095,6 +6099,8 @@ func _run_savetest() -> void:
 			failures.append("slot list still shows the deleted Slot 08 row")
 		if not menu._slots_status_label.text.contains("Slot 08 deleted"):
 			failures.append("delete status did not confirm Slot 08 ('%s')" % menu._slots_status_label.text)
+		if menu._slots_hint_label == null or menu._slots_hint_label.text != "Hold X on a slot to delete it." or not menu._slots_hint_label.visible:
+			failures.append("hold-X delete hint disappeared after deleting a slot")
 		if SaveSystem.load_slot(7).is_empty() or SaveSystem.load_slot(1).is_empty():
 			failures.append("deleting Slot 08 damaged the remaining save slots")
 		if menu._slot_buttons.size() == 7 and not menu._slot_buttons[0].has_focus():
@@ -6140,6 +6146,8 @@ func _run_savetest() -> void:
 				failures.append("focus did not fall back to Back after deleting the last slot")
 			if not menu._slots_status_label.text.contains("Slot 03 deleted"):
 				failures.append("last-slot delete status did not confirm Slot 03 ('%s')" % menu._slots_status_label.text)
+			if menu._slots_hint_label == null or menu._slots_hint_label.text != "Hold X on a slot to delete it.":
+				failures.append("hold-X delete hint disappeared after deleting the last slot")
 			# Back to the title screen before the corrupt-file test.
 			menu._slots_back_btn.pressed.emit()
 			await get_tree().process_frame
@@ -6166,6 +6174,8 @@ func _run_savetest() -> void:
 	_on_menu_load_requested(999)
 	if menu.view != GameMenu.View.TITLE or not get_tree().paused or not menu._slots_status_label.text.to_lower().contains("no valid"):
 		failures.append("loading a missing slot did not report an error and stay on the title")
+	if menu._slots_hint_label == null or menu._slots_hint_label.text != "Hold X on a slot to delete it.":
+		failures.append("hold-X delete hint disappeared after a load error")
 
 	# ---- 10. Version-1 single-slot saves carry over as Slot 01 and upgrade on
 	# the next write. -----------------------------------------------------------

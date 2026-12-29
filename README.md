@@ -240,7 +240,8 @@ Save slots live in the main and pause menus (not in Options) and are stored toge
   Slot 02 · 45%”); releasing X early cancels. After a full hold the slot is removed from
   `user://savegame.cfg`, the list rebuilds with focus on the next row, and deleting the last
   slot disables **Continue** / **Load Game** again. The hint under the list always reads
-  *Hold X on a slot to delete it.*
+  *Hold X on a slot to delete it.* on its own line below the status message, so save
+  confirmations, delete messages and errors never replace it.
 - A save stores the hunter's position, facing, camera angles, safe ground and vitality, the
   active chapter (Chaythe or the Pale Shore), every living ghoul's and dune scorpion's health,
   post, facing and buried/emerged state, whether the ghoul was felled, whether the ruin was

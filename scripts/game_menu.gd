@@ -80,6 +80,7 @@ var _slots_new_btn: Button
 var _slots_scroll: ScrollContainer
 var _slots_list: VBoxContainer
 var _slots_status_label: Label
+var _slots_hint_label: Label
 var _slots_back_btn: Button
 var _slots_return_control: Control
 var _slot_buttons: Array[Button] = []
@@ -366,12 +367,8 @@ func _refresh_delete_progress() -> void:
 func _render_status_label() -> void:
 	if _slots_status_label == null:
 		return
-	if _status_base_text == "":
-		_slots_status_label.text = "Hold X on a slot to delete it."
-		_slots_status_label.add_theme_color_override("font_color", Color(0.72, 0.64, 0.62, 0.86))
-	else:
-		_slots_status_label.text = _status_base_text
-		_slots_status_label.add_theme_color_override("font_color", C_CRIMSON if _status_base_error else C_GOLD)
+	_slots_status_label.text = _status_base_text
+	_slots_status_label.add_theme_color_override("font_color", C_CRIMSON if _status_base_error else C_GOLD)
 
 
 # ---------------------------------------------------------------------------
@@ -549,8 +546,9 @@ func refresh_save_state() -> void:
 		_pause_load_btn.disabled = not has_save
 
 
-## Shows a one-line status message under the slot list. An empty message
-## shows the hold-X-to-delete hint instead.
+## Shows a one-line status message under the slot list. The hold-X-to-delete
+## hint lives on its own label below it, so confirmations and errors never
+## replace the hint.
 func set_slot_status(text: String, is_error: bool = false) -> void:
 	_status_base_text = text
 	_status_base_error = is_error
@@ -1398,6 +1396,10 @@ func _build_slots() -> void:
 	_slots_status_label = _label("", f_body_i, 16, C_GOLD, 3)
 	_slots_status_label.custom_minimum_size = Vector2(440, 22)
 	v.add_child(_slots_status_label)
+
+	_slots_hint_label = _label("Hold X on a slot to delete it.", f_body_i, 16, Color(0.72, 0.64, 0.62, 0.86), 3)
+	_slots_hint_label.custom_minimum_size = Vector2(440, 22)
+	v.add_child(_slots_hint_label)
 
 	_slots_back_btn = _make_button("BACK", _back_from_slots, 280.0)
 	v.add_child(_slots_back_btn)
