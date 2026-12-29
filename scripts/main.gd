@@ -6581,10 +6581,11 @@ func _run_deserttest() -> void:
 	if not rest_menu._offer_btn.disabled:
 		failures.append("Confirm was enabled with no queued attribute points")
 	# D queues one STR point: +1 STR, +1 ATK, level 1 -> 2, blood 45 -> 0,
-	# and the increased attribute / base stat turn blue.
+	# Blood Needed previews the next offering at level 2 (65), and the
+	# increased attribute / base stat turn blue.
 	await _send_key(KEY_D)
-	if rest_menu._level_preview.text != "2" or rest_menu._blood_preview.text != "0" or rest_menu._cost_label.text != "45":
-		failures.append("STR allocation ledger reads level %s, blood %s, needed %s instead of 2 / 0 / 45" % [rest_menu._level_preview.text, rest_menu._blood_preview.text, rest_menu._cost_label.text])
+	if rest_menu._level_preview.text != "2" or rest_menu._blood_preview.text != "0" or rest_menu._cost_label.text != "65":
+		failures.append("STR allocation ledger reads level %s, blood %s, needed %s instead of 2 / 0 / 65" % [rest_menu._level_preview.text, rest_menu._blood_preview.text, rest_menu._cost_label.text])
 	var base_atk_plus1 := "%d" % roundi(base_ps.atk + 1.0)
 	if rest_menu._rows[0]["preview"].text != "11" or rest_menu._atk_preview.text != base_atk_plus1 or rest_menu._hp_preview.text != base_hp_txt or rest_menu._def_preview.text != "0":
 		failures.append("STR preview reads %s / ATK %s / HP %s / DEF %s instead of 11 / %s / %s / 0" % [rest_menu._rows[0]["preview"].text, rest_menu._atk_preview.text, rest_menu._hp_preview.text, rest_menu._def_preview.text, base_atk_plus1, base_hp_txt])
@@ -6600,12 +6601,12 @@ func _run_deserttest() -> void:
 		failures.append("Confirm stayed disabled with a queued STR point")
 	# A second STR point would cost 45 + 65 = 110 > 45 blood: refused.
 	await _send_key(KEY_D)
-	if rest_menu._pending_total() != 1 or rest_menu._level_preview.text != "2" or rest_menu._blood_preview.text != "0" or rest_menu._cost_label.text != "45":
+	if rest_menu._pending_total() != 1 or rest_menu._level_preview.text != "2" or rest_menu._blood_preview.text != "0" or rest_menu._cost_label.text != "65":
 		failures.append("second STR point was queued without enough blood (pending %d, level %s, blood %s, needed %s)" % [rest_menu._pending_total(), rest_menu._level_preview.text, rest_menu._blood_preview.text, rest_menu._cost_label.text])
-	# A removes the queued point again: previews and colours return to rest.
+	# A removes the queued point again: previews, Blood Needed and colours return to rest.
 	await _send_key(KEY_A)
-	if rest_menu._level_preview.text != "1" or rest_menu._blood_preview.text != "45" or rest_menu._rows[0]["preview"].text != "10" or rest_menu._atk_preview.text != base_atk_txt:
-		failures.append("A did not remove the queued STR point (level %s, blood %s, STR %s, ATK %s)" % [rest_menu._level_preview.text, rest_menu._blood_preview.text, rest_menu._rows[0]["preview"].text, rest_menu._atk_preview.text])
+	if rest_menu._level_preview.text != "1" or rest_menu._blood_preview.text != "45" or rest_menu._cost_label.text != "45" or rest_menu._rows[0]["preview"].text != "10" or rest_menu._atk_preview.text != base_atk_txt:
+		failures.append("A did not remove the queued STR point (level %s, blood %s, needed %s, STR %s, ATK %s)" % [rest_menu._level_preview.text, rest_menu._blood_preview.text, rest_menu._cost_label.text, rest_menu._rows[0]["preview"].text, rest_menu._atk_preview.text])
 	if rest_menu._rows[0]["preview"].get_theme_color("font_color") == CheckpointMenu.C_BLUE or rest_menu._base_rows["atk"]["preview"].get_theme_color("font_color") == CheckpointMenu.C_BLUE:
 		failures.append("blue highlight lingered after removing the queued point")
 	# Clicking the right chevron queues CON (+5 HP / +1 DEF preview), and the
@@ -6628,7 +6629,7 @@ func _run_deserttest() -> void:
 	if rest_menu._selected != 1:
 		failures.append("checkpoint menu could not select Erosion")
 	await _send_key(KEY_RIGHT)
-	if rest_menu._rows[1]["preview"].text != "11" or rest_menu._blood_preview.text != "0" or rest_menu._cost_label.text != "45":
+	if rest_menu._rows[1]["preview"].text != "11" or rest_menu._blood_preview.text != "0" or rest_menu._cost_label.text != "65":
 		failures.append("Right arrow did not queue an Erosion point (ERO %s, blood %s, needed %s)" % [rest_menu._rows[1]["preview"].text, rest_menu._blood_preview.text, rest_menu._cost_label.text])
 	await _send_key(KEY_LEFT)
 	if rest_menu._rows[1]["preview"].text != "10" or rest_menu._blood_preview.text != "45" or rest_menu._cost_label.text != "45":

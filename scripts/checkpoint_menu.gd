@@ -7,7 +7,8 @@ extends CanvasLayer
 ## Needed and the three attributes, the right lists the resulting Base Stats
 ## (HP / ATK / DEF / Break Efficiency). Allocate points with A / D, the left / right arrow keys,
 ## or by clicking the chevrons beside the selected attribute; allocated gains
-## and the Base Stats they raise highlight blue, and Confirm spends the total
+## and the Base Stats they raise highlight blue, Blood Needed previews the
+## next offering's cost at the previewed level, and Confirm spends the total
 ## blood for every queued point, while Finish leaves the screen. Built entirely
 ## in code to match the game's type and palette.
 
@@ -538,7 +539,10 @@ func _redraw() -> void:
 	if _blood_preview != null:
 		_blood_preview.text = str(blood_next)
 	if _cost_label != null:
-		_cost_label.text = str(total_cost if total_points > 0 else _cost)
+		# Blood Needed previews the next offering's price at the previewed
+		# level, so queueing a point (before Confirm) raises it by cost_step
+		# per queued level: 45 -> 65 -> 85 ...
+		_cost_label.text = str(_cost + _cost_step * total_points)
 
 	for i in range(_rows.size()):
 		var stat_id := str(STATS[i]["id"])

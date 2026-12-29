@@ -57,7 +57,10 @@ before committing. Queued gains and the **Base Stats** they raise highlight blue
 **F**, **Space** or the **Confirm** button spends the total blood for every queued point. The
 left panel shows **Level**, **Blood Held** and **Blood Needed** over the three attributes
 (Strength, Erosion, Constitution), while the right **Base Stats** panel previews the live
-**HP**, **ATK**, **DEF** and **Break Efficiency** totals. **Esc**, **Tab** or the **Finish**
+**HP**, **ATK**, **DEF** and **Break Efficiency** totals. Queueing a point previews the raised
+level and raises **Blood Needed** to the next offering's price at that level (45 → 65 → 85 …)
+even before **Confirm**; removing a point lowers it again, while **Confirm** still spends the
+combined escalating total for every queued point. **Esc**, **Tab** or the **Finish**
 button (beside **Confirm**) closes the screen.
 
 These are the default bindings. Every action except **Mouse** look, **Mouse wheel** zoom,
@@ -317,10 +320,12 @@ Load Game / Options / Exit to Menu) is available again just as in Chapter I.
   you like; every queued point raises the level by 1. The Level Up screen shows
   Level / Blood Held / Blood Needed and the three attributes on the left with a Base Stats
   (HP / ATK / DEF / Break Efficiency) panel on the right, previewing the combined gains before **Confirm** and
-  highlighting the queued attributes and any increased base stats in blue. The first point
+  highlighting the queued attributes and any increased base stats in blue. Queueing a point
+  previews the higher level and updates **Blood Needed** to the price of the next offering at
+  that level (45, then 65, 85, …), returning it as points are removed. The first point
   costs 45 blood and each subsequent level costs 20 more, so queued points cost the escalating
-  total (`45 + (level - 1) × 20` for each point); **Confirm** is greyed out when nothing is
-  queued or the banked blood cannot cover the whole total. Queueing, removing and spending
+  total (`45 + (level - 1) × 20` for each point) spent when **Confirm** commits them; **Confirm**
+  is greyed out when nothing is queued or the banked blood cannot cover the whole total. Queueing, removing and spending
   points each tick with `clock_tick.ogg`. **Esc**, **Tab** or the **Finish** button beside
   **Confirm** leaves the menu.
 - **Dune Scorpions** lie buried at ambush spots along the pilgrim road, the hub and the two

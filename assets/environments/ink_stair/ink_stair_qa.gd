@@ -722,8 +722,8 @@ func _test_checkpoint_and_levelup() -> void:
 	level.rest_menu._rows[0]["chev_r"].pressed.emit()
 	_check(level.rest_menu._atk_preview.text == base_atk_plus1 and level.rest_menu._rows[0]["preview"].text == "11"
 		and level.rest_menu._level_preview.text == "2" and level.rest_menu._blood_preview.text == "75"
-		and level.rest_menu._cost_label.text == "45" and not level.rest_menu._offer_btn.disabled,
-		"queued STR previews +1 ATK / level 2 / 75 blood",
+		and level.rest_menu._cost_label.text == "65" and not level.rest_menu._offer_btn.disabled,
+		"queued STR previews +1 ATK / level 2 / 75 blood / next Blood Needed 65",
 		"%s / %s / level %s / blood %s / cost %s" % [
 			level.rest_menu._atk_preview.text, level.rest_menu._rows[0]["preview"].text,
 			level.rest_menu._level_preview.text, level.rest_menu._blood_preview.text,
@@ -746,8 +746,8 @@ func _test_checkpoint_and_levelup() -> void:
 	level.rest_menu._rows[0]["chev_r"].pressed.emit()
 	_check(level.rest_menu._rows[0]["preview"].text == "12" and level.rest_menu._atk_preview.text == base_atk_plus2
 		and level.rest_menu._level_preview.text == "3" and level.rest_menu._blood_preview.text == "10"
-		and level.rest_menu._cost_label.text == "110",
-		"second queued STR point previews STR 12 / ATK %s / level 3 / 10 blood / cost 110" % base_atk_plus2,
+		and level.rest_menu._cost_label.text == "85",
+		"second queued STR point previews STR 12 / ATK %s / level 3 / 10 blood / next Blood Needed 85" % base_atk_plus2,
 		"%s / %s / level %s / blood %s / cost %s" % [
 			level.rest_menu._rows[0]["preview"].text, level.rest_menu._atk_preview.text,
 			level.rest_menu._level_preview.text, level.rest_menu._blood_preview.text,
@@ -758,8 +758,8 @@ func _test_checkpoint_and_levelup() -> void:
 	tick_mark = level.audio.ui_play_log.size()
 	level.rest_menu._rows[0]["chev_l"].pressed.emit()
 	_check(level.rest_menu._rows[0]["preview"].text == "11" and level.rest_menu._atk_preview.text == base_atk_plus1
-		and level.rest_menu._level_preview.text == "2" and level.rest_menu._cost_label.text == "45",
-		"left chevron removes one queued STR point")
+		and level.rest_menu._level_preview.text == "2" and level.rest_menu._cost_label.text == "65",
+		"left chevron removes one queued STR point (Blood Needed returns to 65)")
 	_check(_ui_sound_count(level.audio, tick_mark, "clock_tick.ogg") == 1,
 		"removing a queued point also plays clock_tick.ogg")
 	# Queue CON as a second attribute (total cost still 110): CON previews
@@ -769,8 +769,8 @@ func _test_checkpoint_and_levelup() -> void:
 	_check(level.rest_menu._hp_preview.text == base_hp_plus5 and level.rest_menu._def_preview.text == "1"
 		and level.rest_menu._atk_preview.text == base_atk_plus1 and level.rest_menu._rows[2]["preview"].text == "11"
 		and level.rest_menu._level_preview.text == "3" and level.rest_menu._blood_preview.text == "10"
-		and level.rest_menu._cost_label.text == "110",
-		"CON + STR previews HP %s / DEF 1 / ATK %s / level 3 / cost 110" % [base_hp_plus5, base_atk_plus1],
+		and level.rest_menu._cost_label.text == "85",
+		"CON + STR previews HP %s / DEF 1 / ATK %s / level 3 / next Blood Needed 85" % [base_hp_plus5, base_atk_plus1],
 		"%s / %s / %s / level %s / blood %s / cost %s" % [
 			level.rest_menu._hp_preview.text, level.rest_menu._def_preview.text,
 			level.rest_menu._atk_preview.text, level.rest_menu._level_preview.text,
@@ -791,7 +791,7 @@ func _test_checkpoint_and_levelup() -> void:
 	tick_mark = level.audio.ui_play_log.size()
 	level.rest_menu._add_point(1)
 	_check(level.rest_menu._pending_total() == 2 and level.rest_menu._pending_of("erosion") == 0
-		and level.rest_menu._cost_label.text == "110" and level.rest_menu._blood_preview.text == "10"
+		and level.rest_menu._cost_label.text == "85" and level.rest_menu._blood_preview.text == "10"
 		and level.rest_menu._rows[1]["preview"].text == "10",
 		"unaffordable third point is refused",
 		"pending %d erosion %d cost %s blood %s" % [
