@@ -4,3 +4,5 @@
 
 [resource]
 script = ExtResource("1_xt5w2")
+base_atk = 60.0
+base_hp = 80.0
