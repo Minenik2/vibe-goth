@@ -54,6 +54,10 @@ const BREAK_GAIN_PER_DAMAGE := 1.0
 @export var bonus_atk := 0.0
 @export var base_hp := 100.0
 @export var bonus_hp := 0.0
+## Resource base values saved before any equipped memento's bonus is folded into
+## base_atk / base_hp, so switching or removing a memento never drifts.
+var _resource_base_atk := -1.0
+var _resource_base_hp := -1.0
 @export var base_def := 0.0
 @export var bonus_def := 0.0
 @export var base_crit_rate := BASE_CRIT_RATE
@@ -97,7 +101,25 @@ static func load_base() -> PlayerStats:
 	if res == null:
 		return PlayerStats.new()
 	var copy := res.duplicate(true) as PlayerStats
-	return copy if copy != null else PlayerStats.new()
+	if copy == null:
+		return PlayerStats.new()
+	copy._capture_resource_base()
+	return copy
+
+
+func _capture_resource_base() -> void:
+	if _resource_base_atk < 0.0:
+		_resource_base_atk = base_atk
+		_resource_base_hp = base_hp
+
+
+## Applies an equipped memento's flat bonuses to the hunter's base ATK and base
+## HP on top of the editable resource values, preserving any D&D attribute
+## bonuses in the separate bonus pools.
+func set_memento_bonus(atk_bonus: float, hp_bonus: float) -> void:
+	_capture_resource_base()
+	base_atk = _resource_base_atk + maxf(0.0, atk_bonus)
+	base_hp = _resource_base_hp + maxf(0.0, hp_bonus)
 
 
 ## Recomputes the bonus pools from the hunter's D&D attributes

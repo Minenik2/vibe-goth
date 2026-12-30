@@ -4,14 +4,17 @@ extends CanvasLayer
 ## by default). A dedicated 3D stage renders the hunter on the right side of
 ## the screen against a blood-moon apse while the left column carries the
 ## hunter's record: soul level, banked blood, vitality and the three attributes
-## (Strength / Erosion / Constitution), plus weapon, gear and talent pages.
+## (Strength / Erosion / Constitution), plus mementos, gear and talent pages.
 ##
-## The top tab bar (CHARACTER / WEAPON / GEAR / TALENTS) is clickable or driven
+## The top tab bar (CHARACTER / MEMENTOS / GEAR / TALENTS) is clickable or driven
 ## with A / D: switching tabs smoothly orbits and re-frames the stage camera,
 ## swaps the hunter into a tab-specific stance and fades the new page in.
 ## Built entirely in code, like the HUD, pause menu and Vigil Flame screen.
 
 signal closed
+## Emitted when the Mementos action button is pressed. `id` is the memento to
+## equip, or "" to remove the currently equipped one.
+signal memento_equip_requested(id: String)
 
 const C_IVORY := Color(0.94, 0.88, 0.80)
 const C_GOLD := Color(0.86, 0.70, 0.48)
@@ -19,11 +22,13 @@ const C_ROSE := Color(0.86, 0.44, 0.42)
 const C_CRIMSON := Color(0.82, 0.24, 0.24)
 const C_MUTED := Color(0.72, 0.66, 0.62, 0.88)
 const C_DIM := Color(0.52, 0.47, 0.45, 0.82)
+const C_SILVER := Color(0.78, 0.80, 0.88)
+const C_SECTION_BLUE := Color(0.34, 0.48, 0.72)
 
-const TAB_IDS := ["character", "weapon", "gear", "talents"]
+const TAB_IDS := ["character", "mementos", "gear", "talents"]
 const TABS := [
 	{"id": "character", "label": "CHARACTER", "index": "01"},
-	{"id": "weapon", "label": "WEAPON", "index": "02"},
+	{"id": "mementos", "label": "MEMENTOS", "index": "02"},
 	{"id": "gear", "label": "GEAR", "index": "03"},
 	{"id": "talents", "label": "TALENTS", "index": "04"},
 ]
@@ -115,12 +120,128 @@ class StatIcon:
 				draw_line(c + Vector2(2.2, 0.0), c + Vector2(-2.4, 3.0), col, 1.5, true)
 				draw_line(c + Vector2(-2.4, 3.0), c + Vector2(2.0, 7.5), col, 1.5, true)
 
-const ATTACK_NOTES := [
-	"A falling diagonal cut from the upper right.",
-	"A backhand sweep rising from the low left.",
-	"A two-handed overhead cleave.",
-	"A full turn that carves everything around you.",
-	"A coiled leap into an executioner's smash.",
+## Custom-drawn row of six silver rank diamonds for a memento card.
+class RankDiamonds:
+	extends Control
+
+	var filled := 6
+	var total := 6
+	var accent := Color(0.86, 0.70, 0.48)
+
+	func _init(p_filled: int = 6, p_total: int = 6, p_accent: Color = Color(0.86, 0.70, 0.48)) -> void:
+		total = maxi(1, p_total)
+		filled = clampi(p_filled, 0, total)
+		accent = p_accent
+		custom_minimum_size = Vector2(26.0 * total + 8.0, 24.0)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		resized.connect(queue_redraw)
+
+	func set_rank(p_filled: int, p_accent: Color) -> void:
+		filled = clampi(p_filled, 0, total)
+		accent = p_accent
+		queue_redraw()
+
+	func _draw() -> void:
+		var step := 26.0
+		var x0 := maxf(12.0, (size.x - (total - 1) * step) * 0.5)
+		for i in range(total):
+			var c := Vector2(x0 + i * step, size.y * 0.5)
+			var pts := PackedVector2Array([c + Vector2(0, -9), c + Vector2(8, 0), c + Vector2(0, 9), c + Vector2(-8, 0)])
+			var outline := PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]])
+			if i < filled:
+				draw_colored_polygon(pts, accent)
+				draw_polyline(outline, Color(1, 1, 1, 0.6), 1.2, true)
+				draw_colored_polygon(PackedVector2Array([c + Vector2(-3, -4), c + Vector2(2, -1), c + Vector2(0, 4), c + Vector2(-4, 0)]), Color(1, 1, 1, 0.26))
+			else:
+				draw_polyline(outline, Color(0.55, 0.54, 0.60, 0.55), 1.5, true)
+
+
+## Ornate silver frame overlay drawn on top of a memento's illustration card:
+## double border, corner diamonds, sparkle stars and a small script signature.
+class MementoCardOrnament:
+	extends Control
+
+	var script_font: Font
+
+	func _init(font: Font) -> void:
+		script_font = font
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var full := Rect2(Vector2(1, 1), size - Vector2(2, 2))
+		draw_rect(full, Color(0.88, 0.90, 0.96, 0.92), false, 2.0)
+		draw_rect(full.grow(-7.0), Color(0.62, 0.64, 0.74, 0.78), false, 1.0)
+		for c in [Vector2(16, 16), Vector2(size.x - 16, 16), Vector2(16, size.y - 16), Vector2(size.x - 16, size.y - 16)]:
+			var d := PackedVector2Array([c + Vector2(0, -8), c + Vector2(8, 0), c + Vector2(0, 8), c + Vector2(-8, 0)])
+			draw_colored_polygon(d, Color(0.92, 0.94, 0.98, 0.92))
+			draw_colored_polygon(PackedVector2Array([c + Vector2(0, -4), c + Vector2(4, 0), c + Vector2(0, 4), c + Vector2(-4, 0)]), Color(0.18, 0.16, 0.24, 0.88))
+		for i in range(4):
+			var p := Vector2(40.0 + i * 17.0, 32.0 - i * 2.0)
+			var r := 5.0 if i == 0 else 3.2
+			var star := PackedVector2Array([
+				p + Vector2(0, -r * 1.7), p + Vector2(r * 0.42, -r * 0.42),
+				p + Vector2(r * 1.7, 0), p + Vector2(r * 0.42, r * 0.42),
+				p + Vector2(0, r * 1.7), p + Vector2(-r * 0.42, r * 0.42),
+				p + Vector2(-r * 1.7, 0), p + Vector2(-r * 0.42, -r * 0.42),
+			])
+			draw_colored_polygon(star, Color(1, 1, 1, 0.9))
+		draw_arc(Vector2(32, size.y - 32), 16.0, PI, PI * 1.5, 12, Color(0.86, 0.88, 0.94, 0.5), 1.2, true)
+		draw_arc(Vector2(size.x - 32, size.y - 32), 16.0, PI * 1.5, TAU, 12, Color(0.86, 0.88, 0.94, 0.5), 1.2, true)
+		draw_arc(Vector2(32, 32), 16.0, PI * 0.5, PI, 12, Color(0.86, 0.88, 0.94, 0.42), 1.2, true)
+		draw_arc(Vector2(size.x - 32, 32), 16.0, 0.0, PI * 0.5, 12, Color(0.86, 0.88, 0.94, 0.42), 1.2, true)
+		if script_font != null:
+			draw_string(script_font, Vector2(size.x - 176.0, size.y - 22.0), "Crimson Vesper", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.92, 0.93, 0.98, 0.78))
+
+
+## Memento cards shown on the MEMENTOS tab (replacing the old weapon page).
+## Each illustrated card grants flat bonuses to the hunter's BASE ATK and BASE
+## HP while in use; `rank` fills that many of the six silver rank diamonds.
+const MEMENTOS := [
+	{
+		"id": "hollow_moon", "name": "The Hollow Moon", "rank": 6, "level": 80, "max_level": 80,
+		"hp": 30.0, "atk": 12.0,
+		"skill_name": "Moonlit Vigil",
+		"skill_desc": "While this memento is in use, Base HP increases by 30 and Base ATK increases by 12.",
+		"flavor": "A blood moon caught in silver; it remembers everyone it ever watched die.",
+		"image": "res://assets/mementos/hollow_moon.png",
+		"accent": Color(0.92, 0.84, 0.80),
+	},
+	{
+		"id": "gilded_reliquary", "name": "The Gilded Reliquary", "rank": 5, "level": 70, "max_level": 70,
+		"hp": 40.0, "atk": 8.0,
+		"skill_name": "Enshrined Blood",
+		"skill_desc": "While this memento is in use, Base HP increases by 40 and Base ATK increases by 8.",
+		"flavor": "Gold poured over a relic that should have stayed buried.",
+		"image": "res://assets/mementos/gilded_reliquary.png",
+		"accent": Color(0.92, 0.74, 0.44),
+	},
+	{
+		"id": "drowned_bell", "name": "The Drowned Bell", "rank": 4, "level": 60, "max_level": 60,
+		"hp": 24.0, "atk": 10.0,
+		"skill_name": "Toll of the Deep",
+		"skill_desc": "While this memento is in use, Base HP increases by 24 and Base ATK increases by 10.",
+		"flavor": "No hand rings it now, yet every tide still answers.",
+		"image": "res://assets/mementos/drowned_bell.png",
+		"accent": Color(0.62, 0.80, 0.88),
+	},
+	{
+		"id": "last_candle", "name": "The Last Candle", "rank": 3, "level": 50, "max_level": 50,
+		"hp": 16.0, "atk": 6.0,
+		"skill_name": "Unfailing Flame",
+		"skill_desc": "While this memento is in use, Base HP increases by 16 and Base ATK increases by 6.",
+		"flavor": "It has burned through the night that took the abbey.",
+		"image": "res://assets/mementos/last_candle.png",
+		"accent": Color(0.96, 0.72, 0.42),
+	},
+	{
+		"id": "thorned_crown", "name": "The Thorned Crown", "rank": 2, "level": 40, "max_level": 40,
+		"hp": 20.0, "atk": 14.0,
+		"skill_name": "Crown of Thorns",
+		"skill_desc": "While this memento is in use, Base HP increases by 20 and Base ATK increases by 14.",
+		"flavor": "Every rose opens on a wound that never healed.",
+		"image": "res://assets/mementos/thorned_crown.png",
+		"accent": Color(0.90, 0.46, 0.48),
+	},
 ]
 
 const GEAR_ITEMS := [
@@ -283,6 +404,29 @@ var _detail_cost_level: Label
 var _detail_blood_line: Label
 var _detail_require_button: Button
 
+# Mementos page: full-screen illustrated card gallery + right-side details UI.
+var _mementos_overlay: Control
+var _memento_card: Control
+var _memento_picture: TextureRect
+var _memento_diamonds
+var _memento_title: Label
+var _memento_level: Label
+var _memento_hp_value: Label
+var _memento_atk_value: Label
+var _memento_base_note: Label
+var _memento_skill_name: Label
+var _memento_skill_desc: Label
+var _memento_flavor: Label
+var _memento_status_label: Label
+var _memento_action_btn: Button
+var _memento_prev_btn: Button
+var _memento_next_btn: Button
+var _memento_thumb_buttons: Array[TextureButton] = []
+var _memento_thumb_frames: Array[PanelContainer] = []
+var _memento_image_cache: Dictionary = {}
+var _memento_index := 0
+var _equipped_memento := ""
+
 # Live state.
 var _open := false
 var _active_tab := -1
@@ -300,8 +444,6 @@ var _cost := 45
 var _hp := 100.0
 var _max_hp := 100.0
 var _atk := 100.0
-var _weapon_dmg_chip: Label
-var _weapon_dmg_labels: Array[Label] = []
 
 # Camera rig state (current values ease toward the active tab's target).
 var _cam_target: Dictionary = {}
@@ -335,12 +477,40 @@ func _spaced(base: Font, spacing: int) -> FontVariation:
 # Public API (driven by main.gd)
 # ---------------------------------------------------------------------------
 
+## Returns the memento record with `id`, or an empty Dictionary when unknown.
+static func find_memento(id: String) -> Dictionary:
+	for entry in MEMENTOS:
+		if str(entry.get("id", "")) == id:
+			return entry
+	return {}
+
+
+func set_equipped_memento(id: String) -> void:
+	var next_id := id
+	if next_id != "" and find_memento(next_id).is_empty():
+		next_id = ""
+	_equipped_memento = next_id
+	_refresh_memento_detail()
+
+
+func get_equipped_memento_id() -> String:
+	return _equipped_memento
+
+
+func get_selected_memento_id() -> String:
+	if _memento_index < 0 or _memento_index >= MEMENTOS.size():
+		return ""
+	return str(MEMENTOS[_memento_index].get("id", ""))
+
+
 func open(level: int, blood: int, stats: Dictionary, cost: int, hp: float = -1.0, max_hp: float = -1.0, atk: float = -1.0, def_value: float = -1.0, crit_rate_value: float = -1.0, crit_dmg_value: float = -1.0, break_value: float = -1.0) -> void:
 	_open = true
 	visible = true
 	if _viewport != null:
 		_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	set_filter_enabled(GameSettings.psx_filter)
+	var equipped_idx := _equipped_memento_index()
+	_memento_index = equipped_idx if equipped_idx >= 0 else 0
 	refresh(level, blood, stats, cost, hp, max_hp, atk, def_value, crit_rate_value, crit_dmg_value, break_value)
 	_selected_stat = 0
 	_paint_stat_rows()
@@ -461,7 +631,7 @@ func refresh(level: int, blood: int, stats: Dictionary, cost: int, hp: float = -
 			bonus_label.text = "+%d" % bonus_val
 			bonus_label.visible = float(entry[0]) > 0.0001
 	_paint_stat_rows()
-	_refresh_weapon_page()
+	_refresh_memento_detail()
 	_refresh_talent_detail_costs()
 	_refresh_hint()
 
@@ -481,6 +651,9 @@ func _refresh_hint() -> void:
 		# text or footer chrome, only the arc and the click-to-open detail panel.
 		_hint_label.visible = false
 		_hint_label.text = ""
+	elif _active_tab == 1:
+		_hint_label.visible = true
+		_hint_label.text = "A / D  ·  SWITCH TAB        W / S  ·  SELECT MEMENTO        ENTER  ·  EQUIP        ESC / %s  ·  CLOSE" % close_key
 	else:
 		_hint_label.visible = true
 		_hint_label.text = "A / D  ·  SWITCH TAB        W / S  ·  SELECT        ESC / %s  ·  CLOSE" % close_key
@@ -500,16 +673,22 @@ func select_tab(index: int, immediate: bool = false) -> void:
 	_style_tabs()
 	for i in range(_tab_roots.size()):
 		_tab_roots[i].visible = i == index
-	# The Talents page has no left record column: the stage and the curved
-	# constellation fill the screen. Every other page restores the left column.
+	# Mementos and Talents are full-screen overlays: the stage and their own
+	# layouts fill the screen. Character and Gear restore the left record column.
+	var full_overlay := index == 1 or index == 3
 	if _scroll != null:
-		_scroll.visible = index != 3
+		_scroll.visible = not full_overlay
 	if _left_shade != null:
-		_left_shade.visible = index != 3
+		_left_shade.visible = not full_overlay
 	if _brand != null:
-		_brand.visible = index != 3
+		_brand.visible = not full_overlay
+	if _mementos_overlay != null:
+		_mementos_overlay.visible = index == 1
+		_mementos_overlay.modulate.a = 1.0
 	if _talent_arc != null:
 		_talent_arc.visible = index == 3
+	if index == 1:
+		_refresh_memento_detail()
 	if index == 3:
 		_hovered_talent = -1
 		if _talent_arc != null:
@@ -1136,9 +1315,14 @@ func _build() -> void:
 	_scroll.add_child(_content_holder)
 
 	_add_page(_build_character_page())
-	_add_page(_build_weapon_page())
+	_add_page(_build_mementos_page())
 	_add_page(_build_gear_page())
 	_add_page(_build_talents_page())
+
+	# --- Mementos overlay: illustrated card gallery + right-side details -----
+	# A full-screen overlay above the stage (not inside the left record column),
+	# shown only while the Mementos tab is active.
+	_build_mementos_overlay()
 
 	# --- Talents overlay: curved medallion constellation + expandable detail --
 	# These live above the full-screen stage, not inside the left record column,
@@ -1664,106 +1848,452 @@ func _build_stat_sheet_row(key: String, row_label: String, icon_kind: String, ha
 	return out
 
 
-# ---- WEAPON page ------------------------------------------------------------
+# ---- MEMENTOS page ----------------------------------------------------------
+# The MEMENTOS tab uses a full-screen overlay (built by
+# `_build_mementos_overlay`) rather than the left scroll column: an illustrated,
+# silver-framed memento card on the centre-left with rank diamonds above and
+# thumbnails below, and a dark reference-style detail panel on the right with
+# the title, level, Attributes (HP / ATK base bonuses), Motive Skill and an
+# EQUIP / SWITCH / UNEQUIP action. The tab-root page stays empty so the tab
+# state machine keeps its one-page-per-tab layout.
 
-func _build_weapon_page() -> VBoxContainer:
+func _build_mementos_page() -> VBoxContainer:
 	var page := VBoxContainer.new()
-	page.add_theme_constant_override("separation", 9)
 	page.mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	var head := _label("VESPER", f_title, 44, C_IVORY, 6)
-	head.add_theme_color_override("font_shadow_color", Color(0.45, 0.05, 0.08, 0.55))
-	head.add_theme_constant_override("shadow_offset_y", 3)
-	page.add_child(head)
-	page.add_child(_label("GREATSWORD  ·  THE EVENING BLADE", f_caps_med, 12, C_GOLD, 3))
-	var flavor := _label("A dhampir's greatsword, heavy as a verdict. Its fuller drinks the moonlight and gives it back as a cold blue edge.", f_body_i, 19, Color(0.86, 0.79, 0.74, 0.92), 3)
-	flavor.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	page.add_child(flavor)
-
-	# Summary chips built from the live ATK-scaled attack table.
-	var dmg_min := 9999.0
-	var dmg_max := 0.0
-	var reach := 0.0
-	for i in range(HunterPlayer.ATTACKS.size()):
-		var a: Dictionary = HunterPlayer.ATTACKS[i]
-		var scaled := HunterPlayer.strike_damage_at(_atk, i + 1)
-		dmg_min = minf(dmg_min, scaled)
-		dmg_max = maxf(dmg_max, scaled)
-		reach = maxf(reach, float(a["range"]))
-	var chips := HBoxContainer.new()
-	chips.add_theme_constant_override("separation", 8)
-	chips.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	page.add_child(chips)
-	var dmg_chip := _weapon_chip("DAMAGE", "%d – %d" % [roundi(dmg_min), roundi(dmg_max)])
-	_weapon_dmg_chip = dmg_chip.get_child(0).get_child(1) as Label
-	chips.add_child(dmg_chip)
-	chips.add_child(_weapon_chip("HITS", "%d" % HunterPlayer.ATTACKS.size()))
-	chips.add_child(_weapon_chip("REACH", "%.1f m" % reach))
-
-	page.add_child(_section("FIVE-HIT CHAIN", "TAP ATTACK TO CONTINUE"))
-	var romans := ["I", "II", "III", "IV", "V"]
-	for i in range(HunterPlayer.ATTACKS.size()):
-		var attack: Dictionary = HunterPlayer.ATTACKS[i]
-		var panel := _panel_box(14, 8)
-		page.add_child(panel)
-		var h := HBoxContainer.new()
-		h.add_theme_constant_override("separation", 12)
-		h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		panel.add_child(h)
-		var num := _label(str(romans[i]), f_caps_med, 13, C_GOLD, 3, HORIZONTAL_ALIGNMENT_CENTER)
-		num.custom_minimum_size = Vector2(28, 0)
-		num.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		h.add_child(num)
-		var txt := VBoxContainer.new()
-		txt.add_theme_constant_override("separation", -2)
-		txt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		txt.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		h.add_child(txt)
-		txt.add_child(_label(str(attack["name"]).to_upper(), f_caps_med, 14, C_IVORY, 3))
-		var note := _label(str(ATTACK_NOTES[mini(i, ATTACK_NOTES.size() - 1)]), f_body_i, 17, C_MUTED, 3)
-		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		txt.add_child(note)
-		var dmg := _label("%d" % roundi(HunterPlayer.strike_damage_at(_atk, i + 1)), f_title, 22, C_ROSE, 4, HORIZONTAL_ALIGNMENT_RIGHT)
-		dmg.custom_minimum_size = Vector2(52, 0)
-		dmg.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		h.add_child(dmg)
-		_weapon_dmg_labels.append(dmg)
-
-	var foot := _label("Each swing steps the hunter forward. The fifth — Vesper's Verdict — ends anything still standing.", f_body_i, 17, Color(0.78, 0.70, 0.66, 0.88), 3)
-	foot.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	page.add_child(foot)
 	return page
 
 
-func _weapon_chip(caption: String, value: String) -> PanelContainer:
-	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", _flat(Color(0.052, 0.036, 0.046, 0.82), Color(0.62, 0.44, 0.32, 0.45), 1, 2, 14, 7))
-	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+func _build_mementos_overlay() -> void:
+	_mementos_overlay = Control.new()
+	_mementos_overlay.name = "MementoOverlay"
+	_mementos_overlay.visible = false
+	_mementos_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_mementos_overlay.anchor_left = 0.0
+	_mementos_overlay.anchor_top = 0.0
+	_mementos_overlay.anchor_right = 1.0
+	_mementos_overlay.anchor_bottom = 1.0
+	_mementos_overlay.offset_top = 82.0
+	_root.add_child(_mementos_overlay)
+
+	# Soft dark wash so the framed cards sit cleanly over the 3D stage.
+	var wash := ColorRect.new()
+	wash.name = "MementoWash"
+	wash.color = Color(0.012, 0.008, 0.020, 0.46)
+	wash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wash.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_mementos_overlay.add_child(wash)
+
+	# --- Left: ornate picture card with rank diamonds and thumbnails ---------
+	var card_col := VBoxContainer.new()
+	card_col.name = "MementoCardColumn"
+	card_col.add_theme_constant_override("separation", 10)
+	card_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	card_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card_col.anchor_left = 0.055
+	card_col.anchor_top = 0.018
+	card_col.anchor_right = 0.585
+	card_col.anchor_bottom = 0.924
+	_mementos_overlay.add_child(card_col)
+
+	var rank_row := HBoxContainer.new()
+	rank_row.name = "MementoRankRow"
+	rank_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	rank_row.add_theme_constant_override("separation", 10)
+	rank_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card_col.add_child(rank_row)
+	_memento_prev_btn = Button.new()
+	_memento_prev_btn.name = "MementoPrev"
+	_memento_prev_btn.text = "‹"
+	_memento_prev_btn.focus_mode = Control.FOCUS_NONE
+	_memento_prev_btn.custom_minimum_size = Vector2(34, 30)
+	_memento_prev_btn.add_theme_font_override("font", f_body)
+	_memento_prev_btn.add_theme_font_size_override("font_size", 22)
+	_memento_prev_btn.add_theme_color_override("font_color", C_SILVER)
+	_memento_prev_btn.add_theme_color_override("font_hover_color", C_IVORY)
+	_memento_prev_btn.add_theme_stylebox_override("normal", _flat(Color(0.05, 0.045, 0.07, 0.72), Color(0.62, 0.64, 0.74, 0.40), 1, 2, 6, 1))
+	_memento_prev_btn.add_theme_stylebox_override("hover", _flat(Color(0.12, 0.11, 0.16, 0.86), Color(0.86, 0.88, 0.96, 0.72), 1, 2, 6, 1))
+	_memento_prev_btn.add_theme_stylebox_override("pressed", _flat(Color(0.16, 0.15, 0.21, 0.92), Color(1, 1, 1, 0.85), 1, 2, 6, 1))
+	_memento_prev_btn.pressed.connect(_on_memento_prev_pressed)
+	rank_row.add_child(_memento_prev_btn)
+	_memento_diamonds = RankDiamonds.new(6, 6, C_GOLD)
+	_memento_diamonds.name = "MementoDiamonds"
+	_memento_diamonds.custom_minimum_size = Vector2(184, 24)
+	_memento_diamonds.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	rank_row.add_child(_memento_diamonds)
+	_memento_next_btn = Button.new()
+	_memento_next_btn.name = "MementoNext"
+	_memento_next_btn.text = "›"
+	_memento_next_btn.focus_mode = Control.FOCUS_NONE
+	_memento_next_btn.custom_minimum_size = Vector2(34, 30)
+	_memento_next_btn.add_theme_font_override("font", f_body)
+	_memento_next_btn.add_theme_font_size_override("font_size", 22)
+	_memento_next_btn.add_theme_color_override("font_color", C_SILVER)
+	_memento_next_btn.add_theme_color_override("font_hover_color", C_IVORY)
+	_memento_next_btn.add_theme_stylebox_override("normal", _flat(Color(0.05, 0.045, 0.07, 0.72), Color(0.62, 0.64, 0.74, 0.40), 1, 2, 6, 1))
+	_memento_next_btn.add_theme_stylebox_override("hover", _flat(Color(0.12, 0.11, 0.16, 0.86), Color(0.86, 0.88, 0.96, 0.72), 1, 2, 6, 1))
+	_memento_next_btn.add_theme_stylebox_override("pressed", _flat(Color(0.16, 0.15, 0.21, 0.92), Color(1, 1, 1, 0.85), 1, 2, 6, 1))
+	_memento_next_btn.pressed.connect(_on_memento_next_pressed)
+	rank_row.add_child(_memento_next_btn)
+
+	# 16:10 illustrated card in a heavy silver frame with ornament overlay.
+	var ratio := AspectRatioContainer.new()
+	ratio.name = "MementoCardRatio"
+	ratio.ratio = 1.6
+	ratio.stretch_mode = AspectRatioContainer.STRETCH_FIT
+	ratio.alignment_horizontal = AspectRatioContainer.ALIGNMENT_CENTER
+	ratio.alignment_vertical = AspectRatioContainer.ALIGNMENT_CENTER
+	ratio.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ratio.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	ratio.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card_col.add_child(ratio)
+
+	_memento_card = PanelContainer.new()
+	_memento_card.name = "MementoCard"
+	var frame_sb := _flat(Color(0.055, 0.058, 0.080, 0.98), Color(0.86, 0.88, 0.94, 0.96), 4, 2, 7, 7)
+	frame_sb.shadow_color = Color(0.0, 0.0, 0.0, 0.62)
+	frame_sb.shadow_size = 22
+	frame_sb.shadow_offset = Vector2(0, 8)
+	_memento_card.add_theme_stylebox_override("panel", frame_sb)
+	_memento_card.mouse_filter = Control.MOUSE_FILTER_STOP
+	_memento_card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_memento_card.gui_input.connect(_on_memento_card_input)
+	ratio.add_child(_memento_card)
+
+	_memento_picture = TextureRect.new()
+	_memento_picture.name = "MementoPicture"
+	_memento_picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_memento_picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_memento_picture.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	_memento_picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_memento_picture.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_memento_picture.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_memento_card.add_child(_memento_picture)
+	var ornament := MementoCardOrnament.new(f_body_i)
+	ornament.name = "MementoOrnament"
+	_memento_card.add_child(ornament)
+
+	# Thumbnail strip: click or W/S to choose a memento.
+	var thumbs := HBoxContainer.new()
+	thumbs.name = "MementoThumbs"
+	thumbs.alignment = BoxContainer.ALIGNMENT_CENTER
+	thumbs.add_theme_constant_override("separation", 10)
+	thumbs.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card_col.add_child(thumbs)
+	for i in range(MEMENTOS.size()):
+		var info: Dictionary = MEMENTOS[i]
+		var thumb_frame := PanelContainer.new()
+		thumb_frame.name = "MementoThumbFrame_%s" % str(info["id"])
+		thumb_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		thumbs.add_child(thumb_frame)
+		var tb := TextureButton.new()
+		tb.name = "MementoThumb_%s" % str(info["id"])
+		tb.focus_mode = Control.FOCUS_NONE
+		tb.ignore_texture_size = true
+		tb.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_COVERED
+		tb.custom_minimum_size = Vector2(92, 58)
+		tb.texture_normal = _load_memento_texture(str(info["image"]))
+		tb.tooltip_text = str(info["name"])
+		tb.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		tb.pressed.connect(_on_memento_thumb_pressed.bind(i))
+		thumb_frame.add_child(tb)
+		_memento_thumb_buttons.append(tb)
+		_memento_thumb_frames.append(thumb_frame)
+
+	# --- Right: dark details panel (title, level, Attributes, Motive Skill) --
+	var panel := PanelContainer.new()
+	panel.name = "MementoDetailsPanel"
+	panel.anchor_left = 0.635
+	panel.anchor_top = 0.045
+	panel.anchor_right = 0.962
+	panel.anchor_bottom = 0.955
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	var panel_sb := _flat(Color(0.022, 0.020, 0.032, 0.95), Color(0.56, 0.58, 0.70, 0.42), 1, 2, 26, 22, 3)
+	panel_sb.border_color = Color(0.56, 0.58, 0.70, 0.42)
+	panel_sb.shadow_color = Color(0.0, 0.0, 0.0, 0.48)
+	panel_sb.shadow_size = 20
+	panel.add_theme_stylebox_override("panel", panel_sb)
+	_mementos_overlay.add_child(panel)
+
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", -2)
+	v.name = "MementoDetailsBody"
+	v.add_theme_constant_override("separation", 9)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	p.add_child(v)
-	v.add_child(_label(caption, f_caps_small, 10, C_GOLD, 3, HORIZONTAL_ALIGNMENT_CENTER))
-	v.add_child(_label(value, f_title, 20, C_IVORY, 4, HORIZONTAL_ALIGNMENT_CENTER))
+	panel.add_child(v)
+
+	var eyebrow := _label("MEMENTO", f_caps_med, 11, C_GOLD, 3)
+	eyebrow.name = "MementoEyebrow"
+	v.add_child(eyebrow)
+	_memento_title = _label("", f_title, 34, C_IVORY, 5)
+	_memento_title.name = "MementoTitle"
+	_memento_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_memento_title.add_theme_color_override("font_shadow_color", Color(0.35, 0.05, 0.08, 0.55))
+	_memento_title.add_theme_constant_override("shadow_offset_y", 2)
+	v.add_child(_memento_title)
+	_memento_level = _label("", f_caps_med, 12, Color(0.74, 0.76, 0.86, 0.9), 3)
+	_memento_level.name = "MementoLevel"
+	v.add_child(_memento_level)
+
+	var rule1 := ColorRect.new()
+	rule1.color = Color(0.80, 0.82, 0.92, 0.22)
+	rule1.custom_minimum_size = Vector2(0, 1)
+	rule1.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(rule1)
+
+	v.add_child(_memento_section_bar("ATTRIBUTES", C_SECTION_BLUE))
+	var hp_row := HBoxContainer.new()
+	hp_row.add_theme_constant_override("separation", 12)
+	hp_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(hp_row)
+	var hp_icon := StatIcon.new("hp", Color(0.94, 0.48, 0.46))
+	hp_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hp_row.add_child(hp_icon)
+	var hp_name := _label("HP", f_body, 22, C_IVORY, 3)
+	hp_name.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hp_row.add_child(hp_name)
+	var hp_sp := Control.new()
+	hp_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hp_sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hp_row.add_child(hp_sp)
+	_memento_hp_value = _label("+0", f_title, 22, C_IVORY, 4, HORIZONTAL_ALIGNMENT_RIGHT)
+	_memento_hp_value.name = "MementoHP"
+	hp_row.add_child(_memento_hp_value)
+
+	var atk_row := HBoxContainer.new()
+	atk_row.add_theme_constant_override("separation", 12)
+	atk_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(atk_row)
+	var atk_icon := StatIcon.new("atk", C_GOLD)
+	atk_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	atk_row.add_child(atk_icon)
+	var atk_name := _label("ATK", f_body, 22, C_IVORY, 3)
+	atk_name.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	atk_row.add_child(atk_name)
+	var atk_sp := Control.new()
+	atk_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	atk_sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	atk_row.add_child(atk_sp)
+	_memento_atk_value = _label("+0", f_title, 22, C_IVORY, 4, HORIZONTAL_ALIGNMENT_RIGHT)
+	_memento_atk_value.name = "MementoATK"
+	atk_row.add_child(_memento_atk_value)
+
+	_memento_base_note = _label("", f_body_i, 16, Color(0.70, 0.72, 0.82, 0.92), 3)
+	_memento_base_note.name = "MementoBaseNote"
+	_memento_base_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_memento_base_note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_child(_memento_base_note)
+
+	var gap1 := Control.new()
+	gap1.custom_minimum_size = Vector2(0, 4)
+	gap1.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(gap1)
+
+	v.add_child(_memento_section_bar("MOTIVE SKILL", C_SECTION_BLUE))
+	_memento_skill_name = _label("", f_title, 23, C_IVORY, 4)
+	_memento_skill_name.name = "MementoSkillName"
+	_memento_skill_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(_memento_skill_name)
+	_memento_skill_desc = _label("", f_body, 20, Color(0.90, 0.88, 0.84, 0.96), 3)
+	_memento_skill_desc.name = "MementoSkillDesc"
+	_memento_skill_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_memento_skill_desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_child(_memento_skill_desc)
+	_memento_flavor = _label("", f_body_i, 17, Color(0.88, 0.64, 0.62, 0.94), 3)
+	_memento_flavor.name = "MementoFlavor"
+	_memento_flavor.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_memento_flavor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_child(_memento_flavor)
+
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(spacer)
+
+	var foot_rule := ColorRect.new()
+	foot_rule.color = Color(0.80, 0.82, 0.92, 0.22)
+	foot_rule.custom_minimum_size = Vector2(0, 1)
+	foot_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(foot_rule)
+
+	var status_row := HBoxContainer.new()
+	status_row.add_theme_constant_override("separation", 10)
+	status_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(status_row)
+	_memento_status_label = _label("NOT IN USE", f_caps_med, 12, Color(0.62, 0.64, 0.74, 0.9), 3)
+	_memento_status_label.name = "MementoStatus"
+	status_row.add_child(_memento_status_label)
+	var status_sp := Control.new()
+	status_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	status_sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	status_row.add_child(status_sp)
+	status_row.add_child(_label("ENTER", f_caps_small, 10, C_DIM, 3, HORIZONTAL_ALIGNMENT_RIGHT))
+
+	_memento_action_btn = Button.new()
+	_memento_action_btn.name = "MementoActionButton"
+	_memento_action_btn.text = "EQUIP"
+	_memento_action_btn.focus_mode = Control.FOCUS_NONE
+	_memento_action_btn.custom_minimum_size = Vector2(0, 46)
+	_memento_action_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_memento_action_btn.add_theme_font_override("font", f_caps_med)
+	_memento_action_btn.add_theme_font_size_override("font_size", 13)
+	_memento_action_btn.add_theme_color_override("font_color", C_IVORY)
+	_memento_action_btn.add_theme_color_override("font_hover_color", Color(1.0, 0.98, 0.92))
+	_memento_action_btn.add_theme_color_override("font_pressed_color", C_GOLD)
+	_memento_action_btn.add_theme_stylebox_override("normal", _flat(Color(0.11, 0.16, 0.28, 0.94), Color(0.52, 0.64, 0.88, 0.72), 1, 2, 16, 10))
+	_memento_action_btn.add_theme_stylebox_override("hover", _flat(Color(0.16, 0.23, 0.39, 0.98), Color(0.74, 0.84, 1.0, 0.92), 1, 2, 16, 10))
+	_memento_action_btn.add_theme_stylebox_override("pressed", _flat(Color(0.20, 0.28, 0.46, 1.0), Color(1, 1, 1, 1.0), 1, 2, 16, 10))
+	_memento_action_btn.pressed.connect(_on_memento_action_pressed)
+	v.add_child(_memento_action_btn)
+
+	_refresh_memento_detail()
+
+
+func _memento_section_bar(title: String, accent: Color) -> PanelContainer:
+	var p := PanelContainer.new()
+	var sb := _flat(Color(accent.r * 0.28, accent.g * 0.28, accent.b * 0.34, 0.94),
+		Color(accent.r, accent.g, accent.b, 0.65), 0, 1, 12, 5, 3)
+	p.add_theme_stylebox_override("panel", sb)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var head := _label(title, f_caps_med, 12, Color(0.95, 0.95, 0.99), 3)
+	p.add_child(head)
 	return p
 
 
-## Refreshes the Weapon page damage readouts from the hunter's live ATK: every
-## strike's base damage scales by ATK / PlayerStats.REFERENCE_ATK.
-func _refresh_weapon_page() -> void:
-	if HunterPlayer.ATTACKS.is_empty():
+func _load_memento_texture(path: String) -> Texture2D:
+	if path == "":
+		return null
+	if _memento_image_cache.has(path):
+		return _memento_image_cache[path] as Texture2D
+	var tex: Texture2D = null
+	if path.begins_with("res://") and FileAccess.file_exists(path):
+		var abs_path := ProjectSettings.globalize_path(path)
+		var img := Image.load_from_file(abs_path)
+		if img != null:
+			tex = ImageTexture.create_from_image(img)
+	if tex == null and ResourceLoader.exists(path):
+		tex = load(path) as Texture2D
+	_memento_image_cache[path] = tex
+	return tex
+
+
+func _equipped_memento_index() -> int:
+	if _equipped_memento == "":
+		return -1
+	for i in range(MEMENTOS.size()):
+		if str(MEMENTOS[i].get("id", "")) == _equipped_memento:
+			return i
+	return -1
+
+
+func _refresh_memento_detail() -> void:
+	if _mementos_overlay == null or _memento_title == null or MEMENTOS.is_empty():
 		return
-	var dmg_min := 9999.0
-	var dmg_max := 0.0
-	for i in range(HunterPlayer.ATTACKS.size()):
-		var dmg_value := HunterPlayer.strike_damage_at(_atk, i + 1)
-		dmg_min = minf(dmg_min, dmg_value)
-		dmg_max = maxf(dmg_max, dmg_value)
-		if i < _weapon_dmg_labels.size() and _weapon_dmg_labels[i] != null:
-			_weapon_dmg_labels[i].text = "%d" % roundi(dmg_value)
-	if _weapon_dmg_chip != null:
-		_weapon_dmg_chip.text = "%d – %d" % [roundi(dmg_min), roundi(dmg_max)]
+	_memento_index = clampi(_memento_index, 0, MEMENTOS.size() - 1)
+	var info: Dictionary = MEMENTOS[_memento_index]
+	var id := str(info.get("id", ""))
+	var accent: Color = info.get("accent", C_GOLD)
+	_memento_picture.texture = _load_memento_texture(str(info.get("image", "")))
+	if _memento_diamonds != null:
+		_memento_diamonds.set_rank(int(info.get("rank", 0)), accent)
+	_memento_title.text = str(info.get("name", ""))
+	_memento_level.text = "Lv. %d / Lv. %d" % [int(info.get("level", 1)), int(info.get("max_level", 1))]
+	var hp_bonus := float(info.get("hp", 0.0))
+	var atk_bonus := float(info.get("atk", 0.0))
+	_memento_hp_value.text = "+%d" % roundi(hp_bonus)
+	_memento_atk_value.text = "+%d" % roundi(atk_bonus)
+	var base_ps := PlayerStats.load_base()
+	_memento_base_note.text = "Base HP %d → %d   ·   Base ATK %d → %d" % [
+		roundi(base_ps.base_hp), roundi(base_ps.base_hp + hp_bonus),
+		roundi(base_ps.base_atk), roundi(base_ps.base_atk + atk_bonus),
+	]
+	_memento_skill_name.text = str(info.get("skill_name", ""))
+	_memento_skill_desc.text = str(info.get("skill_desc", ""))
+	_memento_flavor.text = "“%s”" % str(info.get("flavor", ""))
+	var is_equipped := id == _equipped_memento
+	if _memento_status_label != null:
+		if is_equipped:
+			_memento_status_label.text = "IN USE"
+			_memento_status_label.add_theme_color_override("font_color", C_GOLD)
+		else:
+			_memento_status_label.text = "NOT IN USE"
+			_memento_status_label.add_theme_color_override("font_color", Color(0.62, 0.64, 0.74, 0.9))
+	if _memento_action_btn != null:
+		if is_equipped:
+			_memento_action_btn.text = "UNEQUIP"
+		elif _equipped_memento != "":
+			_memento_action_btn.text = "SWITCH"
+		else:
+			_memento_action_btn.text = "EQUIP"
+	for i in range(_memento_thumb_frames.size()):
+		var frame := _memento_thumb_frames[i]
+		var thumb_id := str(MEMENTOS[i].get("id", ""))
+		var selected := i == _memento_index
+		var equipped := thumb_id == _equipped_memento
+		var border := Color(0.80, 0.82, 0.92, 0.62) if selected else Color(0.42, 0.44, 0.54, 0.42)
+		var bg := Color(0.10, 0.11, 0.16, 0.92) if selected else Color(0.045, 0.045, 0.065, 0.82)
+		var sb := _flat(bg, border, 2 if selected else 1, 2, 3, 3)
+		if equipped:
+			sb.border_color = C_GOLD if selected else Color(0.86, 0.70, 0.48, 0.72)
+		frame.add_theme_stylebox_override("panel", sb)
+		if i < _memento_thumb_buttons.size():
+			_memento_thumb_buttons[i].modulate = Color(1, 1, 1, 1) if selected else Color(0.72, 0.72, 0.78, 0.86)
+
+
+func _select_memento(index: int, silent: bool = false) -> void:
+	if MEMENTOS.is_empty():
+		return
+	var count := MEMENTOS.size()
+	var next := ((index % count) + count) % count
+	if next == _memento_index:
+		return
+	_memento_index = next
+	_refresh_memento_detail()
+	if not silent:
+		_play_ui("play_ui_hover")
+
+
+func _cycle_memento(step: int) -> void:
+	if MEMENTOS.is_empty():
+		return
+	_select_memento(_memento_index + step)
+
+
+func _on_memento_prev_pressed() -> void:
+	if _open and _active_tab == 1:
+		_cycle_memento(-1)
+
+
+func _on_memento_next_pressed() -> void:
+	if _open and _active_tab == 1:
+		_cycle_memento(1)
+
+
+func _on_memento_thumb_pressed(index: int) -> void:
+	if not _open or _active_tab != 1:
+		return
+	_select_memento(index)
+
+
+func _on_memento_card_input(event: InputEvent) -> void:
+	if not _open or _active_tab != 1:
+		return
+	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed \
+			and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		_on_memento_action_pressed()
+
+
+## Signals main.gd to equip the selected memento (or clear the equip slot when
+## the selected card is already in use).
+func _on_memento_action_pressed() -> void:
+	if not _open or _active_tab != 1 or MEMENTOS.is_empty():
+		return
+	var id := get_selected_memento_id()
+	if id == "":
+		return
+	_play_ui("play_ui_confirm")
+	if id == _equipped_memento:
+		memento_equip_requested.emit("")
+	else:
+		memento_equip_requested.emit(id)
 
 
 # ---- GEAR page --------------------------------------------------------------
@@ -2348,6 +2878,8 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			if _active_tab == 0:
 				_select_stat(_selected_stat - 1)
+			elif _active_tab == 1:
+				_cycle_memento(-1)
 			elif _active_tab == 3:
 				_cycle_talent(-1)
 			else:
@@ -2356,10 +2888,20 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			if _active_tab == 0:
 				_select_stat(_selected_stat + 1)
+			elif _active_tab == 1:
+				_cycle_memento(1)
 			elif _active_tab == 3:
 				_cycle_talent(1)
 			else:
 				select_tab((_active_tab + 1) % TABS.size())
+		KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
+			if _active_tab == 1:
+				get_viewport().set_input_as_handled()
+				_on_memento_action_pressed()
+			elif _active_tab == 3:
+				get_viewport().set_input_as_handled()
+				if _selected_talent >= 0:
+					_on_talent_node_clicked(_selected_talent)
 
 
 func _play_ui(method: String) -> void:

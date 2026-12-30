@@ -130,7 +130,7 @@ The screen uses a **Silver Palace–style layout**: a dedicated 3D stage fills t
 hunter standing on the **right** on a ringed obsidian pedestal before a blood moon and ruined
 apse (its own `SubViewport` + `World3D`, key / fill / crimson rim lights and a live copy of
 `HunterModel`), while the **left** column carries the hunter's record over a dark gradient.
-Across the top sit the brand, four tabs — **CHARACTER**, **WEAPON**, **GEAR**, **TALENTS** — and
+Across the top sit the brand, four tabs — **CHARACTER**, **MEMENTOS**, **GEAR**, **TALENTS** — and
 **Lv.** / **BLOOD** chips.
 
 Switching tabs (click a tab, press **A** / **D** or the arrow keys, or press **1**–**4**) works
@@ -168,10 +168,25 @@ like *Zenless Zone Zero*: the new page fades in with a brief gold flash, the sta
   CRIT DMG 150% / Break Efficiency 10, giving 14 / 17 / 21 / 26 / 34 base strike damage; for
   example, setting `base_atk = 60` / `base_hp = 80` in the resource starts the hunter with 80
   vitality and scales the chain to 8.4 / 10.2 / 12.6 / 15.6 / 20.4.
-- **WEAPON** - staggers into a guard with the greatsword drawn, the blade catching a cold glow.
-  The page lists **Vesper**, the evening greatsword: damage range, hit count and reach read
-  from `HunterPlayer.ATTACKS` and scaled by the hunter's live **ATK** (`strike_damage_at`),
-  plus the **five-hit chain** with every attack's name, ATK-scaled damage and a short note.
+- **MEMENTOS** — a full-screen illustrated card gallery with **no left-hand record column**
+  (the column, brand block and readability shade hide; the top tab bar stays). An ornate,
+  silver-framed picture card sits centre-left beneath a row of six **rank diamonds** (filled
+  to the memento's rank) with a thumbnail strip below; a dark details panel sits on the right,
+  matching the reference card screen. Five mementos live in `CharacterMenu.MEMENTOS` with
+  painted illustrations in `assets/mementos/` (**The Hollow Moon**, **The Gilded Reliquary**,
+  **The Drowned Bell**, **The Last Candle**, **The Thorned Crown**). The right panel shows the
+  title, `Lv. x / Lv. x`, an **Attributes** bar with the memento's **HP** and **ATK** bonuses
+  plus a preview of the resulting base values from `resource/player.tres`, a **Motive Skill**
+  section with its description and flavor quote, an **IN USE / NOT IN USE** indicator and an
+  **EQUIP / SWITCH / UNEQUIP** action. **W** / **S**, the arrow buttons, thumbnail clicks or the
+  card choose a memento; **Enter** / **Space** or clicking the card / action button equips it.
+  An equipped memento folds its flat bonuses into the hunter's **BASE ATK and BASE HP**
+  (`PlayerStats.set_memento_bonus`, on top of the editable resource values and separate from
+  the STR / CON attribute bonus pools), immediately refreshing the Character stat strip and
+  rest-shrine Base Stats; switching replaces the bonus and unequipping restores the exact
+  resource base. The equipped id is stored in save slots and reapplied on load, and clears on
+  a fresh chapter transition. Starting a new journey with no memento equipped leaves the base
+  stats untouched.
 - **GEAR** — turns to a three-quarter attire pose, left hand at the hat brim, the greatcoat
   billowing while the sword stays sheathed. The page lists the **panoply** he wears (hat,
   crimson-lined greatcoat, scarf, gauntlets, boots) — no enchantments or relics.
@@ -696,7 +711,9 @@ Combat constants live at the top of their scripts:
 - `scripts/character_menu.gd` – `TAB_RIGS` (per-tab showcase `pose`, camera `yaw` / `height` /
   `dist` / `fov` / `shift` / `focus_y` / `model_yaw`), `TABS`, `STATS` (attribute names and
   descriptions), `STAT_SUMMARY` (stat strip / Base Stats rows), `BREAK_EFFICIENCY_HELP` (the
-  Break Efficiency click-to-reveal explanation), `ATTACK_NOTES`, `GEAR_ITEMS` and `TALENTS` (the four medallions in
+  Break Efficiency click-to-reveal explanation), `ATTACK_NOTES`, `MEMENTOS` (the five illustrated
+  mementos with rank, level, HP / ATK base bonuses, Motive Skill copy, flavor line, image path and
+  accent) and `GEAR_ITEMS` and `TALENTS` (the four medallions in
   left-to-right arc order: Hunter's Strike, E Tell-Tale Shot, Q Walpurgisnacht, last-shot
   passive, each with badge / emblem / rank / cost / requirement / ABOUT and DETAILS copy;
   Hunter's Strike's DETAILS lines are rebuilt live from `HunterPlayer.ATTACKS` as 1st–5th
@@ -704,8 +721,11 @@ Combat constants live at the top of their scripts:
   overlay (`_talent_arc`, `_detail_holder`, `_detail_panel`, `_open_talent_detail` click
   handlers, `about` / `details` tabs and the slide/collapse animation) is built in the same
   script. Showcase poses live in `scripts/hunter_model.gd` (`set_showcase`, `_showcase_target`,
-  `_apply_showcase`: `character`, `weapon`, `gear`, `talents`; `""` returns to normal play
-  animation).
+  `_apply_showcase`: `character`, `weapon` (the drawn-guard pose behind the Mementos overlay),
+  `gear`, `talents`; `""` returns to normal play
+  animation). The Mementos overlay (`_mementos_overlay`, `_memento_card`, `RankDiamonds`,
+  `MementoCardOrnament`, `_memento_action_btn`, `set_equipped_memento`, `memento_equip_requested`)
+  is built in the same script; its illustrations live in `assets/mementos/`.
 - `scripts/talent_arc.gd` – `TalentArc` full-screen procedural constellation for the Talents
   page: four circular medallions in spiked rings on a crescent fan (`MAIN_ANGLES_DEG`, ivory
   faces, silver rims, ink blade / revolver / wrath-burst / last-round emblems), drawn as a pair
@@ -997,12 +1017,14 @@ scripts/
   character_menu.gd    CharacterMenu: the C-key character screen - a 3D showcase stage
                        (SubViewport / World3D, pedestal, apse, blood moon, lights, live
                        HunterModel) on the right, the hunter's record on the left, and the
-                       CHARACTER / WEAPON / GEAR / TALENTS tabs with per-tab camera rigs,
+                       CHARACTER / MEMENTOS / GEAR / TALENTS tabs with per-tab camera rigs,
                        showcase poses, the clickable HP / ATK / DEF / CRIT RATE / CRIT DMG
                        stat strip opening the Base Stats / Advanced Stats sheet overlay,
-                       D&D attribute stats fed by resource/player.tres, ATK-scaled five-hit
-                       chain, attire and the Talents overlay (full-screen arc + on-click
-                       slide-in detail panel)
+                       D&D attribute stats fed by resource/player.tres, the Mementos overlay
+                       (illustrated silver-framed picture card + rank diamonds + thumbnails
+                       on the left, right-side details panel with HP / ATK base bonuses,
+                       Motive Skill, IN USE status and EQUIP / SWITCH / UNEQUIP), attire and
+                       the Talents overlay (full-screen arc + on-click slide-in detail panel)
   player_stats.gd      PlayerStats: hunter combat resource - soul level, base / bonus ATK,
                        HP, DEF, CRIT Rate, CRIT DMG and Break Efficiency, fed by STR / Erosion /
                        CON; load_base() duplicates editable resource/player.tres for the hunter
@@ -1217,7 +1239,11 @@ godot.exe --headless --path . -- --startuptest
 # close button, three attribute rows Strength 12 / Erosion 11 / Constitution 10 with
 # only full names + scores and simple hover explanations,
 # PlayerStats level 3 and ATK/HP/DEF/CRIT/Break Efficiency totals, ATK-scaled strike damage,
-# Basic Attack ABOUT copy / header, ATK-scaled Weapon page damage, unlocked
+# Basic Attack ABOUT copy / header, Mementos full-screen gallery (framed picture card,
+# rank diamonds, right-side details panel with title / Lv. line / Attributes HP+ATK base
+# bonuses / Motive Skill / IN USE status / EQUIP-SWITCH-UNEQUIP), W/S card selection,
+# ENTER and button equip / switch / unequip folding flat bonuses into BASE ATK and BASE HP
+# dynamically from resource/player.tres and refreshing the Character stat strip, unlocked
 # Cleaver's Might, locked Quickened Step 11 / 12), that the stage PSX pass uses shaders/ps2.gdshader
 # with the PS2Post tuning, mirrors the filter setting, follows an F2 toggle live
 # without closing the menu and restores on the second F2;
@@ -1306,7 +1332,7 @@ godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=lock
 godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=startup
 
 # Character menu shots: each page after its camera rig and stance settle –
-# 60_character, 61_weapon, 62_gear and 63_talents, plus 64_talents_detail
+# 60_character, 61_mementos, 62_gear and 63_talents, plus 64_talents_detail
 # (passive medallion clicked, detail panel expanded on ABOUT) and
 # 65_talents_details (panel switched to DETAILS), then 66_talents_strike_about
 # and 67_talents_strike_details (Basic Attack ABOUT / DMG percentages), and
@@ -1365,8 +1391,8 @@ dedicated camera in front of the coiled hunter), 72_ult_strike (the crimson-gold
 at impact) and 73_ult_cooldown (cooldown seconds on the gauge in the normal follow camera); it
 runs before the ending chapter switch and before the character-menu set.
 The `character_menu` set captures 60_character (relaxed stance, HP / ATK / DEF / CRIT RATE /
-CRIT DMG stat strip and three-attribute panel Strength / Erosion / Constitution), 61_weapon (drawn greatsword guard,
-ATK-scaled five-hit chain), 62_gear (attire turn, panoply list), 63_talents (clean full-screen
+CRIT DMG stat strip and three-attribute panel Strength / Erosion / Constitution), 61_mementos (full-screen illustrated memento gallery with
+The Hollow Moon equipped on the right-side Attributes / Motive Skill panel), 62_gear (attire turn, panoply list), 63_talents (clean full-screen
 view with the hunter top-centre above the ornate curved four-medallion constellation),
 64_talents_detail (Last Shot medallion clicked: arc slid left, detail panel expanded on ABOUT),
 65_talents_details (the same panel on its DETAILS rank-effects tab), 66_talents_strike_about

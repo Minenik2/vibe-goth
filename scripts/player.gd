@@ -801,6 +801,14 @@ func set_attributes(attrs: Dictionary) -> void:
 	health_changed.emit(hp, stats.hp)
 
 
+## Folds the equipped memento's flat bonuses into the hunter's base ATK / HP
+## (on top of resource/player.tres) and clamps current vitality to the new max.
+func set_memento_bonus(atk_bonus: float, hp_bonus: float) -> void:
+	stats.set_memento_bonus(atk_bonus, hp_bonus)
+	hp = minf(hp, stats.hp)
+	health_changed.emit(hp, stats.hp)
+
+
 ## Base damage of a chain strike scaled by the hunter's current ATK.
 func strike_damage(step: int) -> float:
 	return strike_damage_at(stats.atk, step)

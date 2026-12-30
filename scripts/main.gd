@@ -134,6 +134,9 @@ var _harvest_progress := 0.0
 var _blood := 0
 var _level := 1
 var _stats: Dictionary = {"str": 10, "erosion": 10, "con": 10}
+## Id of the memento currently in use on the MEMENTOS tab ("" = none). Its flat
+## bonuses are folded into the hunter's base ATK / HP by _apply_player_stats().
+var _equipped_memento := ""
 var _checkpoint_rested := false
 var _discovered_rest_sites: Array[String] = []
 var _last_rest_site := ""
@@ -302,6 +305,7 @@ func _ready() -> void:
 	character_menu.name = "CharacterMenu"
 	add_child(character_menu)
 	character_menu.closed.connect(_on_character_menu_closed)
+	character_menu.memento_equip_requested.connect(_on_memento_equip_requested)
 	_refresh_progress_hud()
 
 	if menu_shots_dir != "":
@@ -647,6 +651,32 @@ func _apply_player_stats() -> void:
 	if is_instance_valid(player):
 		player.stats.level = maxi(1, _level)
 		player.set_attributes(_stats)
+		var memento := CharacterMenu.find_memento(_equipped_memento)
+		player.set_memento_bonus(float(memento.get("atk", 0.0)), float(memento.get("hp", 0.0)))
+
+
+## MEMENTOS tab action: equips `id` (or clears the slot when `id` is "") and
+## immediately updates the hunter's base ATK / HP plus the live character record.
+func _on_memento_equip_requested(id: String) -> void:
+	var next_id := id
+	if next_id != "" and CharacterMenu.find_memento(next_id).is_empty():
+		return
+	_equipped_memento = next_id
+	_apply_player_stats()
+	if is_instance_valid(character_menu):
+		character_menu.set_equipped_memento(_equipped_memento)
+	_refresh_character_menu_record()
+	if is_instance_valid(rest_menu) and _rest_menu_open and is_instance_valid(player):
+		rest_menu.refresh(_level, _blood, _stats, _level_up_cost(), _rest_base_stats(), LEVEL_UP_COST_STEP)
+	_sync_combat_hud()
+
+
+func _refresh_character_menu_record() -> void:
+	if not is_instance_valid(character_menu) or not character_menu.is_open() or not is_instance_valid(player):
+		return
+	character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp,
+		player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg,
+		player.stats.break_efficiency)
 
 
 func _level_up_cost() -> int:
@@ -1660,6 +1690,7 @@ func _build_save_snapshot() -> Dictionary:
 		"checkpoint_rested": _checkpoint_rested,
 		"rest_sites_discovered": _discovered_rest_sites.duplicate(),
 		"last_rest_site": _last_rest_site,
+		"equipped_memento": _equipped_memento,
 	}
 
 
@@ -1763,6 +1794,10 @@ func _apply_save_snapshot(snapshot: Dictionary) -> void:
 	_npc_talked = desert_on and bool(snapshot.get("npc_talked", false))
 	_blood = maxi(0, int(snapshot.get("blood", 0))) if desert_on else 0
 	_level = maxi(1, int(snapshot.get("level", 1))) if desert_on else 1
+	_equipped_memento = ""
+	var saved_memento := str(snapshot.get("equipped_memento", ""))
+	if saved_memento != "" and not CharacterMenu.find_memento(saved_memento).is_empty():
+		_equipped_memento = saved_memento
 	_stats = _base_stats()
 	var saved_stats: Variant = snapshot.get("stats", null)
 	if desert_on and saved_stats is Dictionary:
@@ -1846,6 +1881,8 @@ func _apply_save_snapshot(snapshot: Dictionary) -> void:
 		player.safe_position = safe
 		player.stats.level = maxi(1, _level)
 		player.set_attributes(_stats)
+		var memento := CharacterMenu.find_memento(_equipped_memento)
+		player.set_memento_bonus(float(memento.get("atk", 0.0)), float(memento.get("hp", 0.0)))
 		player.hp = clampf(float(snapshot.get("player_hp", player.max_hp)), 1.0, player.max_hp)
 		player.health_changed.emit(player.hp, player.max_hp)
 		player.input_locked = false
@@ -2319,6 +2356,7 @@ func _enter_desert_world() -> void:
 	_blood = 0
 	_level = 1
 	_stats = _base_stats()
+	_equipped_memento = ""
 	_apply_player_stats()
 	_checkpoint_rested = false
 	_discovered_rest_sites.clear()
@@ -2936,7 +2974,7 @@ func _capture_ultimate_shots(dir: String) -> void:
 	await _wait_frames(3)
 
 
-## Screenshots of the character menu's four pages: 60_character, 61_weapon,
+## Screenshots of the character menu's four pages: 60_character, 61_mementos,
 ## 62_gear and 63_talents, each after its stage camera and stance settle, plus
 ## 68_character_stat_sheet / 69_character_stat_sheet_tip with the Character
 ## stat sheet overlay open and its Break Efficiency explanation revealed by clicking
@@ -2951,6 +2989,8 @@ func _capture_character_menu_shots(dir: String) -> void:
 	var saved_blood := _blood
 	var saved_stats := _stats.duplicate()
 	var saved_hp := player.hp
+	var saved_memento := _equipped_memento
+	_equipped_memento = ""
 	_level = 4
 	_blood = 118
 	_stats = {"str": 13, "erosion": 12, "con": 11}
@@ -2962,7 +3002,7 @@ func _capture_character_menu_shots(dir: String) -> void:
 	get_tree().paused = false
 	character_menu.open(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency)
 	get_tree().paused = true
-	var plan := [["60_character", 0], ["61_weapon", 1], ["62_gear", 2], ["63_talents", 3]]
+	var plan := [["60_character", 0], ["61_mementos", 1], ["62_gear", 2], ["63_talents", 3]]
 	for i in range(plan.size()):
 		var tab_index := int(plan[i][1])
 		if i > 0:
@@ -2970,7 +3010,15 @@ func _capture_character_menu_shots(dir: String) -> void:
 		# Timers keep running while the tree is paused, and the menu's own
 		# _process (PROCESS_MODE_ALWAYS) eases the camera and stance.
 		await get_tree().create_timer(1.25).timeout
+		if tab_index == 1:
+			# Show the reference's in-use state on the first memento, then
+			# return to the unequipped record for the remaining pages.
+			_on_memento_equip_requested("hollow_moon")
+			await get_tree().create_timer(0.35).timeout
 		await _save_shot(dir, str(plan[i][0]))
+		if tab_index == 1:
+			_on_memento_equip_requested("")
+			await _wait_frames(1)
 	# Talents expanded: click the passive medallion so the detail panel slides in
 	# and the arc makes room, then flip the panel to its DETAILS tab.
 	character_menu._on_talent_node_clicked(3)
@@ -3003,6 +3051,7 @@ func _capture_character_menu_shots(dir: String) -> void:
 	_level = saved_level
 	_blood = saved_blood
 	_stats = saved_stats
+	_equipped_memento = saved_memento
 	_apply_player_stats()
 	player.hp = saved_hp
 	_refresh_progress_hud()
@@ -4072,6 +4121,8 @@ func _run_charactertest() -> void:
 	var orig_psx := GameSettings.psx_filter
 	menu.enabled = true
 	player.set_mouse_captured(false)
+	_equipped_memento = ""
+	_apply_player_stats()
 	hud.skip_intro()
 	await _wait_frames(4)
 
@@ -4371,7 +4422,7 @@ func _run_charactertest() -> void:
 			if GameSettings.psx_filter != before_psx or character_menu._filter_rect.visible != before_psx:
 				failures.append("second F2 did not restore the PSX filter state")
 
-		# ---- 3. Tabs: D -> Weapon, button -> Gear, 4 -> Talents ---------------
+		# ---- 3. Tabs: D -> Mementos, button -> Gear, 4 -> Talents ------------
 		var cam: Camera3D = character_menu._stage_cam
 		var hunter: HunterModel = character_menu._hunter
 		if cam == null or hunter == null:
@@ -4379,44 +4430,145 @@ func _run_charactertest() -> void:
 		else:
 			await get_tree().create_timer(0.7).timeout
 			var pos_character: Vector3 = cam.global_position
-			# -> Weapon
+			# -> Mementos (full-screen illustrated card + right-side details)
 			await _send_key(KEY_D)
-			if character_menu.get_active_tab_id() != "weapon":
-				failures.append("D did not switch to the Weapon tab (got '%s')" % character_menu.get_active_tab_id())
-			if hunter.showcase_name != "weapon":
-				failures.append("Weapon tab did not switch the hunter to the weapon stance (got '%s')" % hunter.showcase_name)
-			if hunter.wield_sword == null or not hunter.wield_sword.visible or hunter.sword_rig.visible:
-				failures.append("Weapon tab did not draw the greatsword in the hunter's hand")
-			# Weapon page damage readouts follow the hunter's live ATK
-			# (resource base + 2 from STR 12), scaled from the 14/17/21/26/34 table.
-			var expect_weapon: Array = []
-			for wi in range(5):
-				expect_weapon.append("%d" % roundi(HunterPlayer.strike_damage_at(expect_atk_now, wi + 1)))
-			var expect_chip := "%s – %s" % [expect_weapon[0], expect_weapon[4]]
-			if character_menu._weapon_dmg_labels.size() != 5:
-				failures.append("Weapon page listed %d strike damage values instead of 5" % character_menu._weapon_dmg_labels.size())
-			else:
-				for wi in range(5):
-					if character_menu._weapon_dmg_labels[wi].text != expect_weapon[wi]:
-						failures.append("Weapon page strike %d reads %s instead of %s at ATK %.2f" % [wi + 1, character_menu._weapon_dmg_labels[wi].text, expect_weapon[wi], expect_atk_now])
-			if character_menu._weapon_dmg_chip == null or character_menu._weapon_dmg_chip.text != expect_chip:
-				failures.append("Weapon page damage chip reads '%s' instead of %s at ATK %.2f" % [character_menu._weapon_dmg_chip.text if character_menu._weapon_dmg_chip != null else "<null>", expect_chip, expect_atk_now])
+			if character_menu.get_active_tab_id() != "mementos":
+				failures.append("D did not switch to the Mementos tab (got '%s')" % character_menu.get_active_tab_id())
+			var expected_pose := str(CharacterMenu.TAB_RIGS[1].get("pose", ""))
+			if hunter.showcase_name != expected_pose:
+				failures.append("Mementos tab did not switch the hunter to the tab stance (got '%s', expected '%s')" % [hunter.showcase_name, expected_pose])
+			if character_menu._mementos_overlay == null or not character_menu._mementos_overlay.visible:
+				failures.append("Mementos tab did not show the illustrated card overlay")
+			if character_menu._scroll != null and character_menu._scroll.visible:
+				failures.append("Mementos tab kept the left record column visible")
+			if character_menu._left_shade != null and character_menu._left_shade.visible:
+				failures.append("Mementos tab kept the left readability shade visible")
+			if character_menu._brand != null and character_menu._brand.visible:
+				failures.append("Mementos tab kept the left brand block visible")
 			_check_character_tab_visibility(character_menu, 1, failures)
+			var mementos: Array = CharacterMenu.MEMENTOS
+			if mementos.is_empty():
+				failures.append("MEMENTOS data table is empty")
+			else:
+				for mi in range(mementos.size()):
+					var minfo: Dictionary = mementos[mi]
+					if str(minfo.get("image", "")) == "" or not FileAccess.file_exists(str(minfo.get("image", ""))):
+						failures.append("memento %s illustration is missing (%s)" % [str(minfo.get("id", "")), str(minfo.get("image", ""))])
+					if str(minfo.get("name", "")) == "" or str(minfo.get("skill_desc", "")) == "":
+						failures.append("memento %s is missing its name or skill description" % str(minfo.get("id", "")))
+				var m0: Dictionary = mementos[0]
+				var m0_id := str(m0.get("id", ""))
+				var m0_hp := float(m0.get("hp", 0.0))
+				var m0_atk := float(m0.get("atk", 0.0))
+				await _wait_frames(2)
+				if character_menu._memento_picture == null or character_menu._memento_picture.texture == null:
+					failures.append("Mementos card has no illustration texture")
+				if character_menu._memento_title == null or character_menu._memento_title.text != str(m0.get("name", "")):
+					failures.append("Mementos title reads '%s' instead of '%s'" % [character_menu._memento_title.text if character_menu._memento_title != null else "<null>", str(m0.get("name", ""))])
+				if character_menu._memento_level == null or character_menu._memento_level.text != "Lv. %d / Lv. %d" % [int(m0.get("level", 1)), int(m0.get("max_level", 1))]:
+					failures.append("Mementos level reads '%s'" % (character_menu._memento_level.text if character_menu._memento_level != null else "<null>"))
+				if character_menu._memento_hp_value == null or character_menu._memento_hp_value.text != "+%d" % roundi(m0_hp):
+					failures.append("Mementos Attributes HP reads '%s' instead of +%d" % [character_menu._memento_hp_value.text if character_menu._memento_hp_value != null else "<null>", roundi(m0_hp)])
+				if character_menu._memento_atk_value == null or character_menu._memento_atk_value.text != "+%d" % roundi(m0_atk):
+					failures.append("Mementos Attributes ATK reads '%s' instead of +%d" % [character_menu._memento_atk_value.text if character_menu._memento_atk_value != null else "<null>", roundi(m0_atk)])
+				if character_menu._memento_skill_name == null or character_menu._memento_skill_name.text != str(m0.get("skill_name", "")) or character_menu._memento_skill_desc == null or character_menu._memento_skill_desc.text != str(m0.get("skill_desc", "")):
+					failures.append("Mementos Motive Skill panel does not show %s's skill" % m0_id)
+				var expect_note := "Base HP %d → %d" % [roundi(res_hp), roundi(res_hp + m0_hp)]
+				if character_menu._memento_base_note == null or not character_menu._memento_base_note.text.contains(expect_note):
+					failures.append("Mementos base preview reads '%s' instead of containing '%s'" % [character_menu._memento_base_note.text if character_menu._memento_base_note != null else "<null>", expect_note])
+				if character_menu._memento_action_btn == null or character_menu._memento_action_btn.text != "EQUIP":
+					failures.append("Mementos action button starts as '%s' instead of EQUIP" % (character_menu._memento_action_btn.text if character_menu._memento_action_btn != null else "<null>"))
+				if character_menu._memento_status_label == null or character_menu._memento_status_label.text != "NOT IN USE":
+					failures.append("Mementos status starts as '%s' instead of NOT IN USE" % (character_menu._memento_status_label.text if character_menu._memento_status_label != null else "<null>"))
+				if character_menu._memento_thumb_buttons.size() != mementos.size():
+					failures.append("Mementos thumbnail strip has %d cards instead of %d" % [character_menu._memento_thumb_buttons.size(), mementos.size()])
+				# Layout: framed picture centre-left, dark details panel on the right.
+				var memento_panel := character_menu._memento_action_btn.get_parent().get_parent() as Control if character_menu._memento_action_btn != null else null
+				if memento_panel != null and character_menu._memento_card != null:
+					var card_rect: Rect2 = character_menu._memento_card.get_global_rect()
+					var panel_rect: Rect2 = memento_panel.get_global_rect()
+					if card_rect.size.x < 200.0 or card_rect.size.y < 120.0:
+						failures.append("Mementos card frame has not been laid out (rect %s)" % str(card_rect))
+					elif card_rect.end.x > panel_rect.position.x + 1.0:
+						failures.append("Mementos card overlaps the right details panel (card %s, panel %s)" % [str(card_rect), str(panel_rect)])
+					if panel_rect.position.x < character_menu._root.size.x * 0.5:
+						failures.append("Mementos details panel is not on the right side (rect %s)" % str(panel_rect))
+				else:
+					failures.append("Mementos card or details panel was not built")
+				# W / S select cards; details follow the selection.
+				await _send_key(KEY_S)
+				if character_menu._memento_index != 1:
+					failures.append("S on Mementos did not select the next card (index %d)" % character_menu._memento_index)
+				var m1: Dictionary = mementos[1]
+				var m1_id := str(m1.get("id", ""))
+				var m1_hp := float(m1.get("hp", 0.0))
+				var m1_atk := float(m1.get("atk", 0.0))
+				if character_menu._memento_title == null or character_menu._memento_title.text != str(m1.get("name", "")):
+					failures.append("Mementos selection did not update the details title to '%s'" % str(m1.get("name", "")))
+				await _send_key(KEY_W)
+				if character_menu._memento_index != 0:
+					failures.append("W on Mementos did not return to the first card (index %d)" % character_menu._memento_index)
+				# ENTER equips the selected memento: its flat bonuses raise BASE
+				# ATK and BASE HP on top of resource/player.tres (not the total or
+				# the attribute bonuses, which stay in their own pool).
+				await _send_key(KEY_ENTER)
+				if _equipped_memento != m0_id:
+					failures.append("ENTER on Mementos did not equip %s (equipped '%s')" % [m0_id, _equipped_memento])
+				if character_menu.get_equipped_memento_id() != m0_id:
+					failures.append("character menu did not receive the equipped memento id (got '%s')" % character_menu.get_equipped_memento_id())
+				var expect_total_atk := res_atk + m0_atk + 2.0
+				if absf(player.stats.base_atk - (res_atk + m0_atk)) > 0.001 or absf(player.stats.base_hp - (res_hp + m0_hp)) > 0.001:
+					failures.append("equipping %s set base ATK/HP to %.2f / %.2f instead of %.2f / %.2f" % [m0_id, player.stats.base_atk, player.stats.base_hp, res_atk + m0_atk, res_hp + m0_hp])
+				if absf(player.stats.atk - expect_total_atk) > 0.001 or absf(player.max_hp - (res_hp + m0_hp)) > 0.001:
+					failures.append("equipping %s gave ATK %.2f / max HP %.2f instead of %.2f / %.2f" % [m0_id, player.stats.atk, player.max_hp, expect_total_atk, res_hp + m0_hp])
+				if character_menu._memento_status_label == null or character_menu._memento_status_label.text != "IN USE" or character_menu._memento_action_btn == null or character_menu._memento_action_btn.text != "UNEQUIP":
+					failures.append("equipped memento does not show IN USE / UNEQUIP")
+				if character_menu._stat_strip_labels.has("atk") and (character_menu._stat_strip_labels["atk"] as Label).text != "%d" % roundi(expect_total_atk):
+					failures.append("equipping %s did not refresh the Character stat strip ATK to %d (reads %s)" % [m0_id, roundi(expect_total_atk), (character_menu._stat_strip_labels["atk"] as Label).text])
+				if character_menu._stat_strip_labels.has("hp") and (character_menu._stat_strip_labels["hp"] as Label).text != "%d" % roundi(res_hp + m0_hp):
+					failures.append("equipping %s did not refresh the Character stat strip HP to %d (reads %s)" % [m0_id, roundi(res_hp + m0_hp), (character_menu._stat_strip_labels["hp"] as Label).text])
+				# Switch: select the second card and press the action button; its
+				# bonuses replace the first memento's rather than stacking.
+				await _send_key(KEY_S)
+				if character_menu._memento_action_btn == null or character_menu._memento_action_btn.text != "SWITCH":
+					failures.append("Mementos action button reads '%s' on a non-equipped card while another is in use" % (character_menu._memento_action_btn.text if character_menu._memento_action_btn != null else "<null>"))
+				if character_menu._memento_action_btn != null:
+					character_menu._memento_action_btn.pressed.emit()
+				if _equipped_memento != m1_id:
+					failures.append("SWITCH did not equip %s (equipped '%s')" % [m1_id, _equipped_memento])
+				if absf(player.stats.base_atk - (res_atk + m1_atk)) > 0.001 or absf(player.stats.base_hp - (res_hp + m1_hp)) > 0.001:
+					failures.append("switching to %s produced base ATK/HP %.2f / %.2f instead of %.2f / %.2f" % [m1_id, player.stats.base_atk, player.stats.base_hp, res_atk + m1_atk, res_hp + m1_hp])
+				if character_menu.get_equipped_memento_id() != m1_id or character_menu._memento_status_label.text != "IN USE":
+					failures.append("switching did not update the menu's equipped memento state")
+				# Unequip: pressing action again clears the slot and restores the
+				# editable resource base values exactly.
+				if character_menu._memento_action_btn != null:
+					character_menu._memento_action_btn.pressed.emit()
+				if _equipped_memento != "":
+					failures.append("UNEQUIP did not clear the equipped memento (got '%s')" % _equipped_memento)
+				if absf(player.stats.base_atk - res_atk) > 0.001 or absf(player.stats.base_hp - res_hp) > 0.001 or absf(player.stats.atk - expect_atk_now) > 0.001 or absf(player.max_hp - res_hp) > 0.001:
+					failures.append("unequipping did not restore base ATK/HP and totals (base %.2f / %.2f, ATK %.2f, max HP %.2f)" % [player.stats.base_atk, player.stats.base_hp, player.stats.atk, player.max_hp])
+				if character_menu._memento_action_btn == null or character_menu._memento_action_btn.text != "EQUIP" or character_menu._memento_status_label == null or character_menu._memento_status_label.text != "NOT IN USE":
+					failures.append("unequipped memento did not return to EQUIP / NOT IN USE")
+				if character_menu._stat_strip_labels.has("atk") and (character_menu._stat_strip_labels["atk"] as Label).text != "%d" % roundi(expect_atk_now):
+					failures.append("unequipping did not restore the Character stat strip ATK to %d" % roundi(expect_atk_now))
 			await get_tree().create_timer(0.85).timeout
-			var pos_weapon: Vector3 = cam.global_position
-			if pos_weapon.distance_to(pos_character) < 0.25:
-				failures.append("Weapon tab did not move the stage camera")
+			var pos_mementos: Vector3 = cam.global_position
+			if pos_mementos.distance_to(pos_character) < 0.25:
+				failures.append("Mementos tab did not move the stage camera")
 			# -> Gear (clicked tab button)
 			character_menu._tab_buttons[2].pressed.emit()
 			if character_menu.get_active_tab_id() != "gear":
 				failures.append("clicking the Gear tab did not switch page (got '%s')" % character_menu.get_active_tab_id())
 			if hunter.showcase_name != "gear" or hunter.wield_sword.visible or not hunter.sword_rig.visible:
 				failures.append("Gear tab did not sheathe the sword and pose the hunter")
+			if character_menu._mementos_overlay != null and character_menu._mementos_overlay.visible:
+				failures.append("Mementos overlay stayed visible after leaving the Mementos tab")
 			_check_character_tab_visibility(character_menu, 2, failures)
 			await get_tree().create_timer(0.85).timeout
 			var pos_gear: Vector3 = cam.global_position
-			if pos_gear.distance_to(pos_weapon) < 0.25:
-				failures.append("Gear tab did not move the stage camera from the Weapon framing")
+			if pos_gear.distance_to(pos_mementos) < 0.25:
+				failures.append("Gear tab did not move the stage camera from the Mementos framing")
 			# -> Talents (number key)
 			await _send_key(KEY_4)
 			if character_menu.get_active_tab_id() != "talents":
@@ -4600,7 +4752,7 @@ func _run_charactertest() -> void:
 				if character_menu._detail_open:
 					failures.append("clicking empty space did not collapse the talent detail panel")
 				await get_tree().create_timer(0.75).timeout
-			# Back with A -> Gear, Left -> Weapon, 1 -> Character.
+			# Back with A -> Gear, Left -> Mementos, 1 -> Character.
 			await _send_key(KEY_A)
 			if character_menu.get_active_tab_id() != "gear":
 				failures.append("A did not step back to the Gear tab (got '%s')" % character_menu.get_active_tab_id())
@@ -4615,11 +4767,19 @@ func _run_charactertest() -> void:
 			if character_menu._left_shade != null and not character_menu._left_shade.visible:
 				failures.append("left shade did not return after leaving the Talents tab")
 			await _send_key(KEY_LEFT)
-			if character_menu.get_active_tab_id() != "weapon":
-				failures.append("Left did not step back to the Weapon tab (got '%s')" % character_menu.get_active_tab_id())
+			if character_menu.get_active_tab_id() != "mementos":
+				failures.append("Left did not step back to the Mementos tab (got '%s')" % character_menu.get_active_tab_id())
+			if character_menu._mementos_overlay == null or not character_menu._mementos_overlay.visible:
+				failures.append("Mementos overlay did not return after stepping back from the Talents tab")
+			if character_menu._scroll != null and character_menu._scroll.visible:
+				failures.append("Mementos tab showed the left record column after stepping back from Talents")
 			await _send_key(KEY_1)
 			if character_menu.get_active_tab_id() != "character":
 				failures.append("1 did not return to the Character tab (got '%s')" % character_menu.get_active_tab_id())
+			if character_menu._mementos_overlay != null and character_menu._mementos_overlay.visible:
+				failures.append("Mementos overlay stayed visible on the Character tab")
+			if character_menu._scroll != null and not character_menu._scroll.visible:
+				failures.append("left record column did not return on the Character tab")
 			if hunter.showcase_name != "character" or not hunter.sword_rig.visible or hunter.wield_sword.visible:
 				failures.append("Character tab did not sheathe the sword and restore the relaxed stance")
 			# W/S move the attribute selection on the Character page.
@@ -4691,7 +4851,7 @@ func _run_charactertest() -> void:
 	_restore_file_bytes(SaveSystem.SAVE_PATH, save_backup)
 	_restore_file_bytes(GameSettings.SETTINGS_PATH, settings_backup)
 	if failures.is_empty():
-		print("[charactertest] PASS - C opens the character menu over a paused world; Character shows live level, blood, offering cost, the HP / ATK / DEF / CRIT RATE / CRIT DMG stat strip and the three attributes (Strength / Erosion / Constitution) shown as full names + scores only, with simple hover explanations (Increases ATK / Increases CRIT Rate and Break Efficiency / Increases HP and DEF) and no modifiers or D&D subtitle, plus PlayerStats ATK/HP/DEF/CRIT totals; clicking the strip opens the stat sheet overlay with Base Stats (HP / ATK / DEF / CRIT Rate / CRIT DMG) and Advanced Stats (Break Efficiency only) with a circled i that toggles the break-meter explanation on click (never on hover), closed by Esc / close button / scrim; Weapon shows ATK-scaled strike damage; the stage mirrors the PS2Post PSX filter (shader, tuning, F2 live toggle) on its own viewport while the menu stays crisp; D / buttons / 1-4 / A / arrows switch tabs and the 3D stage changes stance, sword visibility and eases to a new camera rig; Talents clears the left column, centres the zoomed-out camera above the hunter and curves the four ornate talent medallions (Hunter's Strike / Basic Attack, E skill, Q ultimate, last-shot passive) beneath him, with the detail panel showing Lv. and opening only on click, swapping ABOUT / DETAILS (Basic Attack explains the five strikes and Ammunition rules and DETAILS lists only the five strike DMG percentages), collapsing on re-click or background click, and W / S moving only the highlight; the character menu plays character_menu.ogg and restores the previous score on close, talent medallions play talent_hover.ogg / talent_hit.ogg on dedicated voices, Esc and C close cleanly, and title and pause screens block it")
+		print("[charactertest] PASS - C opens the character menu over a paused world; Character shows live level, blood, offering cost, the HP / ATK / DEF / CRIT RATE / CRIT DMG stat strip and the three attributes (Strength / Erosion / Constitution) shown as full names + scores only, with simple hover explanations (Increases ATK / Increases CRIT Rate and Break Efficiency / Increases HP and DEF) and no modifiers or D&D subtitle, plus PlayerStats ATK/HP/DEF/CRIT totals; clicking the strip opens the stat sheet overlay with Base Stats (HP / ATK / DEF / CRIT Rate / CRIT DMG) and Advanced Stats (Break Efficiency only) with a circled i that toggles the break-meter explanation on click (never on hover), closed by Esc / close button / scrim; Mementos replaces the old weapon page with a full-screen illustrated, silver-framed picture card centre-left plus a right-side dark details panel (title, Lv. line, Attributes HP / ATK base bonuses with resource preview, Motive Skill, IN USE status and EQUIP / SWITCH / UNEQUIP action), W / S select cards and ENTER / click equips, switches or unequips, folding the memento's flat bonuses into the hunter's BASE ATK / HP dynamically from resource/player.tres while refreshing the live character record and restoring the editable base on unequip; the stage mirrors the PS2Post PSX filter (shader, tuning, F2 live toggle) on its own viewport while the menu stays crisp; D / buttons / 1-4 / A / arrows switch tabs and the 3D stage changes stance, sword visibility and eases to a new camera rig; Talents clears the left column, centres the zoomed-out camera above the hunter and curves the four ornate talent medallions (Hunter's Strike / Basic Attack, E skill, Q ultimate, last-shot passive) beneath him, with the detail panel showing Lv. and opening only on click, swapping ABOUT / DETAILS (Basic Attack explains the five strikes and Ammunition rules and DETAILS lists only the five strike DMG percentages), collapsing on re-click or background click, and W / S moving only the highlight; the character menu plays character_menu.ogg and restores the previous score on close, talent medallions play talent_hover.ogg / talent_hit.ogg on dedicated voices, Esc and C close cleanly, and title and pause screens block it")
 		await _quit_clean(0)
 	else:
 		for f in failures:
@@ -7149,6 +7309,13 @@ func _run_deserttest() -> void:
 	if not hud.interact_label.text.to_upper().contains(GameSettings.binding_hint_text("interact").to_upper()):
 		failures.append("interact prompt does not name the current interact binding ('%s')" % hud.interact_label.text)
 
+	# Equip a memento before saving so the desert slot round-trips the equipped
+	# id and the flat base ATK / HP bonus it folds into the hunter.
+	var test_memento: Dictionary = CharacterMenu.MEMENTOS[0] if not CharacterMenu.MEMENTOS.is_empty() else {}
+	var test_memento_id := str(test_memento.get("id", ""))
+	_on_memento_equip_requested(test_memento_id)
+	if test_memento_id != "" and _equipped_memento != test_memento_id:
+		failures.append("could not equip memento %s before saving the desert run" % test_memento_id)
 	menu.gameplay_active = true
 	_on_menu_save_requested(0)
 	if SaveSystem.slot_count() != 2:
@@ -7157,6 +7324,8 @@ func _run_deserttest() -> void:
 	if desert_snap.is_empty():
 		failures.append("desert slot could not be read back")
 	else:
+		if str(desert_snap.get("equipped_memento", "")) != test_memento_id:
+			failures.append("desert save did not record the equipped memento (%s)" % str(desert_snap.get("equipped_memento", null)))
 		if int(desert_snap.get("chapter", -1)) != CHAPTER_DESERT:
 			failures.append("desert save did not record chapter II")
 		if not bool(desert_snap.get("ruin_found", false)):
@@ -7214,6 +7383,12 @@ func _run_deserttest() -> void:
 		failures.append("cathedral load left the story running")
 	if _blood != 0 or _level != 1 or int(_stats.get("erosion", 0)) != 10 or _checkpoint_rested:
 		failures.append("cathedral load did not clear the Pale Shore progression")
+	if _equipped_memento != "":
+		failures.append("cathedral load (saved before equipping a memento) restored '%s'" % _equipped_memento)
+	var cathedral_base_ps := PlayerStats.load_base()
+	cathedral_base_ps.apply_attributes(_stats)
+	if absf(player.stats.base_atk - cathedral_base_ps.base_atk) > 0.001 or absf(player.stats.base_hp - cathedral_base_ps.base_hp) > 0.001 or absf(player.stats.atk - cathedral_base_ps.atk) > 0.001 or absf(player.max_hp - cathedral_base_ps.hp) > 0.001:
+		failures.append("cathedral load did not restore resource base ATK/HP without a memento (base %.2f / %.2f)" % [player.stats.base_atk, player.stats.base_hp])
 	if player.stats.level != 1:
 		failures.append("cathedral load did not reset PlayerStats level to 1 (got %d)" % player.stats.level)
 	if hud.progress_label.visible:
@@ -7239,6 +7414,13 @@ func _run_deserttest() -> void:
 		failures.append("desert load did not restore progression (blood=%d level=%d erosion=%d rested=%s)" % [_blood, _level, int(_stats.get("erosion", 0)), str(_checkpoint_rested)])
 	if player.stats.level != 2:
 		failures.append("desert load did not restore PlayerStats level 2 (got %d)" % player.stats.level)
+	if _equipped_memento != test_memento_id:
+		failures.append("desert load did not restore the equipped memento (got '%s', expected '%s')" % [_equipped_memento, test_memento_id])
+	var exp_desert_ps := PlayerStats.load_base()
+	exp_desert_ps.apply_attributes(_stats)
+	exp_desert_ps.set_memento_bonus(float(test_memento.get("atk", 0.0)), float(test_memento.get("hp", 0.0)))
+	if absf(player.stats.base_atk - exp_desert_ps.base_atk) > 0.001 or absf(player.stats.base_hp - exp_desert_ps.base_hp) > 0.001 or absf(player.stats.atk - exp_desert_ps.atk) > 0.001 or absf(player.max_hp - exp_desert_ps.hp) > 0.001:
+		failures.append("desert load did not reapply the memento base bonuses (base %.2f / %.2f, ATK %.2f, max HP %.2f vs %.2f / %.2f, ATK %.2f, max HP %.2f)" % [player.stats.base_atk, player.stats.base_hp, player.stats.atk, player.max_hp, exp_desert_ps.base_atk, exp_desert_ps.base_hp, exp_desert_ps.atk, exp_desert_ps.hp])
 	if not hud.progress_label.visible or not hud.progress_label.text.contains("LEVEL 2") or not hud.progress_label.text.contains("BLOOD %d" % DesertScorpion.BLOOD_REWARD):
 		failures.append("desert load did not refresh the level/blood HUD ('%s')" % hud.progress_label.text)
 	if _desert_respawn_world().distance_to(desert.get_rest_site_spawn_world("skyward_cross")) > 0.05:
