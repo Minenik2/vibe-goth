@@ -616,7 +616,10 @@ func _update_desert(delta: float) -> void:
 				continue
 			var dx := pp.x - s.global_position.x
 			var dz := pp.z - s.global_position.z
-			if dx * dx + dz * dz <= SCORPION_EMERGE_RANGE * SCORPION_EMERGE_RANGE:
+			# Keep ambushes on the hunter's own tier: a cross on the Skyward
+			# Ruin summit sits directly above a dune patch far below.
+			if dx * dx + dz * dz <= SCORPION_EMERGE_RANGE * SCORPION_EMERGE_RANGE \
+					and absf(pp.y - s.global_position.y) <= 4.0:
 				s.emerge()
 
 	# Crossing the ruined threshold reveals the stranger waiting within.
@@ -6719,8 +6722,8 @@ func _run_deserttest() -> void:
 		failures.append("hub rest site %s was not instanced as a RestSite" % hub_id)
 	elif hub_site.scene_file_path != "res://assets/restSite/rest_site.tscn":
 		failures.append("hub rest site does not come from rest_site.tscn ('%s')" % hub_site.scene_file_path)
-	if desert.get_rest_site_ids().size() != 3:
-		failures.append("expected 3 rest sites on the Pale Shore, found %d" % desert.get_rest_site_ids().size())
+	if desert.get_rest_site_ids().size() != 2:
+		failures.append("expected 2 rest sites on the Pale Shore, found %d" % desert.get_rest_site_ids().size())
 	for sid in desert.get_rest_site_ids():
 		var rs: Node3D = desert.get_rest_site(sid)
 		if rs == null or bool(rs.call("is_lit")):
@@ -6928,45 +6931,45 @@ func _run_deserttest() -> void:
 		failures.append("closing the rest-site menu did not return control")
 	# Travel between crosses already touched. An untouched cross stays hidden
 	# from the list and cannot be travelled to.
-	var threshold_id := "threshold_cross"
-	var threshold_site: Node3D = desert.get_rest_site(threshold_id)
-	if threshold_site == null:
-		failures.append("threshold rest site is missing")
+	var skyward_id := "skyward_cross"
+	var skyward_site: Node3D = desert.get_rest_site(skyward_id)
+	if skyward_site == null:
+		failures.append("skyward rest site is missing")
 	else:
-		if bool(threshold_site.call("is_lit")):
-			failures.append("threshold cross started lit before being touched")
+		if bool(skyward_site.call("is_lit")):
+			failures.append("skyward cross started lit before being touched")
 		var hub_pos_before := player.global_position
-		_on_checkpoint_travel_requested(threshold_id)
+		_on_checkpoint_travel_requested(skyward_id)
 		if player.global_position.distance_to(hub_pos_before) > 0.1:
 			failures.append("travelled to an untouched cross")
 		player.set_control_enabled(true)
 		player.set_mouse_captured(false)
-		var threshold_spawn := desert.get_rest_site_spawn_world(threshold_id)
-		player.teleport(threshold_spawn, 0.0, -0.1)
+		var skyward_spawn := desert.get_rest_site_spawn_world(skyward_id)
+		player.teleport(skyward_spawn, 0.0, -0.1)
 		player.input_locked = false
 		await _wait_frames(8)
 		if not hud._interact_show or not hud.interact_label.text.contains("TOUCH THE CROSS"):
-			failures.append("threshold cross prompt missing ('%s')" % hud.interact_label.text)
+			failures.append("skyward cross prompt missing ('%s')" % hud.interact_label.text)
 		await _send_key(KEY_F)
 		if not _rest_menu_open or not rest_menu.is_open() or rest_menu._view != "actions":
-			failures.append("touching the threshold cross did not open its action menu")
-		if not _discovered_rest_sites.has(threshold_id) or _last_rest_site != threshold_id or not bool(threshold_site.call("is_lit")):
-			failures.append("touching the threshold cross did not discover/light it (%s / %s)" % [str(_discovered_rest_sites), _last_rest_site])
+			failures.append("touching the skyward cross did not open its action menu")
+		if not _discovered_rest_sites.has(skyward_id) or _last_rest_site != skyward_id or not bool(skyward_site.call("is_lit")):
+			failures.append("touching the skyward cross did not discover/light it (%s / %s)" % [str(_discovered_rest_sites), _last_rest_site])
 		rest_menu._request_action(CheckpointMenu.ACTION_TRAVEL)
 		if rest_menu._travel_rows.size() != 2:
 			failures.append("travel list should list both touched crosses, got %d" % rest_menu._travel_rows.size())
 		else:
 			var hub_row := -1
-			var thr_row := -1
+			var sky_row := -1
 			for i in range(rest_menu._travel_rows.size()):
 				if str(rest_menu._travel_rows[i]["id"]) == hub_id:
 					hub_row = i
-				elif str(rest_menu._travel_rows[i]["id"]) == threshold_id:
-					thr_row = i
-			if hub_row < 0 or thr_row < 0:
-				failures.append("travel list is missing the hub or threshold cross")
-			elif bool(rest_menu._travel_rows[hub_row]["current"]) or not bool(rest_menu._travel_rows[thr_row]["current"]):
-				failures.append("travel list did not mark the current threshold cross")
+				elif str(rest_menu._travel_rows[i]["id"]) == skyward_id:
+					sky_row = i
+			if hub_row < 0 or sky_row < 0:
+				failures.append("travel list is missing the hub or skyward cross")
+			elif bool(rest_menu._travel_rows[hub_row]["current"]) or not bool(rest_menu._travel_rows[sky_row]["current"]):
+				failures.append("travel list did not mark the current skyward cross")
 			if hub_row >= 0:
 				rest_menu._on_travel_row_pressed(hub_id)
 				await _wait_frames(4)
@@ -6979,17 +6982,17 @@ func _run_deserttest() -> void:
 					failures.append("travelling to the pilgrim cross did not place the hunter at its spawn (%s vs %s)" % [str(player.global_position), str(hub_spawn)])
 				if player.input_locked or not player.mouse_captured:
 					failures.append("travelling did not hand control back to the hunter")
-				# Open the hub menu again and travel back to the threshold cross.
+				# Open the hub menu again and travel back to the skyward cross.
 				await _wait_frames(4)
 				await _send_key(KEY_F)
 				if not _rest_menu_open or rest_menu._view != "actions":
 					failures.append("could not reopen the rest menu at the pilgrim cross after travel")
 				else:
 					rest_menu._request_action(CheckpointMenu.ACTION_TRAVEL)
-					rest_menu._on_travel_row_pressed(threshold_id)
+					rest_menu._on_travel_row_pressed(skyward_id)
 					await _wait_frames(4)
-					if _last_rest_site != threshold_id or player.global_position.distance_to(threshold_spawn) > 1.0:
-						failures.append("travelling back to the threshold cross failed (%s at %s)" % [_last_rest_site, str(player.global_position)])
+					if _last_rest_site != skyward_id or player.global_position.distance_to(skyward_spawn) > 1.0:
+						failures.append("travelling back to the skyward cross failed (%s at %s)" % [_last_rest_site, str(player.global_position)])
 	# The Leave action closes the rest-site menu and hands control back.
 	if is_instance_valid(player) and not _rest_menu_open:
 		player.set_control_enabled(true)
@@ -7172,9 +7175,9 @@ func _run_deserttest() -> void:
 		if not bool(desert_snap.get("checkpoint_rested", false)):
 			failures.append("desert save did not record the rested checkpoint")
 		var snap_sites: Variant = desert_snap.get("rest_sites_discovered", null)
-		if not (snap_sites is Array) or not (snap_sites as Array).has("pilgrim_cross") or not (snap_sites as Array).has("threshold_cross"):
+		if not (snap_sites is Array) or not (snap_sites as Array).has("pilgrim_cross") or not (snap_sites as Array).has("skyward_cross"):
 			failures.append("desert save did not record both touched crosses (%s)" % str(snap_sites))
-		if str(desert_snap.get("last_rest_site", "")) != "threshold_cross":
+		if str(desert_snap.get("last_rest_site", "")) != "skyward_cross":
 			failures.append("desert save did not record the last touched cross (%s)" % str(desert_snap.get("last_rest_site", null)))
 		if not str(SaveSystem.get_slot_info(2).get("summary", "")).contains("Pale Shore"):
 			failures.append("desert slot summary does not mention the Pale Shore ('%s')" % str(SaveSystem.get_slot_info(2).get("summary", "")))
@@ -7238,15 +7241,13 @@ func _run_deserttest() -> void:
 		failures.append("desert load did not restore PlayerStats level 2 (got %d)" % player.stats.level)
 	if not hud.progress_label.visible or not hud.progress_label.text.contains("LEVEL 2") or not hud.progress_label.text.contains("BLOOD %d" % DesertScorpion.BLOOD_REWARD):
 		failures.append("desert load did not refresh the level/blood HUD ('%s')" % hud.progress_label.text)
-	if _desert_respawn_world().distance_to(desert.get_rest_site_spawn_world("threshold_cross")) > 0.05:
+	if _desert_respawn_world().distance_to(desert.get_rest_site_spawn_world("skyward_cross")) > 0.05:
 		failures.append("desert load did not restore the last touched cross respawn point")
-	if not _discovered_rest_sites.has("pilgrim_cross") or not _discovered_rest_sites.has("threshold_cross") or _last_rest_site != "threshold_cross":
+	if not _discovered_rest_sites.has("pilgrim_cross") or not _discovered_rest_sites.has("skyward_cross") or _last_rest_site != "skyward_cross":
 		failures.append("desert load did not restore crossed sites (%s / %s)" % [str(_discovered_rest_sites), _last_rest_site])
-	for sid in ["pilgrim_cross", "threshold_cross"]:
+	for sid in ["pilgrim_cross", "skyward_cross"]:
 		if not desert.is_rest_site_lit(sid):
 			failures.append("desert load did not relight touched cross %s" % sid)
-	if desert.is_rest_site_lit("skyward_cross"):
-		failures.append("desert load lit an untouched cross")
 	if scorpions.size() != DesertBuilder.SCORPION_SPOTS.size() - 1:
 		failures.append("desert load did not restore all %d living dune scorpions (size=%d)" % [DesertBuilder.SCORPION_SPOTS.size() - 1, scorpions.size()])
 	else:

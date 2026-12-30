@@ -310,7 +310,7 @@ reads **FIND THE RUIN**. Once control returns, the **Tab** pause menu (Resume / 
 Load Game / Options / Exit to Menu) is available again just as in Chapter I.
 
 - **Wayside Orthodox crosses** (`assets/restSite/rest_site.tscn`, an editable individual scene)
-  stand at the pilgrim crossroads, on the sanctuary approach and on the Skyward Ruin summit.
+  stand at the pilgrim crossroads and on the Skyward Ruin summit.
   Each is a three-bar Orthodox cross (upper titulus, broad main crossbar, slanted footrest) on
   a stepped stone plinth with a hovering crimson heart crystal, cool red ember/mote particles, a
   flickering crimson light and a red burst when touched. Walk up and press **F** (**TOUCH THE
@@ -980,8 +980,8 @@ scripts/
   desert_builder.gd    DesertBuilder: Chapter II's Pale Shore at DESERT_ORIGIN — pale
                        dune terrain and colliders, teal-to-black sky, beached ark with
                        torn white sails, crow-ornament poles, boat hulls, rocks, the dark
-                       horse and cloaked rider, three instanced Orthodox cross rest sites
-                       (pilgrim hub, threshold and skyward summit), ruined gateway arches and
+                       horse and cloaked rider, two instanced Orthodox cross rest sites
+                       (pilgrim hub and skyward summit), ruined gateway arches and
                        waystones marking the looping east/west routes, the ruined sanctuary and
                        lantern-lit stranger, the multi-tier Skyward Ruin (eight landings + ramps,
                        bridge, summit cross), its own environment/lights, spawn and scorpion spots
@@ -1270,7 +1270,7 @@ godot.exe --headless --path . -- --guntest
 # crimson particles/light, TOUCH THE CROSS prompt; heal, checkpoint, all scorpions reset buried;
 # right-side Level Up/Travel menu), opens the Ledger via Level Up, buys Erosion +1 / level 2
 # (raising CRIT Rate and Break Efficiency to 11), checks Esc steps back from ledger to actions
-# and closes, touches the threshold cross, travels between touched crosses, verifies untouched
+# and closes, touches the skyward cross, travels between touched crosses, verifies untouched
 # crosses are not listed, and verifies death returns to the last touched cross with enemies reset;
 # checks the ruin threshold, the stranger's interact prompt, the Dialogue Manager
 # conversation (5 DialogueLines, CONTINUE then END hint, bound interact key, final

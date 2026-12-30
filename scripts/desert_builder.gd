@@ -18,10 +18,9 @@ const HORSE_LOCAL := Vector3(15.5, 0.0, 7.5)
 ## The Vigil Flame: the Pale Shore's central shrine checkpoint on the pilgrim
 ## road, where the looping east and west ruin routes part.
 const CHECKPOINT_LOCAL := Vector3(-3.0, 0.0, -11.5)
-## The wayside Orthodox cross rest sites. The pilgrim cross stands at the hub;
-## the threshold cross waits beside the sanctuary approach, and the skyward
-## cross crowns the Skyward Ruin summit. Every cross is a separate rest_site.tscn.
-const THRESHOLD_CROSS_LOCAL := Vector3(-1.2, 0.0, -29.5)
+## The wayside Orthodox cross rest sites. The pilgrim cross stands at the hub,
+## and the skyward cross crowns the Skyward Ruin summit. Every cross is a
+## separate rest_site.tscn.
 const REST_SITE_HUB_ID := "pilgrim_cross"
 const REST_SITE_SCENE := preload("res://assets/restSite/rest_site.tscn")
 const SCORPION_SPOTS := [
@@ -398,13 +397,10 @@ func terrain_height(x: float, z: float) -> float:
 	var ark_flat := 1.0 - smoothstep(15.0, 27.0, ad)
 	h = lerp(h, 0.06, ark_flat * 0.92)
 
-	# Level the hub, the threshold cross apron and the looping east/west branch
-	# shortcuts so they read as deliberate routes out of the Vigil Flame rather
-	# than open dune scramble.
+	# Level the hub and the looping east/west branch shortcuts so they read as
+	# deliberate routes out of the Vigil Flame rather than open dune scramble.
 	var cp_d := Vector2(x - CHECKPOINT_LOCAL.x, z - CHECKPOINT_LOCAL.z).length()
 	h = lerp(h, 0.20, 1.0 - smoothstep(2.6, 6.0, cp_d))
-	var rc_d := Vector2(x - THRESHOLD_CROSS_LOCAL.x, z - THRESHOLD_CROSS_LOCAL.z).length()
-	h = lerp(h, 0.22, 1.0 - smoothstep(2.8, 6.2, rc_d))
 	var br := 1.0 - smoothstep(1.5, 4.4, branch_distance(x, z))
 	h = lerp(h, 0.24, br * 0.90)
 
@@ -576,7 +572,7 @@ func get_checkpoint_world() -> Vector3:
 	return to_global(Vector3(CHECKPOINT_LOCAL.x, terrain_height(CHECKPOINT_LOCAL.x, CHECKPOINT_LOCAL.z) + 0.04, CHECKPOINT_LOCAL.z))
 
 
-## Ordered rest-site ids on the Pale Shore (hub, threshold, skyward summit).
+## Ordered rest-site ids on the Pale Shore (hub and skyward summit).
 func get_rest_site_ids() -> Array[String]:
 	var out: Array[String] = []
 	out.assign(rest_site_order)
@@ -1194,11 +1190,6 @@ func _build_rest_sites() -> void:
 			"yaw": 0.0,
 		},
 		{
-			"id": "threshold_cross", "name": "THRESHOLD CROSS",
-			"pos": Vector3(THRESHOLD_CROSS_LOCAL.x, terrain_height(THRESHOLD_CROSS_LOCAL.x, THRESHOLD_CROSS_LOCAL.z) + 0.02, THRESHOLD_CROSS_LOCAL.z),
-			"yaw": 0.0,
-		},
-		{
 			"id": "skyward_cross", "name": "SKYWARD CROSS",
 			"pos": Vector3(SUMMIT_LOCAL.x, SUMMIT_TOP_Y, SUMMIT_LOCAL.y),
 			"yaw": 0.0,
@@ -1536,8 +1527,6 @@ func _prop_clear(x: float, z: float) -> bool:
 	if x > 14.0 and z < -9.5:
 		return false
 	if Vector2(x - CHECKPOINT_LOCAL.x, z - CHECKPOINT_LOCAL.z).length() < 5.6:
-		return false
-	if Vector2(x - THRESHOLD_CROSS_LOCAL.x, z - THRESHOLD_CROSS_LOCAL.z).length() < 4.8:
 		return false
 	if branch_distance(x, z) < 3.1:
 		return false
