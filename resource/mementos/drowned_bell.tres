@@ -1,0 +1,25 @@
+[gd_resource type="Resource" script_class="MementoData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/memento_data.gd" id="1_memento"]
+
+[resource]
+script = ExtResource("1_memento")
+id = "drowned_bell"
+display_name = "The Drowned Bell"
+rarity = "Rare"
+order = 2
+rank = 4
+level = 60
+max_level = 60
+ascension_level_step = 10
+max_ascensions = 3
+ascend_cost = 260
+ascend_hp_gain = 8.0
+ascend_atk_gain = 4.0
+hp = 24.0
+atk = 10.0
+skill_name = "Toll of the Deep"
+skill_desc = "While this memento is in use, Base HP increases by 24 and Base ATK increases by 10."
+flavor = "No hand rings it now, yet every tide still answers."
+image = "res://assets/mementos/moss_26122815750_00001_.png"
+accent = Color(0.62, 0.8, 0.88, 1)

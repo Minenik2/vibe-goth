@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cfylq1kf8jyjh"
-path="res://.godot/imported/hollow_moon.png-c061eb81d9610ac00e5fbcf0cea518ba.ctex"
+uid="uid://c36lhw07qs1l3"
+path="res://.godot/imported/moss_26122815354_00001_.png-a8bd051dc7fcbb94dab0ae32e6e71af8.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/mementos/hollow_moon.png"
-dest_files=["res://.godot/imported/hollow_moon.png-c061eb81d9610ac00e5fbcf0cea518ba.ctex"]
+source_file="res://assets/mementos/moss_26122815354_00001_.png"
+dest_files=["res://.godot/imported/moss_26122815354_00001_.png-a8bd051dc7fcbb94dab0ae32e6e71af8.ctex"]
 
 [params]
 

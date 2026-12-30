@@ -15,6 +15,9 @@ signal closed
 ## Emitted when the Mementos action button is pressed. `id` is the memento to
 ## equip, or "" to remove the currently equipped one.
 signal memento_equip_requested(id: String)
+## Emitted when the player confirms Ascend on a memento. main.gd validates the
+## blood cost, raises that memento's ascension count and refreshes the record.
+signal memento_ascend_requested(id: String)
 
 const C_IVORY := Color(0.94, 0.88, 0.80)
 const C_GOLD := Color(0.86, 0.70, 0.48)
@@ -193,56 +196,12 @@ class MementoCardOrnament:
 			draw_string(script_font, Vector2(size.x - 176.0, size.y - 22.0), "Crimson Vesper", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.92, 0.93, 0.98, 0.78))
 
 
-## Memento cards shown on the MEMENTOS tab (replacing the old weapon page).
-## Each illustrated card grants flat bonuses to the hunter's BASE ATK and BASE
-## HP while in use; `rank` fills that many of the six silver rank diamonds.
-const MEMENTOS := [
-	{
-		"id": "hollow_moon", "name": "The Hollow Moon", "rank": 6, "level": 80, "max_level": 80,
-		"hp": 30.0, "atk": 12.0,
-		"skill_name": "Moonlit Vigil",
-		"skill_desc": "While this memento is in use, Base HP increases by 30 and Base ATK increases by 12.",
-		"flavor": "A blood moon caught in silver; it remembers everyone it ever watched die.",
-		"image": "res://assets/mementos/hollow_moon.png",
-		"accent": Color(0.92, 0.84, 0.80),
-	},
-	{
-		"id": "gilded_reliquary", "name": "The Gilded Reliquary", "rank": 5, "level": 70, "max_level": 70,
-		"hp": 40.0, "atk": 8.0,
-		"skill_name": "Enshrined Blood",
-		"skill_desc": "While this memento is in use, Base HP increases by 40 and Base ATK increases by 8.",
-		"flavor": "Gold poured over a relic that should have stayed buried.",
-		"image": "res://assets/mementos/gilded_reliquary.png",
-		"accent": Color(0.92, 0.74, 0.44),
-	},
-	{
-		"id": "drowned_bell", "name": "The Drowned Bell", "rank": 4, "level": 60, "max_level": 60,
-		"hp": 24.0, "atk": 10.0,
-		"skill_name": "Toll of the Deep",
-		"skill_desc": "While this memento is in use, Base HP increases by 24 and Base ATK increases by 10.",
-		"flavor": "No hand rings it now, yet every tide still answers.",
-		"image": "res://assets/mementos/drowned_bell.png",
-		"accent": Color(0.62, 0.80, 0.88),
-	},
-	{
-		"id": "last_candle", "name": "The Last Candle", "rank": 3, "level": 50, "max_level": 50,
-		"hp": 16.0, "atk": 6.0,
-		"skill_name": "Unfailing Flame",
-		"skill_desc": "While this memento is in use, Base HP increases by 16 and Base ATK increases by 6.",
-		"flavor": "It has burned through the night that took the abbey.",
-		"image": "res://assets/mementos/last_candle.png",
-		"accent": Color(0.96, 0.72, 0.42),
-	},
-	{
-		"id": "thorned_crown", "name": "The Thorned Crown", "rank": 2, "level": 40, "max_level": 40,
-		"hp": 20.0, "atk": 14.0,
-		"skill_name": "Crown of Thorns",
-		"skill_desc": "While this memento is in use, Base HP increases by 20 and Base ATK increases by 14.",
-		"flavor": "Every rose opens on a wound that never healed.",
-		"image": "res://assets/mementos/thorned_crown.png",
-		"accent": Color(0.90, 0.46, 0.48),
-	},
-]
+## Directory holding the editable memento resources. Each `.tres` is a
+## MementoData resource (identity, rank, level, base HP / ATK bonuses, ascension
+## tuning, Motive Skill copy and illustration path).
+const MEMENTO_DIR := "res://resource/mementos"
+static var _memento_resource_cache: Array[MementoData] = []
+static var _memento_resources_loaded := false
 
 const GEAR_ITEMS := [
 	{"badge": "HAT", "name": "VIGIL WIDE-BRIM", "tier": "SIGNATURE", "desc": "Brim pulled low against the blood moon; its shadow hides the dhampir's eyes."},
@@ -404,8 +363,13 @@ var _detail_cost_level: Label
 var _detail_blood_line: Label
 var _detail_require_button: Button
 
-# Mementos page: full-screen illustrated card gallery + right-side details UI.
+# Mementos page: full-screen illustrated card gallery with three reference-style
+# views toggled by _memento_mode: "detail" (card + right panel + Switch / Ascend),
+# "switch" (Switch Motive grid + card + details) and "ascend" (Amplify preview).
+var _mementos: Array[MementoData] = []
 var _mementos_overlay: Control
+var _memento_detail_root: Control
+var _memento_detail_panel: PanelContainer
 var _memento_card: Control
 var _memento_picture: TextureRect
 var _memento_diamonds
@@ -418,14 +382,55 @@ var _memento_skill_name: Label
 var _memento_skill_desc: Label
 var _memento_flavor: Label
 var _memento_status_label: Label
-var _memento_action_btn: Button
+var _memento_switch_btn: Button
+var _memento_ascend_btn: Button
 var _memento_prev_btn: Button
 var _memento_next_btn: Button
 var _memento_thumb_buttons: Array[TextureButton] = []
 var _memento_thumb_frames: Array[PanelContainer] = []
+
+var _memento_switch_root: Control
+var _memento_switch_panel: PanelContainer
+var _memento_switch_card: Control
+var _memento_switch_picture: TextureRect
+var _memento_switch_diamonds
+var _memento_switch_title: Label
+var _memento_switch_rarity: Label
+var _memento_switch_level: Label
+var _memento_switch_hp_value: Label
+var _memento_switch_atk_value: Label
+var _memento_switch_base_note: Label
+var _memento_switch_skill_name: Label
+var _memento_switch_skill_desc: Label
+var _memento_switch_flavor: Label
+var _memento_switch_status_label: Label
+var _memento_switch_action_btn: Button
+var _memento_switch_ascend_btn: Button
+var _memento_grid_buttons: Array[Button] = []
+var _memento_back_switch_btn: Button
+
+var _memento_ascend_root: Control
+var _memento_ascend_card: Control
+var _memento_ascend_picture: TextureRect
+var _memento_ascend_diamonds
+var _memento_ascend_title: Label
+var _memento_ascend_level_now: Label
+var _memento_ascend_level_next: Label
+var _memento_ascend_hp_now: Label
+var _memento_ascend_hp_next: Label
+var _memento_ascend_atk_now: Label
+var _memento_ascend_atk_next: Label
+var _memento_ascend_material_count: Label
+var _memento_ascend_cost_label: Label
+var _memento_ascend_have_label: Label
+var _memento_ascend_confirm_btn: Button
+var _memento_back_ascend_btn: Button
+
 var _memento_image_cache: Dictionary = {}
 var _memento_index := 0
 var _equipped_memento := ""
+var _memento_ascensions: Dictionary = {}
+var _memento_mode := "detail"
 
 # Live state.
 var _open := false
@@ -463,6 +468,7 @@ func _ready() -> void:
 	f_caps_wide = _spaced(f_caps, 4)
 	f_caps_med = _spaced(f_caps, 2)
 	f_caps_small = _spaced(f_caps, 1)
+	_mementos = load_mementos()
 	_build()
 
 
@@ -477,30 +483,83 @@ func _spaced(base: Font, spacing: int) -> FontVariation:
 # Public API (driven by main.gd)
 # ---------------------------------------------------------------------------
 
-## Returns the memento record with `id`, or an empty Dictionary when unknown.
-static func find_memento(id: String) -> Dictionary:
-	for entry in MEMENTOS:
-		if str(entry.get("id", "")) == id:
+## Loads every MementoData resource from resource/mementos/*.tres (sorted by
+## `order`, then id) and caches the list. Edit those .tres files to retune a
+## memento's copy, stats, ascension or illustration without touching code.
+static func load_mementos() -> Array[MementoData]:
+	if _memento_resources_loaded:
+		return _memento_resource_cache
+	_memento_resources_loaded = true
+	_memento_resource_cache.clear()
+	var dir := DirAccess.open(MEMENTO_DIR)
+	if dir != null:
+		var files: Array[String] = []
+		for file_name in dir.get_files():
+			if file_name.ends_with(".tres"):
+				files.append(file_name)
+		files.sort()
+		for file_name in files:
+			var res := ResourceLoader.load(MEMENTO_DIR + "/" + file_name) as MementoData
+			if res != null and res.id != "":
+				_memento_resource_cache.append(res)
+	_memento_resource_cache.sort_custom(func(a: MementoData, b: MementoData) -> bool:
+		if a.order == b.order:
+			return a.id < b.id
+		return a.order < b.order)
+	return _memento_resource_cache
+
+
+## Returns the memento resource with `id`, or null when unknown.
+static func find_memento(id: String) -> MementoData:
+	if id == "":
+		return null
+	for entry in load_mementos():
+		if entry.id == id:
 			return entry
-	return {}
+	return null
 
 
 func set_equipped_memento(id: String) -> void:
 	var next_id := id
-	if next_id != "" and find_memento(next_id).is_empty():
+	if next_id != "" and find_memento(next_id) == null:
 		next_id = ""
 	_equipped_memento = next_id
-	_refresh_memento_detail()
+	_refresh_memento_views()
 
 
 func get_equipped_memento_id() -> String:
 	return _equipped_memento
 
 
+## Stores the per-memento ascension counts (id -> int) supplied by main.gd.
+func set_memento_ascensions(ascensions: Dictionary) -> void:
+	_memento_ascensions.clear()
+	for key in ascensions:
+		var entry := find_memento(str(key))
+		if entry == null:
+			continue
+		var count := clampi(int(ascensions[key]), 0, entry.max_ascensions)
+		if count > 0:
+			_memento_ascensions[str(key)] = count
+	_refresh_memento_views()
+
+
+func get_memento_ascensions() -> Dictionary:
+	return _memento_ascensions.duplicate()
+
+
+func get_memento_ascension(id: String) -> int:
+	return int(_memento_ascensions.get(id, 0))
+
+
+func get_memento_mode() -> String:
+	return _memento_mode
+
+
 func get_selected_memento_id() -> String:
-	if _memento_index < 0 or _memento_index >= MEMENTOS.size():
+	if _memento_index < 0 or _memento_index >= _mementos.size():
 		return ""
-	return str(MEMENTOS[_memento_index].get("id", ""))
+	return _mementos[_memento_index].id
 
 
 func open(level: int, blood: int, stats: Dictionary, cost: int, hp: float = -1.0, max_hp: float = -1.0, atk: float = -1.0, def_value: float = -1.0, crit_rate_value: float = -1.0, crit_dmg_value: float = -1.0, break_value: float = -1.0) -> void:
@@ -511,6 +570,7 @@ func open(level: int, blood: int, stats: Dictionary, cost: int, hp: float = -1.0
 	set_filter_enabled(GameSettings.psx_filter)
 	var equipped_idx := _equipped_memento_index()
 	_memento_index = equipped_idx if equipped_idx >= 0 else 0
+	_memento_mode = "detail"
 	refresh(level, blood, stats, cost, hp, max_hp, atk, def_value, crit_rate_value, crit_dmg_value, break_value)
 	_selected_stat = 0
 	_paint_stat_rows()
@@ -631,7 +691,7 @@ func refresh(level: int, blood: int, stats: Dictionary, cost: int, hp: float = -
 			bonus_label.text = "+%d" % bonus_val
 			bonus_label.visible = float(entry[0]) > 0.0001
 	_paint_stat_rows()
-	_refresh_memento_detail()
+	_refresh_memento_views()
 	_refresh_talent_detail_costs()
 	_refresh_hint()
 
@@ -653,7 +713,12 @@ func _refresh_hint() -> void:
 		_hint_label.text = ""
 	elif _active_tab == 1:
 		_hint_label.visible = true
-		_hint_label.text = "A / D  ·  SWITCH TAB        W / S  ·  SELECT MEMENTO        ENTER  ·  EQUIP        ESC / %s  ·  CLOSE" % close_key
+		if _memento_mode == "switch":
+			_hint_label.text = "W / S  ·  SELECT MEMENTO        ENTER  ·  EQUIP / SWITCH / UNEQUIP        ESC  ·  BACK"
+		elif _memento_mode == "ascend":
+			_hint_label.text = "ENTER  ·  ASCEND        ESC  ·  BACK"
+		else:
+			_hint_label.text = "A / D  ·  SWITCH TAB        W / S  ·  SELECT MEMENTO        ENTER  ·  EQUIP        ESC / %s  ·  CLOSE" % close_key
 	else:
 		_hint_label.visible = true
 		_hint_label.text = "A / D  ·  SWITCH TAB        W / S  ·  SELECT        ESC / %s  ·  CLOSE" % close_key
@@ -666,7 +731,10 @@ func select_tab(index: int, immediate: bool = false) -> void:
 		return
 	if index == _active_tab and not immediate:
 		return
+	var previous_tab := _active_tab
 	_active_tab = index
+	if index == 1 and previous_tab != 1:
+		_memento_mode = "detail"
 	_close_stat_sheet(true)
 	if _level_chip_label != null:
 		_level_chip_label.text = "Lv. %d" % _level
@@ -688,7 +756,8 @@ func select_tab(index: int, immediate: bool = false) -> void:
 	if _talent_arc != null:
 		_talent_arc.visible = index == 3
 	if index == 1:
-		_refresh_memento_detail()
+		_apply_memento_mode_visibility()
+		_refresh_memento_views()
 	if index == 3:
 		_hovered_talent = -1
 		if _talent_arc != null:
@@ -1850,12 +1919,20 @@ func _build_stat_sheet_row(key: String, row_label: String, icon_kind: String, ha
 
 # ---- MEMENTOS page ----------------------------------------------------------
 # The MEMENTOS tab uses a full-screen overlay (built by
-# `_build_mementos_overlay`) rather than the left scroll column: an illustrated,
-# silver-framed memento card on the centre-left with rank diamonds above and
-# thumbnails below, and a dark reference-style detail panel on the right with
-# the title, level, Attributes (HP / ATK base bonuses), Motive Skill and an
-# EQUIP / SWITCH / UNEQUIP action. The tab-root page stays empty so the tab
-# state machine keeps its one-page-per-tab layout.
+# `_build_mementos_overlay`) instead of the left scroll column. Its content is
+# loaded from resource/mementos/*.tres (MementoData). Three reference-style views
+# share the overlay:
+#   - "detail": large silver-framed illustrated card centre-left, thumbnails
+#     below, dark details panel right and two bottom-right buttons (Switch,
+#     Ascend).
+#   - "switch": Switch Motive screen with a scrollable 3-column card grid on the
+#     left, the framed card in the centre and the details panel on the right,
+#     plus Equip/Switch/Unequip and Ascend at the bottom right.
+#   - "ascend": Amplify screen with left Amplify/Attune nav, framed card, rank
+#     diamonds, level cap and HP / ATK preview arrows, Material Cost and the
+#     Ascend action (blood cost).
+# The tab-root page stays empty so the tab state machine keeps its
+# one-page-per-tab layout.
 
 func _build_mementos_page() -> VBoxContainer:
 	var page := VBoxContainer.new()
@@ -1863,175 +1940,83 @@ func _build_mementos_page() -> VBoxContainer:
 	return page
 
 
-func _build_mementos_overlay() -> void:
-	_mementos_overlay = Control.new()
-	_mementos_overlay.name = "MementoOverlay"
-	_mementos_overlay.visible = false
-	_mementos_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_mementos_overlay.anchor_left = 0.0
-	_mementos_overlay.anchor_top = 0.0
-	_mementos_overlay.anchor_right = 1.0
-	_mementos_overlay.anchor_bottom = 1.0
-	_mementos_overlay.offset_top = 82.0
-	_root.add_child(_mementos_overlay)
+func _memento_root_control(node_name: String) -> Control:
+	var root := Control.new()
+	root.name = node_name
+	root.visible = false
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.anchor_left = 0.0
+	root.anchor_top = 0.0
+	root.anchor_right = 1.0
+	root.anchor_bottom = 1.0
+	_mementos_overlay.add_child(root)
+	return root
 
-	# Soft dark wash so the framed cards sit cleanly over the 3D stage.
-	var wash := ColorRect.new()
-	wash.name = "MementoWash"
-	wash.color = Color(0.012, 0.008, 0.020, 0.46)
-	wash.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	wash.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_mementos_overlay.add_child(wash)
 
-	# --- Left: ornate picture card with rank diamonds and thumbnails ---------
-	var card_col := VBoxContainer.new()
-	card_col.name = "MementoCardColumn"
-	card_col.add_theme_constant_override("separation", 10)
-	card_col.alignment = BoxContainer.ALIGNMENT_CENTER
-	card_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card_col.anchor_left = 0.055
-	card_col.anchor_top = 0.018
-	card_col.anchor_right = 0.585
-	card_col.anchor_bottom = 0.924
-	_mementos_overlay.add_child(card_col)
-
-	var rank_row := HBoxContainer.new()
-	rank_row.name = "MementoRankRow"
-	rank_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	rank_row.add_theme_constant_override("separation", 10)
-	rank_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card_col.add_child(rank_row)
-	_memento_prev_btn = Button.new()
-	_memento_prev_btn.name = "MementoPrev"
-	_memento_prev_btn.text = "‹"
-	_memento_prev_btn.focus_mode = Control.FOCUS_NONE
-	_memento_prev_btn.custom_minimum_size = Vector2(34, 30)
-	_memento_prev_btn.add_theme_font_override("font", f_body)
-	_memento_prev_btn.add_theme_font_size_override("font_size", 22)
-	_memento_prev_btn.add_theme_color_override("font_color", C_SILVER)
-	_memento_prev_btn.add_theme_color_override("font_hover_color", C_IVORY)
-	_memento_prev_btn.add_theme_stylebox_override("normal", _flat(Color(0.05, 0.045, 0.07, 0.72), Color(0.62, 0.64, 0.74, 0.40), 1, 2, 6, 1))
-	_memento_prev_btn.add_theme_stylebox_override("hover", _flat(Color(0.12, 0.11, 0.16, 0.86), Color(0.86, 0.88, 0.96, 0.72), 1, 2, 6, 1))
-	_memento_prev_btn.add_theme_stylebox_override("pressed", _flat(Color(0.16, 0.15, 0.21, 0.92), Color(1, 1, 1, 0.85), 1, 2, 6, 1))
-	_memento_prev_btn.pressed.connect(_on_memento_prev_pressed)
-	rank_row.add_child(_memento_prev_btn)
-	_memento_diamonds = RankDiamonds.new(6, 6, C_GOLD)
-	_memento_diamonds.name = "MementoDiamonds"
-	_memento_diamonds.custom_minimum_size = Vector2(184, 24)
-	_memento_diamonds.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	rank_row.add_child(_memento_diamonds)
-	_memento_next_btn = Button.new()
-	_memento_next_btn.name = "MementoNext"
-	_memento_next_btn.text = "›"
-	_memento_next_btn.focus_mode = Control.FOCUS_NONE
-	_memento_next_btn.custom_minimum_size = Vector2(34, 30)
-	_memento_next_btn.add_theme_font_override("font", f_body)
-	_memento_next_btn.add_theme_font_size_override("font_size", 22)
-	_memento_next_btn.add_theme_color_override("font_color", C_SILVER)
-	_memento_next_btn.add_theme_color_override("font_hover_color", C_IVORY)
-	_memento_next_btn.add_theme_stylebox_override("normal", _flat(Color(0.05, 0.045, 0.07, 0.72), Color(0.62, 0.64, 0.74, 0.40), 1, 2, 6, 1))
-	_memento_next_btn.add_theme_stylebox_override("hover", _flat(Color(0.12, 0.11, 0.16, 0.86), Color(0.86, 0.88, 0.96, 0.72), 1, 2, 6, 1))
-	_memento_next_btn.add_theme_stylebox_override("pressed", _flat(Color(0.16, 0.15, 0.21, 0.92), Color(1, 1, 1, 0.85), 1, 2, 6, 1))
-	_memento_next_btn.pressed.connect(_on_memento_next_pressed)
-	rank_row.add_child(_memento_next_btn)
-
-	# 16:10 illustrated card in a heavy silver frame with ornament overlay.
+func _build_memento_framed_card(prefix: String, clickable: bool) -> Dictionary:
 	var ratio := AspectRatioContainer.new()
-	ratio.name = "MementoCardRatio"
-	ratio.ratio = 1.6
+	ratio.name = prefix + "CardRatio"
+	ratio.ratio = 1.75
 	ratio.stretch_mode = AspectRatioContainer.STRETCH_FIT
 	ratio.alignment_horizontal = AspectRatioContainer.ALIGNMENT_CENTER
 	ratio.alignment_vertical = AspectRatioContainer.ALIGNMENT_CENTER
-	ratio.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ratio.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	ratio.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card_col.add_child(ratio)
 
-	_memento_card = PanelContainer.new()
-	_memento_card.name = "MementoCard"
+	var card := PanelContainer.new()
+	card.name = prefix + "Card"
 	var frame_sb := _flat(Color(0.055, 0.058, 0.080, 0.98), Color(0.86, 0.88, 0.94, 0.96), 4, 2, 7, 7)
 	frame_sb.shadow_color = Color(0.0, 0.0, 0.0, 0.62)
 	frame_sb.shadow_size = 22
 	frame_sb.shadow_offset = Vector2(0, 8)
-	_memento_card.add_theme_stylebox_override("panel", frame_sb)
-	_memento_card.mouse_filter = Control.MOUSE_FILTER_STOP
-	_memento_card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	_memento_card.gui_input.connect(_on_memento_card_input)
-	ratio.add_child(_memento_card)
+	card.add_theme_stylebox_override("panel", frame_sb)
+	if clickable:
+		card.mouse_filter = Control.MOUSE_FILTER_STOP
+		card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		card.gui_input.connect(_on_memento_card_input)
+	else:
+		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ratio.add_child(card)
 
-	_memento_picture = TextureRect.new()
-	_memento_picture.name = "MementoPicture"
-	_memento_picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_memento_picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	_memento_picture.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	_memento_picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_memento_picture.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_memento_picture.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_memento_card.add_child(_memento_picture)
+	var picture := TextureRect.new()
+	picture.name = prefix + "Picture"
+	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	picture.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	picture.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	picture.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	card.add_child(picture)
 	var ornament := MementoCardOrnament.new(f_body_i)
-	ornament.name = "MementoOrnament"
-	_memento_card.add_child(ornament)
+	ornament.name = prefix + "Ornament"
+	card.add_child(ornament)
+	return {"holder": ratio, "card": card, "picture": picture}
 
-	# Thumbnail strip: click or W/S to choose a memento.
-	var thumbs := HBoxContainer.new()
-	thumbs.name = "MementoThumbs"
-	thumbs.alignment = BoxContainer.ALIGNMENT_CENTER
-	thumbs.add_theme_constant_override("separation", 10)
-	thumbs.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card_col.add_child(thumbs)
-	for i in range(MEMENTOS.size()):
-		var info: Dictionary = MEMENTOS[i]
-		var thumb_frame := PanelContainer.new()
-		thumb_frame.name = "MementoThumbFrame_%s" % str(info["id"])
-		thumb_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		thumbs.add_child(thumb_frame)
-		var tb := TextureButton.new()
-		tb.name = "MementoThumb_%s" % str(info["id"])
-		tb.focus_mode = Control.FOCUS_NONE
-		tb.ignore_texture_size = true
-		tb.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_COVERED
-		tb.custom_minimum_size = Vector2(92, 58)
-		tb.texture_normal = _load_memento_texture(str(info["image"]))
-		tb.tooltip_text = str(info["name"])
-		tb.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		tb.pressed.connect(_on_memento_thumb_pressed.bind(i))
-		thumb_frame.add_child(tb)
-		_memento_thumb_buttons.append(tb)
-		_memento_thumb_frames.append(thumb_frame)
 
-	# --- Right: dark details panel (title, level, Attributes, Motive Skill) --
-	var panel := PanelContainer.new()
-	panel.name = "MementoDetailsPanel"
-	panel.anchor_left = 0.635
-	panel.anchor_top = 0.045
-	panel.anchor_right = 0.962
-	panel.anchor_bottom = 0.955
-	panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	var panel_sb := _flat(Color(0.022, 0.020, 0.032, 0.95), Color(0.56, 0.58, 0.70, 0.42), 1, 2, 26, 22, 3)
-	panel_sb.border_color = Color(0.56, 0.58, 0.70, 0.42)
-	panel_sb.shadow_color = Color(0.0, 0.0, 0.0, 0.48)
-	panel_sb.shadow_size = 20
-	panel.add_theme_stylebox_override("panel", panel_sb)
-	_mementos_overlay.add_child(panel)
-
+func _build_memento_details_body(panel: PanelContainer, eyebrow_text: String, with_diamonds: bool) -> Dictionary:
 	var v := VBoxContainer.new()
 	v.name = "MementoDetailsBody"
-	v.add_theme_constant_override("separation", 9)
+	v.add_theme_constant_override("separation", 8)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(v)
 
-	var eyebrow := _label("MEMENTO", f_caps_med, 11, C_GOLD, 3)
-	eyebrow.name = "MementoEyebrow"
+	var eyebrow := _label(eyebrow_text, f_caps_med, 11, C_GOLD, 3)
 	v.add_child(eyebrow)
-	_memento_title = _label("", f_title, 34, C_IVORY, 5)
-	_memento_title.name = "MementoTitle"
-	_memento_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_memento_title.add_theme_color_override("font_shadow_color", Color(0.35, 0.05, 0.08, 0.55))
-	_memento_title.add_theme_constant_override("shadow_offset_y", 2)
-	v.add_child(_memento_title)
-	_memento_level = _label("", f_caps_med, 12, Color(0.74, 0.76, 0.86, 0.9), 3)
-	_memento_level.name = "MementoLevel"
-	v.add_child(_memento_level)
+	var title := _label("", f_title, 31, C_IVORY, 5)
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	title.add_theme_color_override("font_shadow_color", Color(0.35, 0.05, 0.08, 0.55))
+	title.add_theme_constant_override("shadow_offset_y", 2)
+	v.add_child(title)
+	var rarity := _label("", f_caps_med, 11, C_GOLD, 3)
+	v.add_child(rarity)
+	var diamonds = null
+	if with_diamonds:
+		diamonds = RankDiamonds.new(6, 6, C_GOLD)
+		diamonds.name = "MementoSwitchDiamonds"
+		diamonds.custom_minimum_size = Vector2(184, 26)
+		diamonds.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		v.add_child(diamonds)
+	var level := _label("", f_caps_med, 12, Color(0.74, 0.76, 0.86, 0.9), 3)
+	v.add_child(level)
 
 	var rule1 := ColorRect.new()
 	rule1.color = Color(0.80, 0.82, 0.92, 0.22)
@@ -2047,16 +2032,15 @@ func _build_mementos_overlay() -> void:
 	var hp_icon := StatIcon.new("hp", Color(0.94, 0.48, 0.46))
 	hp_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hp_row.add_child(hp_icon)
-	var hp_name := _label("HP", f_body, 22, C_IVORY, 3)
+	var hp_name := _label("HP", f_body, 21, C_IVORY, 3)
 	hp_name.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hp_row.add_child(hp_name)
 	var hp_sp := Control.new()
 	hp_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hp_sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hp_row.add_child(hp_sp)
-	_memento_hp_value = _label("+0", f_title, 22, C_IVORY, 4, HORIZONTAL_ALIGNMENT_RIGHT)
-	_memento_hp_value.name = "MementoHP"
-	hp_row.add_child(_memento_hp_value)
+	var hp_value := _label("+0", f_title, 21, C_IVORY, 4, HORIZONTAL_ALIGNMENT_RIGHT)
+	hp_row.add_child(hp_value)
 
 	var atk_row := HBoxContainer.new()
 	atk_row.add_theme_constant_override("separation", 12)
@@ -2065,43 +2049,38 @@ func _build_mementos_overlay() -> void:
 	var atk_icon := StatIcon.new("atk", C_GOLD)
 	atk_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	atk_row.add_child(atk_icon)
-	var atk_name := _label("ATK", f_body, 22, C_IVORY, 3)
+	var atk_name := _label("ATK", f_body, 21, C_IVORY, 3)
 	atk_name.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	atk_row.add_child(atk_name)
 	var atk_sp := Control.new()
 	atk_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	atk_sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	atk_row.add_child(atk_sp)
-	_memento_atk_value = _label("+0", f_title, 22, C_IVORY, 4, HORIZONTAL_ALIGNMENT_RIGHT)
-	_memento_atk_value.name = "MementoATK"
-	atk_row.add_child(_memento_atk_value)
+	var atk_value := _label("+0", f_title, 21, C_IVORY, 4, HORIZONTAL_ALIGNMENT_RIGHT)
+	atk_row.add_child(atk_value)
 
-	_memento_base_note = _label("", f_body_i, 16, Color(0.70, 0.72, 0.82, 0.92), 3)
-	_memento_base_note.name = "MementoBaseNote"
-	_memento_base_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_memento_base_note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	v.add_child(_memento_base_note)
+	var base_note := _label("", f_body_i, 15, Color(0.70, 0.72, 0.82, 0.92), 3)
+	base_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	base_note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_child(base_note)
 
 	var gap1 := Control.new()
-	gap1.custom_minimum_size = Vector2(0, 4)
+	gap1.custom_minimum_size = Vector2(0, 3)
 	gap1.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(gap1)
 
 	v.add_child(_memento_section_bar("MOTIVE SKILL", C_SECTION_BLUE))
-	_memento_skill_name = _label("", f_title, 23, C_IVORY, 4)
-	_memento_skill_name.name = "MementoSkillName"
-	_memento_skill_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v.add_child(_memento_skill_name)
-	_memento_skill_desc = _label("", f_body, 20, Color(0.90, 0.88, 0.84, 0.96), 3)
-	_memento_skill_desc.name = "MementoSkillDesc"
-	_memento_skill_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_memento_skill_desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	v.add_child(_memento_skill_desc)
-	_memento_flavor = _label("", f_body_i, 17, Color(0.88, 0.64, 0.62, 0.94), 3)
-	_memento_flavor.name = "MementoFlavor"
-	_memento_flavor.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_memento_flavor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	v.add_child(_memento_flavor)
+	var skill_name := _label("", f_title, 21, C_IVORY, 4)
+	skill_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(skill_name)
+	var skill_desc := _label("", f_body, 18, Color(0.90, 0.88, 0.84, 0.96), 3)
+	skill_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	skill_desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_child(skill_desc)
+	var flavor := _label("", f_body_i, 15, Color(0.88, 0.64, 0.62, 0.94), 3)
+	flavor.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	flavor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_child(flavor)
 
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -2118,33 +2097,552 @@ func _build_mementos_overlay() -> void:
 	status_row.add_theme_constant_override("separation", 10)
 	status_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(status_row)
-	_memento_status_label = _label("NOT IN USE", f_caps_med, 12, Color(0.62, 0.64, 0.74, 0.9), 3)
+	var status_label := _label("Not in Use", f_caps_med, 12, Color(0.62, 0.64, 0.74, 0.9), 3)
+	status_row.add_child(status_label)
+
+	return {
+		"title": title, "rarity": rarity, "diamonds": diamonds, "level": level,
+		"hp_value": hp_value, "atk_value": atk_value, "base_note": base_note,
+		"skill_name": skill_name, "skill_desc": skill_desc, "flavor": flavor,
+		"status_label": status_label,
+	}
+
+
+func _build_memento_panel(node_name: String) -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.name = node_name
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	var panel_sb := _flat(Color(0.022, 0.020, 0.032, 0.95), Color(0.56, 0.58, 0.70, 0.42), 1, 2, 26, 22, 3)
+	panel_sb.shadow_color = Color(0.0, 0.0, 0.0, 0.48)
+	panel_sb.shadow_size = 20
+	panel.add_theme_stylebox_override("panel", panel_sb)
+	return panel
+
+
+func _memento_footer_button(label_text: String, gold: bool = false) -> Button:
+	var btn := Button.new()
+	btn.text = label_text
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.custom_minimum_size = Vector2(196, 48)
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn.add_theme_font_override("font", f_caps_med)
+	btn.add_theme_font_size_override("font_size", 14)
+	btn.add_theme_color_override("font_color", C_IVORY)
+	btn.add_theme_color_override("font_hover_color", Color(1.0, 0.98, 0.92))
+	btn.add_theme_color_override("font_pressed_color", C_GOLD)
+	var border := Color(0.86, 0.70, 0.48, 0.80) if gold else Color(0.74, 0.76, 0.88, 0.72)
+	btn.add_theme_stylebox_override("normal", _flat(Color(0.026, 0.025, 0.040, 0.96), border, 1, 4, 20, 10))
+	btn.add_theme_stylebox_override("hover", _flat(Color(0.11, 0.10, 0.15, 0.98), Color(0.96, 0.88, 0.74, 0.95), 1, 4, 20, 10))
+	btn.add_theme_stylebox_override("pressed", _flat(Color(0.17, 0.14, 0.20, 1.0), Color(1, 1, 1, 1.0), 1, 4, 20, 10))
+	return btn
+
+
+func _build_memento_footer(root: Control, labels: Array) -> Array[Button]:
+	var bar := HBoxContainer.new()
+	bar.name = "MementoFooterButtons"
+	bar.alignment = BoxContainer.ALIGNMENT_END
+	bar.add_theme_constant_override("separation", 12)
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.anchor_left = 0.62
+	bar.anchor_top = 0.885
+	bar.anchor_right = 0.966
+	bar.anchor_bottom = 0.975
+	root.add_child(bar)
+	var buttons: Array[Button] = []
+	for i in range(labels.size()):
+		var entry: Array = labels[i]
+		var btn := _memento_footer_button(str(entry[0]), bool(entry[2]) if entry.size() > 2 else false)
+		bar.add_child(btn)
+		buttons.append(btn)
+	return buttons
+
+
+func _build_mementos_overlay() -> void:
+	_mementos_overlay = Control.new()
+	_mementos_overlay.name = "MementoOverlay"
+	_mementos_overlay.visible = false
+	_mementos_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_mementos_overlay.anchor_left = 0.0
+	_mementos_overlay.anchor_top = 0.0
+	_mementos_overlay.anchor_right = 1.0
+	_mementos_overlay.anchor_bottom = 1.0
+	_mementos_overlay.offset_top = 82.0
+	_root.add_child(_mementos_overlay)
+
+	var wash := ColorRect.new()
+	wash.name = "MementoWash"
+	wash.color = Color(0.012, 0.008, 0.020, 0.46)
+	wash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wash.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_mementos_overlay.add_child(wash)
+
+	_build_memento_detail_view()
+	_build_memento_switch_view()
+	_build_memento_ascend_view()
+	_apply_memento_mode_visibility()
+	_refresh_memento_views()
+
+
+func _build_memento_detail_view() -> void:
+	_memento_detail_root = _memento_root_control("MementoDetailView")
+
+	var rank_row := HBoxContainer.new()
+	rank_row.name = "MementoRankRow"
+	rank_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	rank_row.add_theme_constant_override("separation", 10)
+	rank_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rank_row.anchor_left = 0.06
+	rank_row.anchor_top = 0.012
+	rank_row.anchor_right = 0.58
+	rank_row.anchor_bottom = 0.096
+	_memento_detail_root.add_child(rank_row)
+	_memento_prev_btn = _memento_arrow_button("MementoPrev", "‹")
+	_memento_prev_btn.pressed.connect(_on_memento_prev_pressed)
+	rank_row.add_child(_memento_prev_btn)
+	_memento_diamonds = RankDiamonds.new(6, 6, C_GOLD)
+	_memento_diamonds.name = "MementoDiamonds"
+	_memento_diamonds.custom_minimum_size = Vector2(184, 26)
+	_memento_diamonds.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	rank_row.add_child(_memento_diamonds)
+	_memento_next_btn = _memento_arrow_button("MementoNext", "›")
+	_memento_next_btn.pressed.connect(_on_memento_next_pressed)
+	rank_row.add_child(_memento_next_btn)
+
+	var card := _build_memento_framed_card("Memento", true)
+	_memento_card = card["card"]
+	_memento_picture = card["picture"]
+	var holder: AspectRatioContainer = card["holder"]
+	holder.anchor_left = 0.065
+	holder.anchor_top = 0.112
+	holder.anchor_right = 0.578
+	holder.anchor_bottom = 0.820
+	_memento_detail_root.add_child(holder)
+
+	var thumbs := HBoxContainer.new()
+	thumbs.name = "MementoThumbs"
+	thumbs.alignment = BoxContainer.ALIGNMENT_CENTER
+	thumbs.add_theme_constant_override("separation", 10)
+	thumbs.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	thumbs.anchor_left = 0.06
+	thumbs.anchor_top = 0.845
+	thumbs.anchor_right = 0.585
+	thumbs.anchor_bottom = 0.935
+	_memento_detail_root.add_child(thumbs)
+	for i in range(_mementos.size()):
+		var info: MementoData = _mementos[i]
+		var thumb_frame := PanelContainer.new()
+		thumb_frame.name = "MementoThumbFrame_%s" % info.id
+		thumb_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		thumbs.add_child(thumb_frame)
+		var tb := TextureButton.new()
+		tb.name = "MementoThumb_%s" % info.id
+		tb.focus_mode = Control.FOCUS_NONE
+		tb.ignore_texture_size = true
+		tb.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_COVERED
+		tb.custom_minimum_size = Vector2(88, 52)
+		tb.texture_normal = _load_memento_texture(info.image)
+		tb.tooltip_text = info.display_name
+		tb.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		tb.pressed.connect(_on_memento_thumb_pressed.bind(i))
+		thumb_frame.add_child(tb)
+		_memento_thumb_buttons.append(tb)
+		_memento_thumb_frames.append(thumb_frame)
+
+	_memento_detail_panel = _build_memento_panel("MementoDetailsPanel")
+	_memento_detail_panel.anchor_left = 0.635
+	_memento_detail_panel.anchor_top = 0.035
+	_memento_detail_panel.anchor_right = 0.962
+	_memento_detail_panel.anchor_bottom = 0.865
+	_memento_detail_root.add_child(_memento_detail_panel)
+	var body := _build_memento_details_body(_memento_detail_panel, "MEMENTO", false)
+	_memento_title = body["title"]
+	_memento_title.name = "MementoTitle"
+	_memento_level = body["level"]
+	_memento_level.name = "MementoLevel"
+	_memento_hp_value = body["hp_value"]
+	_memento_hp_value.name = "MementoHP"
+	_memento_atk_value = body["atk_value"]
+	_memento_atk_value.name = "MementoATK"
+	_memento_base_note = body["base_note"]
+	_memento_base_note.name = "MementoBaseNote"
+	_memento_skill_name = body["skill_name"]
+	_memento_skill_name.name = "MementoSkillName"
+	_memento_skill_desc = body["skill_desc"]
+	_memento_skill_desc.name = "MementoSkillDesc"
+	_memento_flavor = body["flavor"]
+	_memento_flavor.name = "MementoFlavor"
+	_memento_status_label = body["status_label"]
 	_memento_status_label.name = "MementoStatus"
-	status_row.add_child(_memento_status_label)
-	var status_sp := Control.new()
-	status_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	status_sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	status_row.add_child(status_sp)
-	status_row.add_child(_label("ENTER", f_caps_small, 10, C_DIM, 3, HORIZONTAL_ALIGNMENT_RIGHT))
 
-	_memento_action_btn = Button.new()
-	_memento_action_btn.name = "MementoActionButton"
-	_memento_action_btn.text = "EQUIP"
-	_memento_action_btn.focus_mode = Control.FOCUS_NONE
-	_memento_action_btn.custom_minimum_size = Vector2(0, 46)
-	_memento_action_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	_memento_action_btn.add_theme_font_override("font", f_caps_med)
-	_memento_action_btn.add_theme_font_size_override("font_size", 13)
-	_memento_action_btn.add_theme_color_override("font_color", C_IVORY)
-	_memento_action_btn.add_theme_color_override("font_hover_color", Color(1.0, 0.98, 0.92))
-	_memento_action_btn.add_theme_color_override("font_pressed_color", C_GOLD)
-	_memento_action_btn.add_theme_stylebox_override("normal", _flat(Color(0.11, 0.16, 0.28, 0.94), Color(0.52, 0.64, 0.88, 0.72), 1, 2, 16, 10))
-	_memento_action_btn.add_theme_stylebox_override("hover", _flat(Color(0.16, 0.23, 0.39, 0.98), Color(0.74, 0.84, 1.0, 0.92), 1, 2, 16, 10))
-	_memento_action_btn.add_theme_stylebox_override("pressed", _flat(Color(0.20, 0.28, 0.46, 1.0), Color(1, 1, 1, 1.0), 1, 2, 16, 10))
-	_memento_action_btn.pressed.connect(_on_memento_action_pressed)
-	v.add_child(_memento_action_btn)
+	var detail_buttons := _build_memento_footer(_memento_detail_root, [["Switch", "switch", false], ["Ascend", "ascend", true]])
+	_memento_switch_btn = detail_buttons[0]
+	_memento_switch_btn.name = "MementoSwitchButton"
+	_memento_switch_btn.pressed.connect(_on_memento_switch_pressed)
+	_memento_ascend_btn = detail_buttons[1]
+	_memento_ascend_btn.name = "MementoAscendButton"
+	_memento_ascend_btn.pressed.connect(_on_memento_ascend_pressed)
 
-	_refresh_memento_detail()
+
+func _memento_arrow_button(node_name: String, glyph: String) -> Button:
+	var btn := Button.new()
+	btn.name = node_name
+	btn.text = glyph
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.custom_minimum_size = Vector2(34, 30)
+	btn.add_theme_font_override("font", f_body)
+	btn.add_theme_font_size_override("font_size", 22)
+	btn.add_theme_color_override("font_color", C_SILVER)
+	btn.add_theme_color_override("font_hover_color", C_IVORY)
+	btn.add_theme_stylebox_override("normal", _flat(Color(0.05, 0.045, 0.07, 0.72), Color(0.62, 0.64, 0.74, 0.40), 1, 2, 6, 1))
+	btn.add_theme_stylebox_override("hover", _flat(Color(0.12, 0.11, 0.16, 0.86), Color(0.86, 0.88, 0.96, 0.72), 1, 2, 6, 1))
+	btn.add_theme_stylebox_override("pressed", _flat(Color(0.16, 0.15, 0.21, 0.92), Color(1, 1, 1, 0.85), 1, 2, 6, 1))
+	return btn
+
+
+func _build_memento_switch_view() -> void:
+	_memento_switch_root = _memento_root_control("MementoSwitchView")
+
+	var header := HBoxContainer.new()
+	header.name = "SwitchHeader"
+	header.add_theme_constant_override("separation", 12)
+	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header.anchor_left = 0.015
+	header.anchor_top = 0.018
+	header.anchor_right = 0.32
+	header.anchor_bottom = 0.075
+	_memento_switch_root.add_child(header)
+	_memento_back_switch_btn = _memento_footer_button("‹ Back", false)
+	_memento_back_switch_btn.name = "MementoSwitchBackButton"
+	_memento_back_switch_btn.custom_minimum_size = Vector2(112, 38)
+	_memento_back_switch_btn.add_theme_font_size_override("font_size", 12)
+	_memento_back_switch_btn.pressed.connect(_on_memento_back_pressed)
+	header.add_child(_memento_back_switch_btn)
+	var header_title := _label("Switch Motive", f_title, 27, C_IVORY, 5)
+	header_title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	header_title.add_theme_color_override("font_shadow_color", Color(0.35, 0.05, 0.08, 0.55))
+	header_title.add_theme_constant_override("shadow_offset_y", 2)
+	header.add_child(header_title)
+
+	# Left: scrollable 3-column grid of memento tiles.
+	var scroll := ScrollContainer.new()
+	scroll.name = "MementoSwitchScroll"
+	scroll.anchor_left = 0.015
+	scroll.anchor_top = 0.085
+	scroll.anchor_right = 0.305
+	scroll.anchor_bottom = 0.94
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.mouse_filter = Control.MOUSE_FILTER_STOP
+	_memento_switch_root.add_child(scroll)
+	var grid := GridContainer.new()
+	grid.name = "MementoSwitchGrid"
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 9)
+	grid.add_theme_constant_override("v_separation", 10)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	scroll.add_child(grid)
+	for i in range(_mementos.size()):
+		var info: MementoData = _mementos[i]
+		var tile := Button.new()
+		tile.name = "MementoGrid_%s" % info.id
+		tile.focus_mode = Control.FOCUS_NONE
+		tile.clip_contents = true
+		tile.custom_minimum_size = Vector2(104, 118)
+		tile.tooltip_text = info.display_name
+		tile.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		tile.pressed.connect(_on_memento_grid_pressed.bind(i))
+		grid.add_child(tile)
+		var pic := TextureRect.new()
+		pic.name = "Picture"
+		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		pic.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pic.texture = _load_memento_texture(info.image)
+		pic.anchor_left = 0.0
+		pic.anchor_top = 0.0
+		pic.anchor_right = 1.0
+		pic.anchor_bottom = 0.79
+		pic.offset_left = 4.0
+		pic.offset_top = 4.0
+		pic.offset_right = -4.0
+		pic.offset_bottom = -2.0
+		tile.add_child(pic)
+		var badge := _label("◆%d" % info.rank, f_caps_small, 10, Color(0.98, 0.86, 0.56), 3)
+		badge.name = "RankBadge"
+		badge.anchor_left = 0.0
+		badge.anchor_top = 0.0
+		badge.anchor_right = 0.5
+		badge.anchor_bottom = 0.24
+		badge.offset_left = 6.0
+		badge.offset_top = 4.0
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tile.add_child(badge)
+		var lvl := _label("Lv. %d" % info.effective_max_level(get_memento_ascension(info.id)), f_caps_med, 11, C_IVORY, 3, HORIZONTAL_ALIGNMENT_CENTER)
+		lvl.name = "LevelLabel"
+		lvl.anchor_left = 0.0
+		lvl.anchor_top = 0.80
+		lvl.anchor_right = 1.0
+		lvl.anchor_bottom = 1.0
+		lvl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tile.add_child(lvl)
+		_memento_grid_buttons.append(tile)
+
+	var card := _build_memento_framed_card("MementoSwitch", false)
+	_memento_switch_card = card["card"]
+	_memento_switch_picture = card["picture"]
+	var holder: AspectRatioContainer = card["holder"]
+	holder.anchor_left = 0.325
+	holder.anchor_top = 0.155
+	holder.anchor_right = 0.615
+	holder.anchor_bottom = 0.825
+	_memento_switch_root.add_child(holder)
+
+	_memento_switch_panel = _build_memento_panel("MementoSwitchDetailsPanel")
+	_memento_switch_panel.anchor_left = 0.635
+	_memento_switch_panel.anchor_top = 0.035
+	_memento_switch_panel.anchor_right = 0.962
+	_memento_switch_panel.anchor_bottom = 0.865
+	_memento_switch_root.add_child(_memento_switch_panel)
+	var body := _build_memento_details_body(_memento_switch_panel, "SWITCH MOTIVE", true)
+	_memento_switch_title = body["title"]
+	_memento_switch_rarity = body["rarity"]
+	_memento_switch_diamonds = body["diamonds"]
+	_memento_switch_level = body["level"]
+	_memento_switch_hp_value = body["hp_value"]
+	_memento_switch_atk_value = body["atk_value"]
+	_memento_switch_base_note = body["base_note"]
+	_memento_switch_skill_name = body["skill_name"]
+	_memento_switch_skill_desc = body["skill_desc"]
+	_memento_switch_flavor = body["flavor"]
+	_memento_switch_status_label = body["status_label"]
+
+	var switch_buttons := _build_memento_footer(_memento_switch_root, [["Equip", "action", false], ["Ascend", "ascend", true]])
+	_memento_switch_action_btn = switch_buttons[0]
+	_memento_switch_action_btn.name = "MementoActionButton"
+	_memento_switch_action_btn.pressed.connect(_on_memento_action_pressed)
+	_memento_switch_ascend_btn = switch_buttons[1]
+	_memento_switch_ascend_btn.name = "MementoSwitchAscendButton"
+	_memento_switch_ascend_btn.pressed.connect(_on_memento_ascend_pressed)
+
+
+func _build_memento_ascend_view() -> void:
+	_memento_ascend_root = _memento_root_control("MementoAscendView")
+
+	var header := HBoxContainer.new()
+	header.name = "AscendHeader"
+	header.add_theme_constant_override("separation", 12)
+	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header.anchor_left = 0.015
+	header.anchor_top = 0.018
+	header.anchor_right = 0.32
+	header.anchor_bottom = 0.095
+	_memento_ascend_root.add_child(header)
+	_memento_back_ascend_btn = _memento_footer_button("‹ Back", false)
+	_memento_back_ascend_btn.name = "MementoAscendBackButton"
+	_memento_back_ascend_btn.custom_minimum_size = Vector2(112, 38)
+	_memento_back_ascend_btn.add_theme_font_size_override("font_size", 12)
+	_memento_back_ascend_btn.pressed.connect(_on_memento_back_pressed)
+	header.add_child(_memento_back_ascend_btn)
+	var header_v := VBoxContainer.new()
+	header_v.add_theme_constant_override("separation", -3)
+	header_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header_v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	header.add_child(header_v)
+	header_v.add_child(_label("AMPLIFY MOTIVE", f_caps_small, 10, C_MUTED, 3))
+	var header_title := _label("Amplify", f_title, 27, C_IVORY, 5)
+	header_v.add_child(header_title)
+
+	# Left nav: Amplify active, Attune dimmed (reference layout).
+	var nav := VBoxContainer.new()
+	nav.name = "MementoAscendNav"
+	nav.add_theme_constant_override("separation", 14)
+	nav.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	nav.anchor_left = 0.02
+	nav.anchor_top = 0.19
+	nav.anchor_right = 0.16
+	nav.anchor_bottom = 0.55
+	_memento_ascend_root.add_child(nav)
+	var nav_active := PanelContainer.new()
+	nav_active.add_theme_stylebox_override("panel", _flat(Color(0.16, 0.13, 0.08, 0.72), Color(0.86, 0.70, 0.48, 0.72), 1, 3, 12, 10, 3))
+	nav_active.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	nav.add_child(nav_active)
+	nav_active.add_child(_label("✦  Amplify", f_caps_med, 14, C_GOLD, 3))
+	var nav_idle := PanelContainer.new()
+	nav_idle.add_theme_stylebox_override("panel", _flat(Color(0.03, 0.03, 0.05, 0.65), Color(0.48, 0.50, 0.62, 0.34), 1, 3, 12, 10))
+	nav_idle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	nav.add_child(nav_idle)
+	nav_idle.add_child(_label("◈  Attune", f_caps_med, 14, Color(0.56, 0.58, 0.68, 0.75), 3))
+
+	var card := _build_memento_framed_card("MementoAscend", false)
+	_memento_ascend_card = card["card"]
+	_memento_ascend_picture = card["picture"]
+	var holder: AspectRatioContainer = card["holder"]
+	holder.anchor_left = 0.175
+	holder.anchor_top = 0.165
+	holder.anchor_right = 0.585
+	holder.anchor_bottom = 0.820
+	_memento_ascend_root.add_child(holder)
+
+	var panel := _build_memento_panel("MementoAscendPanel")
+	panel.anchor_left = 0.63
+	panel.anchor_top = 0.04
+	panel.anchor_right = 0.962
+	panel.anchor_bottom = 0.95
+	_memento_ascend_root.add_child(panel)
+	var v := VBoxContainer.new()
+	v.name = "MementoAscendBody"
+	v.add_theme_constant_override("separation", 9)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(v)
+
+	_memento_ascend_title = _label("", f_title, 30, C_IVORY, 5)
+	_memento_ascend_title.name = "MementoAscendTitle"
+	_memento_ascend_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_memento_ascend_title.add_theme_color_override("font_shadow_color", Color(0.35, 0.05, 0.08, 0.55))
+	_memento_ascend_title.add_theme_constant_override("shadow_offset_y", 2)
+	v.add_child(_memento_ascend_title)
+	_memento_ascend_diamonds = RankDiamonds.new(6, 6, C_GOLD)
+	_memento_ascend_diamonds.name = "MementoAscendDiamonds"
+	_memento_ascend_diamonds.custom_minimum_size = Vector2(184, 30)
+	_memento_ascend_diamonds.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(_memento_ascend_diamonds)
+	var rule := ColorRect.new()
+	rule.color = Color(0.80, 0.82, 0.92, 0.22)
+	rule.custom_minimum_size = Vector2(0, 1)
+	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(rule)
+
+	var lvl_row := HBoxContainer.new()
+	lvl_row.name = "MementoAscendLevelRow"
+	lvl_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	lvl_row.add_theme_constant_override("separation", 18)
+	lvl_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(lvl_row)
+	_memento_ascend_level_now = _label("", f_title, 25, C_IVORY, 4)
+	lvl_row.add_child(_memento_ascend_level_now)
+	lvl_row.add_child(_label("›", f_title, 25, C_GOLD, 4))
+	_memento_ascend_level_next = _label("", f_title, 25, C_GOLD, 4)
+	lvl_row.add_child(_memento_ascend_level_next)
+
+	var stat_head := HBoxContainer.new()
+	stat_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stat_head.add_theme_constant_override("separation", 8)
+	v.add_child(stat_head)
+	stat_head.add_child(_label("STAT", f_caps_small, 10, C_MUTED, 3))
+	var stat_sp := Control.new()
+	stat_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stat_sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stat_head.add_child(stat_sp)
+	stat_head.add_child(_label("NOW", f_caps_small, 10, C_MUTED, 3))
+	stat_head.add_child(_label("", f_caps_small, 10, C_MUTED, 0))
+	stat_head.add_child(_label("NEXT", f_caps_small, 10, C_GOLD, 3))
+
+	var hp_row := _memento_ascend_stat_row("hp", "HP")
+	v.add_child(hp_row)
+	_memento_ascend_hp_now = hp_row.get_meta("now") as Label
+	_memento_ascend_hp_next = hp_row.get_meta("next") as Label
+
+	var atk_row := _memento_ascend_stat_row("atk", "ATK")
+	v.add_child(atk_row)
+	_memento_ascend_atk_now = atk_row.get_meta("now") as Label
+	_memento_ascend_atk_next = atk_row.get_meta("next") as Label
+
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, 4)
+	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(gap)
+
+	v.add_child(_memento_section_bar("MATERIAL COST", C_SECTION_BLUE))
+	var mat_panel := PanelContainer.new()
+	mat_panel.name = "MementoAscendMaterial"
+	mat_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var mat_sb := _flat(Color(0.085, 0.065, 0.040, 0.92), Color(0.86, 0.70, 0.48, 0.62), 1, 3, 10, 8)
+	mat_panel.add_theme_stylebox_override("panel", mat_sb)
+	v.add_child(mat_panel)
+	var mat_row := HBoxContainer.new()
+	mat_row.add_theme_constant_override("separation", 14)
+	mat_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mat_panel.add_child(mat_row)
+	var shard_box := PanelContainer.new()
+	shard_box.custom_minimum_size = Vector2(58, 58)
+	shard_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	shard_box.add_theme_stylebox_override("panel", _flat(Color(0.20, 0.16, 0.09, 0.95), Color(0.92, 0.78, 0.46, 0.78), 1, 3, 4, 4))
+	mat_row.add_child(shard_box)
+	var shard_icon := StatIcon.new("crit_rate", Color(0.98, 0.86, 0.54))
+	shard_icon.custom_minimum_size = Vector2(40, 40)
+	shard_icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	shard_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	shard_box.add_child(shard_icon)
+	var mat_info := VBoxContainer.new()
+	mat_info.add_theme_constant_override("separation", -2)
+	mat_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mat_info.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	mat_info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mat_row.add_child(mat_info)
+	mat_info.add_child(_label("Vesper Essence", f_body, 19, C_IVORY, 3))
+	_memento_ascend_material_count = _label("x1", f_caps_med, 11, Color(0.90, 0.84, 0.72, 0.9), 3)
+	mat_info.add_child(_memento_ascend_material_count)
+
+	var cost_row := HBoxContainer.new()
+	cost_row.add_theme_constant_override("separation", 10)
+	cost_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(cost_row)
+	var cost_lbl := _label("Cost", f_body, 20, C_IVORY, 3)
+	cost_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	cost_row.add_child(cost_lbl)
+	var cost_sp := Control.new()
+	cost_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cost_sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cost_row.add_child(cost_sp)
+	var blood_icon := StatIcon.new("hp", Color(0.94, 0.42, 0.42))
+	blood_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	cost_row.add_child(blood_icon)
+	_memento_ascend_cost_label = _label("0", f_title, 22, C_IVORY, 4, HORIZONTAL_ALIGNMENT_RIGHT)
+	cost_row.add_child(_memento_ascend_cost_label)
+	_memento_ascend_have_label = _label("", f_body_i, 15, Color(0.70, 0.72, 0.82, 0.9), 3, HORIZONTAL_ALIGNMENT_RIGHT)
+	v.add_child(_memento_ascend_have_label)
+
+	var btn_gap := Control.new()
+	btn_gap.custom_minimum_size = Vector2(0, 2)
+	btn_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(btn_gap)
+	_memento_ascend_confirm_btn = Button.new()
+	_memento_ascend_confirm_btn.name = "MementoAscendConfirmButton"
+	_memento_ascend_confirm_btn.text = "Ascend"
+	_memento_ascend_confirm_btn.focus_mode = Control.FOCUS_NONE
+	_memento_ascend_confirm_btn.custom_minimum_size = Vector2(0, 52)
+	_memento_ascend_confirm_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_memento_ascend_confirm_btn.add_theme_font_override("font", f_caps_med)
+	_memento_ascend_confirm_btn.add_theme_font_size_override("font_size", 14)
+	_memento_ascend_confirm_btn.pressed.connect(_on_memento_ascend_confirm_pressed)
+	v.add_child(_memento_ascend_confirm_btn)
+
+
+func _memento_ascend_stat_row(icon_kind: String, stat_name: String) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var icon := StatIcon.new(icon_kind, Color(0.94, 0.48, 0.46) if icon_kind == "hp" else C_GOLD)
+	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(icon)
+	var name_lbl := _label(stat_name, f_body, 21, C_IVORY, 3)
+	name_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(name_lbl)
+	var now_lbl := _label("+0", f_title, 21, C_IVORY, 4, HORIZONTAL_ALIGNMENT_RIGHT)
+	now_lbl.custom_minimum_size = Vector2(68, 0)
+	row.add_child(now_lbl)
+	var arrow := _label("›", f_title, 21, C_GOLD, 4, HORIZONTAL_ALIGNMENT_CENTER)
+	arrow.custom_minimum_size = Vector2(22, 0)
+	row.add_child(arrow)
+	var next_lbl := _label("", f_title, 21, C_GOLD, 4, HORIZONTAL_ALIGNMENT_RIGHT)
+	next_lbl.custom_minimum_size = Vector2(96, 0)
+	row.add_child(next_lbl)
+	row.set_meta("now", now_lbl)
+	row.set_meta("next", next_lbl)
+	return row
 
 
 func _memento_section_bar(title: String, accent: Color) -> PanelContainer:
@@ -2175,57 +2673,84 @@ func _load_memento_texture(path: String) -> Texture2D:
 	return tex
 
 
+func _apply_memento_mode_visibility() -> void:
+	if _memento_detail_root != null:
+		_memento_detail_root.visible = _memento_mode == "detail"
+	if _memento_switch_root != null:
+		_memento_switch_root.visible = _memento_mode == "switch"
+	if _memento_ascend_root != null:
+		_memento_ascend_root.visible = _memento_mode == "ascend"
+
+
+func _set_memento_mode(mode: String) -> void:
+	if mode != "detail" and mode != "switch" and mode != "ascend":
+		mode = "detail"
+	_memento_mode = mode
+	_apply_memento_mode_visibility()
+	_refresh_memento_views()
+	_refresh_hint()
+
+
 func _equipped_memento_index() -> int:
 	if _equipped_memento == "":
 		return -1
-	for i in range(MEMENTOS.size()):
-		if str(MEMENTOS[i].get("id", "")) == _equipped_memento:
+	for i in range(_mementos.size()):
+		if _mementos[i].id == _equipped_memento:
 			return i
 	return -1
 
 
-func _refresh_memento_detail() -> void:
-	if _mementos_overlay == null or _memento_title == null or MEMENTOS.is_empty():
+func _memento_status_color(equipped: bool) -> Color:
+	return C_GOLD if equipped else Color(0.62, 0.64, 0.74, 0.9)
+
+
+func _refresh_memento_views() -> void:
+	if _mementos_overlay == null or _memento_title == null or _mementos.is_empty():
 		return
-	_memento_index = clampi(_memento_index, 0, MEMENTOS.size() - 1)
-	var info: Dictionary = MEMENTOS[_memento_index]
-	var id := str(info.get("id", ""))
-	var accent: Color = info.get("accent", C_GOLD)
-	_memento_picture.texture = _load_memento_texture(str(info.get("image", "")))
-	if _memento_diamonds != null:
-		_memento_diamonds.set_rank(int(info.get("rank", 0)), accent)
-	_memento_title.text = str(info.get("name", ""))
-	_memento_level.text = "Lv. %d / Lv. %d" % [int(info.get("level", 1)), int(info.get("max_level", 1))]
-	var hp_bonus := float(info.get("hp", 0.0))
-	var atk_bonus := float(info.get("atk", 0.0))
-	_memento_hp_value.text = "+%d" % roundi(hp_bonus)
-	_memento_atk_value.text = "+%d" % roundi(atk_bonus)
+	_memento_index = clampi(_memento_index, 0, _mementos.size() - 1)
+	var info: MementoData = _mementos[_memento_index]
+	var id := info.id
+	var ascensions := get_memento_ascension(id)
+	var hp_bonus := info.effective_hp(ascensions)
+	var atk_bonus := info.effective_atk(ascensions)
+	var accent: Color = info.accent
+	var tex := _load_memento_texture(info.image)
+	var is_equipped := id == _equipped_memento
+	var status_text := "In Use" if is_equipped else "Not in Use"
 	var base_ps := PlayerStats.load_base()
-	_memento_base_note.text = "Base HP %d → %d   ·   Base ATK %d → %d" % [
+	var base_note := "Base HP %d → %d   ·   Base ATK %d → %d" % [
 		roundi(base_ps.base_hp), roundi(base_ps.base_hp + hp_bonus),
 		roundi(base_ps.base_atk), roundi(base_ps.base_atk + atk_bonus),
 	]
-	_memento_skill_name.text = str(info.get("skill_name", ""))
-	_memento_skill_desc.text = str(info.get("skill_desc", ""))
-	_memento_flavor.text = "“%s”" % str(info.get("flavor", ""))
-	var is_equipped := id == _equipped_memento
+	var level_text := "Lv. %d / Lv. %d" % [info.level, info.effective_max_level(ascensions)]
+
+	# --- Detail view ---
+	if _memento_picture != null:
+		_memento_picture.texture = tex
+	if _memento_diamonds != null:
+		_memento_diamonds.set_rank(info.rank, accent)
+	if _memento_title != null:
+		_memento_title.text = info.display_name
+	if _memento_level != null:
+		_memento_level.text = level_text
+	if _memento_hp_value != null:
+		_memento_hp_value.text = "+%d" % roundi(hp_bonus)
+	if _memento_atk_value != null:
+		_memento_atk_value.text = "+%d" % roundi(atk_bonus)
+	if _memento_base_note != null:
+		_memento_base_note.text = base_note
+	if _memento_skill_name != null:
+		_memento_skill_name.text = info.skill_name
+	if _memento_skill_desc != null:
+		_memento_skill_desc.text = info.skill_desc
+	if _memento_flavor != null:
+		_memento_flavor.text = "“%s”" % info.flavor
 	if _memento_status_label != null:
-		if is_equipped:
-			_memento_status_label.text = "IN USE"
-			_memento_status_label.add_theme_color_override("font_color", C_GOLD)
-		else:
-			_memento_status_label.text = "NOT IN USE"
-			_memento_status_label.add_theme_color_override("font_color", Color(0.62, 0.64, 0.74, 0.9))
-	if _memento_action_btn != null:
-		if is_equipped:
-			_memento_action_btn.text = "UNEQUIP"
-		elif _equipped_memento != "":
-			_memento_action_btn.text = "SWITCH"
-		else:
-			_memento_action_btn.text = "EQUIP"
+		_memento_status_label.text = status_text
+		_memento_status_label.add_theme_color_override("font_color", _memento_status_color(is_equipped))
 	for i in range(_memento_thumb_frames.size()):
 		var frame := _memento_thumb_frames[i]
-		var thumb_id := str(MEMENTOS[i].get("id", ""))
+		var thumb_id := _mementos[i].id
 		var selected := i == _memento_index
 		var equipped := thumb_id == _equipped_memento
 		var border := Color(0.80, 0.82, 0.92, 0.62) if selected else Color(0.42, 0.44, 0.54, 0.42)
@@ -2237,22 +2762,132 @@ func _refresh_memento_detail() -> void:
 		if i < _memento_thumb_buttons.size():
 			_memento_thumb_buttons[i].modulate = Color(1, 1, 1, 1) if selected else Color(0.72, 0.72, 0.78, 0.86)
 
+	# --- Switch view ---
+	if _memento_switch_picture != null:
+		_memento_switch_picture.texture = tex
+	if _memento_switch_diamonds != null:
+		_memento_switch_diamonds.set_rank(info.rank, accent)
+	if _memento_switch_title != null:
+		_memento_switch_title.text = info.display_name
+	if _memento_switch_rarity != null:
+		_memento_switch_rarity.text = info.rarity
+	if _memento_switch_level != null:
+		_memento_switch_level.text = level_text
+	if _memento_switch_hp_value != null:
+		_memento_switch_hp_value.text = "+%d" % roundi(hp_bonus)
+	if _memento_switch_atk_value != null:
+		_memento_switch_atk_value.text = "+%d" % roundi(atk_bonus)
+	if _memento_switch_base_note != null:
+		_memento_switch_base_note.text = base_note
+	if _memento_switch_skill_name != null:
+		_memento_switch_skill_name.text = info.skill_name
+	if _memento_switch_skill_desc != null:
+		_memento_switch_skill_desc.text = info.skill_desc
+	if _memento_switch_flavor != null:
+		_memento_switch_flavor.text = "“%s”" % info.flavor
+	if _memento_switch_status_label != null:
+		_memento_switch_status_label.text = status_text
+		_memento_switch_status_label.add_theme_color_override("font_color", _memento_status_color(is_equipped))
+	if _memento_switch_action_btn != null:
+		if is_equipped:
+			_memento_switch_action_btn.text = "Unequip"
+		elif _equipped_memento != "":
+			_memento_switch_action_btn.text = "Switch"
+		else:
+			_memento_switch_action_btn.text = "Equip"
+	for i in range(_memento_grid_buttons.size()):
+		var tile := _memento_grid_buttons[i]
+		var tile_id := _mementos[i].id
+		var selected := i == _memento_index
+		var equipped := tile_id == _equipped_memento
+		var border := Color(0.86, 0.88, 0.96, 0.86) if selected else Color(0.50, 0.52, 0.64, 0.48)
+		if selected and equipped:
+			border = C_GOLD
+		var bg := Color(0.11, 0.12, 0.18, 0.96) if selected else Color(0.045, 0.045, 0.070, 0.88)
+		var tile_sb := _flat(bg, border, 2 if selected else 1, 3, 4, 4)
+		if equipped:
+			tile_sb.border_color = C_GOLD if selected else Color(0.86, 0.70, 0.48, 0.72)
+		tile.add_theme_stylebox_override("normal", tile_sb)
+		tile.add_theme_stylebox_override("hover", _flat(Color(0.14, 0.13, 0.19, 0.98), Color(0.96, 0.84, 0.62, 0.95), 2 if selected else 1, 3, 4, 4))
+		tile.add_theme_stylebox_override("pressed", _flat(Color(0.18, 0.16, 0.22, 1.0), Color(1, 1, 1, 1.0), 2, 3, 4, 4))
+		tile.modulate = Color(1, 1, 1, 1) if selected else Color(0.86, 0.86, 0.92, 0.92)
+
+	# --- Ascend (Amplify) view ---
+	if _memento_ascend_picture != null:
+		_memento_ascend_picture.texture = tex
+	if _memento_ascend_diamonds != null:
+		_memento_ascend_diamonds.set_rank(info.rank, accent)
+	if _memento_ascend_title != null:
+		_memento_ascend_title.text = info.display_name
+	var can_ascend := info.can_ascend(ascensions)
+	var next_asc := mini(ascensions + 1, info.max_ascensions)
+	if _memento_ascend_level_now != null:
+		_memento_ascend_level_now.text = "Lv. %d/%d" % [info.level, info.effective_max_level(ascensions)]
+	if _memento_ascend_level_next != null:
+		_memento_ascend_level_next.text = ("Lv. %d/%d" % [info.level, info.effective_max_level(next_asc)]) if can_ascend else "MAX"
+	if _memento_ascend_hp_now != null:
+		_memento_ascend_hp_now.text = "+%d" % roundi(hp_bonus)
+	if _memento_ascend_hp_next != null:
+		_memento_ascend_hp_next.text = ("+%d ▲" % roundi(info.effective_hp(next_asc))) if can_ascend else "+%d" % roundi(hp_bonus)
+	if _memento_ascend_atk_now != null:
+		_memento_ascend_atk_now.text = "+%d" % roundi(atk_bonus)
+	if _memento_ascend_atk_next != null:
+		_memento_ascend_atk_next.text = ("+%d ▲" % roundi(info.effective_atk(next_asc))) if can_ascend else "+%d" % roundi(atk_bonus)
+	var next_cost := info.ascend_cost_at(ascensions)
+	if _memento_ascend_cost_label != null:
+		_memento_ascend_cost_label.text = "%d" % next_cost
+	if _memento_ascend_have_label != null:
+		_memento_ascend_have_label.text = "Banked blood  ·  %d" % _blood
+	if _memento_ascend_confirm_btn != null:
+		var affordable := _blood >= next_cost
+		if not can_ascend:
+			_memento_ascend_confirm_btn.disabled = true
+			_memento_ascend_confirm_btn.text = "Ascension Complete"
+			_style_memento_ascend_button(false, false)
+		elif not affordable:
+			_memento_ascend_confirm_btn.disabled = true
+			_memento_ascend_confirm_btn.text = "Insufficient blood."
+			_style_memento_ascend_button(true, false)
+		else:
+			_memento_ascend_confirm_btn.disabled = false
+			_memento_ascend_confirm_btn.text = "Ascend"
+			_style_memento_ascend_button(false, true)
+
+
+func _style_memento_ascend_button(locked_red: bool, active: bool) -> void:
+	if _memento_ascend_confirm_btn == null:
+		return
+	if locked_red:
+		_memento_ascend_confirm_btn.add_theme_color_override("font_disabled_color", Color(0.98, 0.90, 0.88, 0.92))
+		var red_sb := _flat(Color(0.52, 0.23, 0.23, 0.96), Color(0.86, 0.52, 0.50, 0.72), 1, 3, 16, 10)
+		_memento_ascend_confirm_btn.add_theme_stylebox_override("disabled", red_sb)
+	elif active:
+		_memento_ascend_confirm_btn.add_theme_color_override("font_color", C_IVORY)
+		_memento_ascend_confirm_btn.add_theme_color_override("font_hover_color", Color(1.0, 0.98, 0.92))
+		_memento_ascend_confirm_btn.add_theme_color_override("font_pressed_color", C_GOLD)
+		_memento_ascend_confirm_btn.add_theme_stylebox_override("normal", _flat(Color(0.10, 0.14, 0.25, 0.96), Color(0.62, 0.74, 0.96, 0.80), 1, 3, 16, 10))
+		_memento_ascend_confirm_btn.add_theme_stylebox_override("hover", _flat(Color(0.15, 0.21, 0.36, 0.98), Color(0.84, 0.90, 1.0, 0.95), 1, 3, 16, 10))
+		_memento_ascend_confirm_btn.add_theme_stylebox_override("pressed", _flat(Color(0.19, 0.27, 0.44, 1.0), Color(1, 1, 1, 1.0), 1, 3, 16, 10))
+	else:
+		_memento_ascend_confirm_btn.add_theme_color_override("font_disabled_color", Color(0.70, 0.72, 0.80, 0.85))
+		_memento_ascend_confirm_btn.add_theme_stylebox_override("disabled", _flat(Color(0.07, 0.07, 0.10, 0.92), Color(0.42, 0.44, 0.54, 0.45), 1, 3, 16, 10))
+
 
 func _select_memento(index: int, silent: bool = false) -> void:
-	if MEMENTOS.is_empty():
+	if _mementos.is_empty():
 		return
-	var count := MEMENTOS.size()
+	var count := _mementos.size()
 	var next := ((index % count) + count) % count
 	if next == _memento_index:
 		return
 	_memento_index = next
-	_refresh_memento_detail()
+	_refresh_memento_views()
 	if not silent:
 		_play_ui("play_ui_hover")
 
 
 func _cycle_memento(step: int) -> void:
-	if MEMENTOS.is_empty():
+	if _mementos.is_empty():
 		return
 	_select_memento(_memento_index + step)
 
@@ -2273,8 +2908,35 @@ func _on_memento_thumb_pressed(index: int) -> void:
 	_select_memento(index)
 
 
-func _on_memento_card_input(event: InputEvent) -> void:
+func _on_memento_grid_pressed(index: int) -> void:
+	if not _open or _active_tab != 1 or _memento_mode != "switch":
+		return
+	_select_memento(index)
+
+
+func _on_memento_switch_pressed() -> void:
 	if not _open or _active_tab != 1:
+		return
+	_play_ui("play_ui_confirm")
+	_set_memento_mode("switch")
+
+
+func _on_memento_ascend_pressed() -> void:
+	if not _open or _active_tab != 1:
+		return
+	_play_ui("play_ui_confirm")
+	_set_memento_mode("ascend")
+
+
+func _on_memento_back_pressed() -> void:
+	if not _open or _active_tab != 1:
+		return
+	_play_ui("play_ui_hover")
+	_set_memento_mode("detail")
+
+
+func _on_memento_card_input(event: InputEvent) -> void:
+	if not _open or _active_tab != 1 or _memento_mode != "detail":
 		return
 	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed \
 			and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
@@ -2284,7 +2946,7 @@ func _on_memento_card_input(event: InputEvent) -> void:
 ## Signals main.gd to equip the selected memento (or clear the equip slot when
 ## the selected card is already in use).
 func _on_memento_action_pressed() -> void:
-	if not _open or _active_tab != 1 or MEMENTOS.is_empty():
+	if not _open or _active_tab != 1 or _mementos.is_empty() or _memento_mode == "ascend":
 		return
 	var id := get_selected_memento_id()
 	if id == "":
@@ -2294,6 +2956,20 @@ func _on_memento_action_pressed() -> void:
 		memento_equip_requested.emit("")
 	else:
 		memento_equip_requested.emit(id)
+
+
+## Signals main.gd to spend banked blood and ascend the selected memento.
+func _on_memento_ascend_confirm_pressed() -> void:
+	if not _open or _active_tab != 1 or _memento_mode != "ascend" or _mementos.is_empty():
+		return
+	var info: MementoData = _mementos[_memento_index]
+	var ascensions := get_memento_ascension(info.id)
+	if not info.can_ascend(ascensions):
+		return
+	if _blood < info.ascend_cost_at(ascensions):
+		return
+	_play_ui("play_ui_confirm")
+	memento_ascend_requested.emit(info.id)
 
 
 # ---- GEAR page --------------------------------------------------------------
@@ -2860,6 +3536,10 @@ func _input(event: InputEvent) -> void:
 		if event.is_action_pressed("character_menu") or code == KEY_ESCAPE or code == KEY_TAB:
 			_close_stat_sheet(false)
 		return
+	if code == KEY_ESCAPE and _active_tab == 1 and _memento_mode != "detail":
+		get_viewport().set_input_as_handled()
+		_set_memento_mode("detail")
+		return
 	if event.is_action_pressed("character_menu") or code == KEY_ESCAPE or code == KEY_TAB:
 		get_viewport().set_input_as_handled()
 		close(false)
@@ -2897,7 +3577,10 @@ func _input(event: InputEvent) -> void:
 		KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
 			if _active_tab == 1:
 				get_viewport().set_input_as_handled()
-				_on_memento_action_pressed()
+				if _memento_mode == "ascend":
+					_on_memento_ascend_confirm_pressed()
+				else:
+					_on_memento_action_pressed()
 			elif _active_tab == 3:
 				get_viewport().set_input_as_handled()
 				if _selected_talent >= 0:

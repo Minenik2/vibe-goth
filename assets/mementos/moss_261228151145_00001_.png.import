@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dfsgbolbog2bl"
-path="res://.godot/imported/drowned_bell.png-978d1f0e50641d4b1e3360dacc2aac3a.ctex"
+uid="uid://bqbafavmhtcwv"
+path="res://.godot/imported/moss_261228151145_00001_.png-48f14d98226e561e3b4d881deddbb133.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/mementos/drowned_bell.png"
-dest_files=["res://.godot/imported/drowned_bell.png-978d1f0e50641d4b1e3360dacc2aac3a.ctex"]
+source_file="res://assets/mementos/moss_261228151145_00001_.png"
+dest_files=["res://.godot/imported/moss_261228151145_00001_.png-48f14d98226e561e3b4d881deddbb133.ctex"]
 
 [params]
 

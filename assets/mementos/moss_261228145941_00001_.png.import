@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cufaq0fvnuhax"
-path="res://.godot/imported/thorned_crown.png-747b99626082081ae1cc7344ca1e60c6.ctex"
+uid="uid://d1jyo8lqfmei4"
+path="res://.godot/imported/moss_261228145941_00001_.png-2c8e0ddb5568b9b95f621998141bf122.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/mementos/thorned_crown.png"
-dest_files=["res://.godot/imported/thorned_crown.png-747b99626082081ae1cc7344ca1e60c6.ctex"]
+source_file="res://assets/mementos/moss_261228145941_00001_.png"
+dest_files=["res://.godot/imported/moss_261228145941_00001_.png-2c8e0ddb5568b9b95f621998141bf122.ctex"]
 
 [params]
 

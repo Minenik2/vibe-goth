@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://42j581oxy4vd"
-path="res://.godot/imported/last_candle.png-dc992e66339977aa15153f20e1a911d0.ctex"
+uid="uid://dn0hjq1dys474"
+path="res://.godot/imported/moss_261228145115_00001_.png-49aaef99c84e4b3d4f243d65f4c6bf3b.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/mementos/last_candle.png"
-dest_files=["res://.godot/imported/last_candle.png-dc992e66339977aa15153f20e1a911d0.ctex"]
+source_file="res://assets/mementos/moss_261228145115_00001_.png"
+dest_files=["res://.godot/imported/moss_261228145115_00001_.png-49aaef99c84e4b3d4f243d65f4c6bf3b.ctex"]
 
 [params]
 

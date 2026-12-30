@@ -1,0 +1,25 @@
+[gd_resource type="Resource" script_class="MementoData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/memento_data.gd" id="1_memento"]
+
+[resource]
+script = ExtResource("1_memento")
+id = "hollow_moon"
+display_name = "The Hollow Moon"
+rarity = "Mythic"
+order = 0
+rank = 6
+level = 80
+max_level = 80
+ascension_level_step = 10
+max_ascensions = 3
+ascend_cost = 350
+ascend_hp_gain = 10.0
+ascend_atk_gain = 4.0
+hp = 30.0
+atk = 12.0
+skill_name = "Moonlit Vigil"
+skill_desc = "While this memento is in use, Base HP increases by 30 and Base ATK increases by 12."
+flavor = "A blood moon caught in silver; it remembers everyone it ever watched die."
+image = "res://assets/mementos/moss_261228145941_00001_.png"
+accent = Color(0.92, 0.84, 0.8, 1)

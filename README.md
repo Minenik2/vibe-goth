@@ -169,24 +169,45 @@ like *Zenless Zone Zero*: the new page fades in with a brief gold flash, the sta
   example, setting `base_atk = 60` / `base_hp = 80` in the resource starts the hunter with 80
   vitality and scales the chain to 8.4 / 10.2 / 12.6 / 15.6 / 20.4.
 - **MEMENTOS** — a full-screen illustrated card gallery with **no left-hand record column**
-  (the column, brand block and readability shade hide; the top tab bar stays). An ornate,
-  silver-framed picture card sits centre-left beneath a row of six **rank diamonds** (filled
-  to the memento's rank) with a thumbnail strip below; a dark details panel sits on the right,
-  matching the reference card screen. Five mementos live in `CharacterMenu.MEMENTOS` with
-  painted illustrations in `assets/mementos/` (**The Hollow Moon**, **The Gilded Reliquary**,
-  **The Drowned Bell**, **The Last Candle**, **The Thorned Crown**). The right panel shows the
-  title, `Lv. x / Lv. x`, an **Attributes** bar with the memento's **HP** and **ATK** bonuses
-  plus a preview of the resulting base values from `resource/player.tres`, a **Motive Skill**
-  section with its description and flavor quote, an **IN USE / NOT IN USE** indicator and an
-  **EQUIP / SWITCH / UNEQUIP** action. **W** / **S**, the arrow buttons, thumbnail clicks or the
-  card choose a memento; **Enter** / **Space** or clicking the card / action button equips it.
+  (the column, brand block and readability shade hide; the top tab bar stays). Every memento is
+  an editable **`MementoData`** resource in **`resource/mementos/*.tres`** (`scripts/memento_data.gd`:
+  id, display name, rarity, order, rank, level / max level, ascension step / limit / cost / HP / ATK
+  gains, HP / ATK base bonuses, Motive Skill copy, flavor line, illustration path and accent);
+  the menu loads and caches them from that directory, so retuning stats or swapping the
+  `moss_*.png` art in `assets/mementos/` needs no code change. Five resources ship: **The Hollow
+  Moon** (Mythic, rank 6, Lv. 80), **The Gilded Reliquary** (Hero, rank 5, Lv. 70), **The Drowned
+  Bell** (Rare, rank 4, Lv. 60), **The Last Candle** (Fine, rank 3, Lv. 50) and **The Thorned
+  Crown** (Hero, rank 2, Lv. 40).
+
+  The default view shows an ornate silver-framed picture card centre-left beneath six **rank
+  diamonds** (filled to the memento's rank) with a thumbnail strip below, and a dark details
+  panel on the right: title, rarity, `Lv. x / Lv. x`, **Attributes** HP / ATK bonuses with a
+  preview of the resulting base values from `resource/player.tres`, **Motive Skill** name,
+  description and flavor quote, and an **In Use / Not in Use** indicator. Two buttons sit at
+  the **bottom right**: **Switch** and **Ascend**. **W** / **S**, the arrow buttons, thumbnail
+  clicks or the card choose a memento; **Enter** / **Space** or clicking the card equips or
+  unequips it.
+
+  **Switch** opens the Switch Motive view: a scrollable 3-column grid of memento tiles (art,
+  rank badge, level) on the left, the framed card in the centre and the details panel on the
+  right, with the dynamic **Equip / Switch / Unequip** action and **Ascend** at the bottom
+  right; clicking a tile or **W** / **S** selects, **Enter** applies, **Esc** returns to the
+  detail view. **Ascend** opens the Amplify view: **Amplify** (active) / **Attune** nav on the
+  left, framed card, rank diamonds, level-cap preview (`Lv. x/max → Lv. x/max+10`), HP / ATK
+  rows showing the next ascension (gold `▲`), **Material Cost** (Vesper Essence), the **Cost**
+  in banked blood and the **Ascend** button — locked red reading **Insufficient blood.** when
+  short, locked as **Ascension Complete** at max ascensions, or active blue when affordable.
+  Confirming spends the blood (`ascend_cost × (ascension + 1)`), raises that memento's ascension
+  count (up to `max_ascensions`), grows its level cap by `ascension_level_step` and adds
+  `ascend_hp_gain` / `ascend_atk_gain` to its flat base bonuses.
+
   An equipped memento folds its flat bonuses into the hunter's **BASE ATK and BASE HP**
   (`PlayerStats.set_memento_bonus`, on top of the editable resource values and separate from
   the STR / CON attribute bonus pools), immediately refreshing the Character stat strip and
   rest-shrine Base Stats; switching replaces the bonus and unequipping restores the exact
-  resource base. The equipped id is stored in save slots and reapplied on load, and clears on
-  a fresh chapter transition. Starting a new journey with no memento equipped leaves the base
-  stats untouched.
+  resource base. The equipped id and per-memento ascension counts are stored in save slots
+  (`equipped_memento`, `memento_ascensions`) and reapplied on load, and clear on a fresh chapter
+  transition. Starting a new journey with no memento equipped leaves the base stats untouched.
 - **GEAR** — turns to a three-quarter attire pose, left hand at the hat brim, the greatcoat
   billowing while the sword stays sheathed. The page lists the **panoply** he wears (hat,
   crimson-lined greatcoat, scarf, gauntlets, boots) — no enchantments or relics.
@@ -711,9 +732,9 @@ Combat constants live at the top of their scripts:
 - `scripts/character_menu.gd` – `TAB_RIGS` (per-tab showcase `pose`, camera `yaw` / `height` /
   `dist` / `fov` / `shift` / `focus_y` / `model_yaw`), `TABS`, `STATS` (attribute names and
   descriptions), `STAT_SUMMARY` (stat strip / Base Stats rows), `BREAK_EFFICIENCY_HELP` (the
-  Break Efficiency click-to-reveal explanation), `ATTACK_NOTES`, `MEMENTOS` (the five illustrated
-  mementos with rank, level, HP / ATK base bonuses, Motive Skill copy, flavor line, image path and
-  accent) and `GEAR_ITEMS` and `TALENTS` (the four medallions in
+  Break Efficiency click-to-reveal explanation), `ATTACK_NOTES`, `MEMENTO_DIR` /
+  `load_mementos` / `find_memento` (loads `MementoData` resources from `resource/mementos/*.tres`
+  sorted by `order`), `GEAR_ITEMS` and `TALENTS` (the four medallions in
   left-to-right arc order: Hunter's Strike, E Tell-Tale Shot, Q Walpurgisnacht, last-shot
   passive, each with badge / emblem / rank / cost / requirement / ABOUT and DETAILS copy;
   Hunter's Strike's DETAILS lines are rebuilt live from `HunterPlayer.ATTACKS` as 1st–5th
@@ -723,9 +744,18 @@ Combat constants live at the top of their scripts:
   script. Showcase poses live in `scripts/hunter_model.gd` (`set_showcase`, `_showcase_target`,
   `_apply_showcase`: `character`, `weapon` (the drawn-guard pose behind the Mementos overlay),
   `gear`, `talents`; `""` returns to normal play
-  animation). The Mementos overlay (`_mementos_overlay`, `_memento_card`, `RankDiamonds`,
-  `MementoCardOrnament`, `_memento_action_btn`, `set_equipped_memento`, `memento_equip_requested`)
-  is built in the same script; its illustrations live in `assets/mementos/`.
+  animation). The Mementos overlay (`_mementos_overlay`, `_memento_detail_root`,
+  `_memento_switch_root`, `_memento_ascend_root`, `_memento_card`, `RankDiamonds`,
+  `MementoCardOrnament`, `_memento_switch_btn`, `_memento_ascend_btn`, `_memento_switch_action_btn`,
+  `_memento_ascend_confirm_btn`, `set_equipped_memento`, `set_memento_ascensions`,
+  `memento_equip_requested`, `memento_ascend_requested`) is built in the same script; its
+  illustrations live in `assets/mementos/`.
+- `scripts/memento_data.gd` — `MementoData` resource (`class_name`): exported identity (`id`,
+  `display_name`, `rarity`, `order`), progression (`rank`, `level`, `max_level`,
+  `ascension_level_step`, `max_ascensions`, `ascend_cost`, `ascend_hp_gain`, `ascend_atk_gain`),
+  base bonuses (`hp`, `atk`), copy and `image` / `accent`, plus `effective_hp(asc)`,
+  `effective_atk(asc)`, `effective_max_level(asc)`, `ascend_cost_at(asc)` and `can_ascend(asc)`.
+  The five editable instances live in `resource/mementos/*.tres`.
 - `scripts/talent_arc.gd` – `TalentArc` full-screen procedural constellation for the Talents
   page: four circular medallions in spiked rings on a crescent fan (`MAIN_ANGLES_DEG`, ivory
   faces, silver rims, ink blade / revolver / wrath-burst / last-round emblems), drawn as a pair
@@ -1021,9 +1051,12 @@ scripts/
                        showcase poses, the clickable HP / ATK / DEF / CRIT RATE / CRIT DMG
                        stat strip opening the Base Stats / Advanced Stats sheet overlay,
                        D&D attribute stats fed by resource/player.tres, the Mementos overlay
-                       (illustrated silver-framed picture card + rank diamonds + thumbnails
-                       on the left, right-side details panel with HP / ATK base bonuses,
-                       Motive Skill, IN USE status and EQUIP / SWITCH / UNEQUIP), attire and
+                       loaded from resource/mementos/*.tres (detail: illustrated silver-framed
+                       card + rank diamonds + thumbnails left, right details panel with HP / ATK
+                       base bonuses, Motive Skill, In Use status and bottom-right Switch / Ascend;
+                       Switch: 3-column grid + card + details + Equip / Switch / Unequip + Ascend;
+                       Ascend: Amplify nav, card, level-cap and HP / ATK previews, Material Cost,
+                       blood cost and blood-gated Ascend button), attire and
                        the Talents overlay (full-screen arc + on-click slide-in detail panel)
   player_stats.gd      PlayerStats: hunter combat resource - soul level, base / bonus ATK,
                        HP, DEF, CRIT Rate, CRIT DMG and Break Efficiency, fed by STR / Erosion /
@@ -1239,11 +1272,16 @@ godot.exe --headless --path . -- --startuptest
 # close button, three attribute rows Strength 12 / Erosion 11 / Constitution 10 with
 # only full names + scores and simple hover explanations,
 # PlayerStats level 3 and ATK/HP/DEF/CRIT/Break Efficiency totals, ATK-scaled strike damage,
-# Basic Attack ABOUT copy / header, Mementos full-screen gallery (framed picture card,
-# rank diamonds, right-side details panel with title / Lv. line / Attributes HP+ATK base
-# bonuses / Motive Skill / IN USE status / EQUIP-SWITCH-UNEQUIP), W/S card selection,
-# ENTER and button equip / switch / unequip folding flat bonuses into BASE ATK and BASE HP
-# dynamically from resource/player.tres and refreshing the Character stat strip, unlocked
+# Basic Attack ABOUT copy / header, Mementos resource-driven full-screen gallery loaded from
+# resource/mementos/*.tres MementoData files (framed picture card, rank diamonds, right-side
+# details panel with title / Lv. line / Attributes HP+ATK base bonuses / Motive Skill / In Use
+# status / bottom-right Switch + Ascend), W/S card selection, ENTER equip / unequip folding flat
+# bonuses into BASE ATK and BASE HP dynamically from resource/player.tres and refreshing the
+# Character stat strip, Switch view (3-column card grid + centre card + details, Equip / Switch /
+# Unequip, Esc back), Ascend / Amplify view (Amplify + Attune nav, level cap and HP / ATK next
+# previews, Material Cost, Insufficient blood. lock, ENTER spends banked blood to raise the
+# ascension count / level cap / base bonus and updates live stats, Ascension Complete lock),
+# unlocked
 # Cleaver's Might, locked Quickened Step 11 / 12), that the stage PSX pass uses shaders/ps2.gdshader
 # with the PS2Post tuning, mirrors the filter setting, follows an F2 toggle live
 # without closing the menu and restores on the second F2;
@@ -1332,7 +1370,8 @@ godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=lock
 godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=startup
 
 # Character menu shots: each page after its camera rig and stance settle –
-# 60_character, 61_mementos, 62_gear and 63_talents, plus 64_talents_detail
+# 60_character, 61_mementos, 61b_mementos_switch (Switch Motive grid/card/details),
+# 61c_mementos_ascend (Amplify / Ascend preview), 62_gear and 63_talents, plus 64_talents_detail
 # (passive medallion clicked, detail panel expanded on ABOUT) and
 # 65_talents_details (panel switched to DETAILS), then 66_talents_strike_about
 # and 67_talents_strike_details (Basic Attack ABOUT / DMG percentages), and
@@ -1391,8 +1430,8 @@ dedicated camera in front of the coiled hunter), 72_ult_strike (the crimson-gold
 at impact) and 73_ult_cooldown (cooldown seconds on the gauge in the normal follow camera); it
 runs before the ending chapter switch and before the character-menu set.
 The `character_menu` set captures 60_character (relaxed stance, HP / ATK / DEF / CRIT RATE /
-CRIT DMG stat strip and three-attribute panel Strength / Erosion / Constitution), 61_mementos (full-screen illustrated memento gallery with
-The Hollow Moon equipped on the right-side Attributes / Motive Skill panel), 62_gear (attire turn, panoply list), 63_talents (clean full-screen
+CRIT DMG stat strip and three-attribute panel Strength / Erosion / Constitution), 61_mementos (resource-backed full-screen memento gallery with
+The Hollow Moon equipped on the right-side Attributes / Motive Skill panel and Switch / Ascend buttons), 61b_mementos_switch (Switch Motive view: 3-column card grid, centre card, details panel), 61c_mementos_ascend (Amplify view with level cap and HP / ATK next-ascension previews, Material Cost and blood-cost Ascend button), 62_gear (attire turn, panoply list), 63_talents (clean full-screen
 view with the hunter top-centre above the ornate curved four-medallion constellation),
 64_talents_detail (Last Shot medallion clicked: arc slid left, detail panel expanded on ABOUT),
 65_talents_details (the same panel on its DETAILS rank-effects tab), 66_talents_strike_about

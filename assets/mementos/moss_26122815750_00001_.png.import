@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://diasxhocpbkk5"
-path="res://.godot/imported/gilded_reliquary.png-6c4c2301ead29fc003c803d53fc2c6c1.ctex"
+uid="uid://dco87dpy8tfjo"
+path="res://.godot/imported/moss_26122815750_00001_.png-2a82a96a6bd9d20e2180c67dde260b26.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/mementos/gilded_reliquary.png"
-dest_files=["res://.godot/imported/gilded_reliquary.png-6c4c2301ead29fc003c803d53fc2c6c1.ctex"]
+source_file="res://assets/mementos/moss_26122815750_00001_.png"
+dest_files=["res://.godot/imported/moss_26122815750_00001_.png-2a82a96a6bd9d20e2180c67dde260b26.ctex"]
 
 [params]
 

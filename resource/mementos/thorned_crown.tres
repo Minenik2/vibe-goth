@@ -1,0 +1,25 @@
+[gd_resource type="Resource" script_class="MementoData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/memento_data.gd" id="1_memento"]
+
+[resource]
+script = ExtResource("1_memento")
+id = "thorned_crown"
+display_name = "The Thorned Crown"
+rarity = "Hero"
+order = 4
+rank = 2
+level = 40
+max_level = 40
+ascension_level_step = 10
+max_ascensions = 3
+ascend_cost = 280
+ascend_hp_gain = 8.0
+ascend_atk_gain = 5.0
+hp = 20.0
+atk = 14.0
+skill_name = "Crown of Thorns"
+skill_desc = "While this memento is in use, Base HP increases by 20 and Base ATK increases by 14."
+flavor = "Every rose opens on a wound that never healed."
+image = "res://assets/mementos/moss_26122815354_00001_.png"
+accent = Color(0.9, 0.46, 0.48, 1)
