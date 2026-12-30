@@ -46,7 +46,8 @@ var f_body: Font
 
 const ACTION_LEVEL_UP := 0
 const ACTION_TRAVEL := 1
-const ACTION_LABELS := ["Level Up", "Travel"]
+const ACTION_LEAVE := 2
+const ACTION_LABELS := ["Level Up", "Travel", "Leave"]
 
 var _root: Control
 var _center: CenterContainer
@@ -526,9 +527,9 @@ func _row_style(bg: Color, border: Color) -> StyleBoxFlat:
 	return sb
 
 
-## The right-side hub opened at a rest site: a short panel with Level Up and
-## Travel. Selecting Level Up opens the ledger view; Travel opens the list of
-## crosses the hunter has already touched.
+## The right-side hub opened at a rest site: a short panel with Level Up,
+## Travel and Leave. Selecting Level Up opens the ledger view; Travel opens the
+## list of crosses the hunter has already touched; Leave closes the menu.
 func _build_actions_view() -> void:
 	var frame := _side_column("ActionsView")
 	_actions_wrap = frame["wrap"]
@@ -1043,6 +1044,8 @@ func _request_action(i: int) -> void:
 		_set_view("ledger")
 	elif _action_selected == ACTION_TRAVEL:
 		_set_view("travel")
+	elif _action_selected == ACTION_LEAVE:
+		close(false)
 
 
 func _select_travel_by_id(site_id: String) -> void:

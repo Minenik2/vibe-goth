@@ -50,8 +50,9 @@ addon). The only bundled media are the hand-made score and sword/impact/footstep
 | **F2** | Toggle the PS2-style pixelation / posterization filter (world and character-menu stage) |
 | **R** | Begin again (after the final ending) |
 
-Touching a rest cross opens a right-side menu with **Level Up** and **Travel** (**W / S** or the
-mouse to choose, **Enter** / **F** to select, **Esc** / **Tab** to step back or leave).
+Touching a rest cross opens a right-side menu with **Level Up**, **Travel** and **Leave**
+(**W / S** or the mouse to choose, **Enter** / **F** to select, **Esc** / **Tab** to step back or
+leave). **Leave** closes the menu and returns control immediately.
 **Level Up** opens the attribute ledger: **W / S**, arrow keys or the mouse select an
 attribute; **D** / **Right** (or the **>** chevron beside the selected attribute) queues a point
 and **A** / **Left** (or **<**) removes one, so several points can be spread across attributes
@@ -315,8 +316,8 @@ Load Game / Options / Exit to Menu) is available again just as in Chapter I.
   flickering crimson light and a red burst when touched. Walk up and press **F** (**TOUCH THE
   CROSS**): vitality is restored, the cross lights up and becomes your respawn point, every
   scorpion on the shore returns fresh and buried to its ambush post, and the right-side
-  **Level Up / Travel** menu opens. Touched crosses stay remembered in the save; **Travel**
-  moves only between those already touched.
+  **Level Up / Travel / Leave** menu opens. Touched crosses stay remembered in the save;
+  **Travel** moves only between those already touched, and **Leave** closes the menu.
 - **D&D-style leveling**: the HUD shows *LEVEL n · BLOOD n*. Every slain non-boss enemy -
   ghouls and dune scorpions - leaves a drainable husk behind and drops no “slain” note. Hold
   the absorb action (**Right mouse** by default, rebindable) near a corpse to enter the aim
@@ -984,7 +985,7 @@ scripts/
                        waystones marking the looping east/west routes, the ruined sanctuary and
                        lantern-lit stranger, the multi-tier Skyward Ruin (eight landings + ramps,
                        bridge, summit cross), its own environment/lights, spawn and scorpion spots
-  checkpoint_menu.gd   CheckpointMenu: right-side rest-site menu (Level Up / Travel), the
+  checkpoint_menu.gd   CheckpointMenu: right-side rest-site menu (Level Up / Travel / Leave), the
                        discovered-cross travel list, and the Level / Blood Held / Blood Needed
                        ledger with the three attribute rows (Strength / Erosion / Constitution)
                        on the left, live Base Stats (HP / ATK / DEF / Break Efficiency) derived

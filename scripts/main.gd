@@ -6780,11 +6780,12 @@ func _run_deserttest() -> void:
 		failures.append("resting did not set the hunter's respawn point to the cross spawn")
 	if hub_site != null and player.safe_position.distance_to(hub_site.call("get_spawn_world")) > 0.1:
 		failures.append("resting did not place the respawn point on the cross SpawnPoint")
-	# The right-side action menu opens first with Level Up and Travel.
+	# The right-side action menu opens first with Level Up, Travel and Leave.
 	if rest_menu._view != "actions":
 		failures.append("touching the cross did not open the right-side action menu (view=%s)" % rest_menu._view)
-	if rest_menu._action_btns.size() != 2 or rest_menu._action_btns[0].text != "Level Up" or rest_menu._action_btns[1].text != "Travel":
-		failures.append("right-side rest menu does not list Level Up and Travel")
+	if rest_menu._action_btns.size() != 3 or rest_menu._action_btns[0].text != "Level Up" or rest_menu._action_btns[1].text != "Travel" or rest_menu._action_btns[2].text != "Leave":
+		failures.append("right-side rest menu does not list Level Up, Travel and Leave")
+	await _wait_frames(2)
 	var menu_rect := rest_menu._actions_panel.get_global_rect()
 	var menu_w := rest_menu._actions_panel.get_viewport_rect().size.x
 	if menu_w > 0.0 and menu_rect.get_center().x < menu_w * 0.5:
@@ -6989,6 +6990,21 @@ func _run_deserttest() -> void:
 					await _wait_frames(4)
 					if _last_rest_site != threshold_id or player.global_position.distance_to(threshold_spawn) > 1.0:
 						failures.append("travelling back to the threshold cross failed (%s at %s)" % [_last_rest_site, str(player.global_position)])
+	# The Leave action closes the rest-site menu and hands control back.
+	if is_instance_valid(player) and not _rest_menu_open:
+		player.set_control_enabled(true)
+		player.set_mouse_captured(false)
+		player.input_locked = false
+		await _wait_frames(4)
+		await _send_key(KEY_F)
+	if not _rest_menu_open or rest_menu._view != "actions":
+		failures.append("could not reopen the rest-site menu to test Leave")
+	else:
+		rest_menu._request_action(CheckpointMenu.ACTION_LEAVE)
+		if _rest_menu_open or rest_menu.is_open():
+			failures.append("Leave action did not close the rest-site menu")
+		if player.input_locked or get_tree().paused:
+			failures.append("Leave action did not return control to the hunter")
 	# Dying returns the hunter to the last touched cross and resets every enemy.
 	player.set_control_enabled(true)
 	if _rest_menu_open or rest_menu.is_open():
@@ -7330,7 +7346,7 @@ func _run_deserttest() -> void:
 
 	_restore_test_save(had_save, backup)
 	if failures.is_empty():
-		print("[deserttest] PASS - no cutscene dialogue; cutscene poses + fade + chapter card; Pale Shore wake, quest, progress HUD and terrain; scorpion ambush, lock-on, floating world hp bar, no slain note; hold-RMB blood drain + husk dissolve + banked blood; Orthodox cross rest_site.tscn with crimson particles/light, TOUCH THE CROSS prompt, right-side Level Up/Travel menu, ledger level-up with D&D stats, discovered-cross travel, respawn at last cross with enemy reset; ruin threshold; Dialogue Manager dialogue (5 lines, CONTINUE/END) + vampire; cathedral/desert save + load incl. progression and rest sites; final ending + save guards")
+		print("[deserttest] PASS - no cutscene dialogue; cutscene poses + fade + chapter card; Pale Shore wake, quest, progress HUD and terrain; scorpion ambush, lock-on, floating world hp bar, no slain note; hold-RMB blood drain + husk dissolve + banked blood; Orthodox cross rest_site.tscn with crimson particles/light, TOUCH THE CROSS prompt, right-side Level Up/Travel/Leave menu, ledger level-up with D&D stats, discovered-cross travel, respawn at last cross with enemy reset; ruin threshold; Dialogue Manager dialogue (5 lines, CONTINUE/END) + vampire; cathedral/desert save + load incl. progression and rest sites; final ending + save guards")
 		await _quit_clean(0)
 	else:
 		for f in failures:
