@@ -45,12 +45,14 @@ addon). The only bundled media are the hand-made score and sword/impact/footstep
 | **C** / **Esc** / **Tab** (character menu) | Close the character menu and resume the hunt |
 | **Esc** or **F1** | Release / recapture the mouse cursor |
 | **Left mouse** (cursor released) | Recapture the mouse |
-| **F** | Interact: speak with the stranger in the ruin, advance dialogue, or rest at the Vigil Flame |
+| **F** | Interact: touch a wayside cross rest site, speak with the stranger in the ruin, or advance dialogue |
 | **Right mouse** (hold) | Aim / absorb stance: the hunter points his left hand forward, the camera eases in and slips right over his shoulder, and his walk slows; a gothic aim sight appears at centre screen. Rest it on a fallen husk's blood-suck point to drain its blood (~1.35 s) |
 | **F2** | Toggle the PS2-style pixelation / posterization filter (world and character-menu stage) |
 | **R** | Begin again (after the final ending) |
 
-At the Vigil Flame's **Level Up** screen: **W / S**, arrow keys or the mouse select an
+Touching a rest cross opens a right-side menu with **Level Up** and **Travel** (**W / S** or the
+mouse to choose, **Enter** / **F** to select, **Esc** / **Tab** to step back or leave).
+**Level Up** opens the attribute ledger: **W / S**, arrow keys or the mouse select an
 attribute; **D** / **Right** (or the **>** chevron beside the selected attribute) queues a point
 and **A** / **Left** (or **<**) removes one, so several points can be spread across attributes
 before committing. Queued gains and the **Base Stats** they raise highlight blue. **Enter**,
@@ -61,7 +63,9 @@ left panel shows **Level**, **Blood Held** and **Blood Needed** over the three a
 level and raises **Blood Needed** to the next offering's price at that level (45 → 65 → 85 …)
 even before **Confirm**; removing a point lowers it again, while **Confirm** still spends the
 combined escalating total for every queued point. **Esc**, **Tab** or the **Finish**
-button (beside **Confirm**) closes the screen.
+button (beside **Confirm**) steps back to the rest-site menu. **Travel** lists only the crosses
+already touched (the current cross is marked **CURRENT** and cannot be selected) and
+teleports the hunter to the chosen cross's spawn point.
 
 These are the default bindings. Every action except **Mouse** look, **Mouse wheel** zoom,
 **Esc** back/cancel and the character menu's page keys can be rebound in **Options → Controls** —
@@ -246,13 +250,15 @@ Save slots live in the main and pause menus (not in Options) and are stored toge
   active chapter (Chaythe or the Pale Shore), every living ghoul's and dune scorpion's health,
   post, facing and buried/emerged state, whether the ghoul was felled, whether the ruin was
   found and the stranger spoken to, the state of Chaythe's doors (open, sealed, or the pending
-  unlock after the kill), whether the Vigil Flame was rested at (the shore respawn point), the
+  unlock after the kill), the touched rest crosses (`rest_sites_discovered`, `last_rest_site`)
+  plus the legacy `checkpoint_rested` flag for the shore respawn point, the
   hunter's blood, level and D&D attributes (STR / ERO / CON), parked relic flags, collected count and play time.
   Its summary looks like *The doors of Chaythe stand open · 04:12* or *The Pale Shore · the
   ruin lies beyond the dunes · 06:30*.
 - Loading closes the menu, restores the saved world exactly (reopening or re-sealing the
   doors, respawning or clearing the ghouls, returning to the saved chapter with its
-  environment, scorpions, quest state, Vigil Flame checkpoint and level/blood/attributes), puts
+  environment, scorpions, quest state, touched crosses / lit states / last respawn cross and
+  level/blood/attributes), puts
   the hunter back at the saved spot with the saved health and camera, cancels any opening quote /
   arrival cinematic that is still playing, and resumes play with the exploration / combat score.
 - Loading never touches your volume, display or control settings. Old single-slot saves from the earlier format
@@ -302,10 +308,15 @@ dark horse and its cloaked rider dot the dunes. The chapter card fades in and th
 reads **FIND THE RUIN**. Once control returns, the **Tab** pause menu (Resume / Save Game /
 Load Game / Options / Exit to Menu) is available again just as in Chapter I.
 
-- **The Vigil Flame** shrine stands at the crossroads of the shore, ringed by a stepped
-  plinth, a coiled sword and a crimson-gold flame. Walk up and press **F** to rest: vitality is
-  restored, the flame becomes your respawn point, every scorpion on the shore returns fresh and
-  buried to its ambush post, and the **Level Up** screen opens.
+- **Wayside Orthodox crosses** (`assets/restSite/rest_site.tscn`, an editable individual scene)
+  stand at the pilgrim crossroads, on the sanctuary approach and on the Skyward Ruin summit.
+  Each is a three-bar Orthodox cross (upper titulus, broad main crossbar, slanted footrest) on
+  a stepped stone plinth with a hovering crimson heart crystal, cool red ember/mote particles, a
+  flickering crimson light and a red burst when touched. Walk up and press **F** (**TOUCH THE
+  CROSS**): vitality is restored, the cross lights up and becomes your respawn point, every
+  scorpion on the shore returns fresh and buried to its ambush post, and the right-side
+  **Level Up / Travel** menu opens. Touched crosses stay remembered in the save; **Travel**
+  moves only between those already touched.
 - **D&D-style leveling**: the HUD shows *LEVEL n · BLOOD n*. Every slain non-boss enemy -
   ghouls and dune scorpions - leaves a drainable husk behind and drops no “slain” note. Hold
   the absorb action (**Right mouse** by default, rebindable) near a corpse to enter the aim
@@ -339,9 +350,9 @@ Load Game / Options / Exit to Menu) is available again just as in Chapter I.
   eastern and western loop routes that leave the Vigil Flame hub, skirt the sanctuary and
   rejoin the pilgrim road. From the sanctuary's front-east corner a stone bridge reaches the
   base of the **Skyward Ruin**: eight stone landings linked by ramps that zigzag up through
-  the sky, ending at an open-air summit altar and beacon with a wide view over the whole
-  shore. (Falling or dying on the shore returns you to the last rested Vigil Flame — or the
-  shore spawn — with the scorpions reset.)
+  the sky, ending at an open-air summit crowned by the **Skyward Cross** rest site with a wide
+  view over the whole shore. (Falling or dying on the shore returns you to the last touched
+  cross's spawn point — or the shore spawn — with the scorpions reset.)
 - Follow the pilgrim road to the ruined stone sanctuary at the foot of the ark. Stepping inside
   marks the ruin as found and updates the quest to **SPEAK TO THE STRANGER**.
 - Beside the lantern in the ruin stands a cloaked stranger. Press **F** (or your bound
@@ -945,7 +956,7 @@ scripts/
                        wiring and audio event handlers, ghoul spawning and combat HUD wiring,
                        gate unlock on the ghoul's death, chapter switching (Chaythe / Pale
                        Shore), the silent parasite cutscene, dune scorpions, hold-to-absorb
-                       blood harvesting, the Vigil Flame checkpoint + attribute leveling, the
+                       blood harvesting, the Orthodox cross rest sites + travel + attribute leveling, the
                        character menu (C) wiring and pause / input gating, ruin
                        discovery, the stranger's Dialogue Manager conversation, the final
                        ending, restart, save/load, the parked relic hunt (behind
@@ -968,19 +979,20 @@ scripts/
   desert_builder.gd    DesertBuilder: Chapter II's Pale Shore at DESERT_ORIGIN — pale
                        dune terrain and colliders, teal-to-black sky, beached ark with
                        torn white sails, crow-ornament poles, boat hulls, rocks, the dark
-                       horse and cloaked rider, the central Vigil Flame hub shrine, ruined
-                       gateway arches and waystones marking the looping east/west routes,
-                       the ruined sanctuary and lantern-lit stranger, the multi-tier
-                       Skyward Ruin (eight landings + ramps, bridge, summit altar/beacon),
-                       its own environment/lights, spawn and scorpion spots
-  checkpoint_menu.gd   CheckpointMenu: the Vigil Flame's Level Up overlay - Level / Blood
-                       Held / Blood Needed ledger and the three attribute rows (Strength /
-                       Erosion / Constitution) on the left, live Base Stats (HP / ATK /
-                       DEF / Break Efficiency) derived from resource/player.tres on the right,
-                       with preview arrows, A / D / arrow-key and clickable
-                       chevron point allocation, multi-point blue highlighting, Confirm and
-                       Finish buttons, keyboard / mouse selection, offer/refuse state and close
-                       handling
+                       horse and cloaked rider, three instanced Orthodox cross rest sites
+                       (pilgrim hub, threshold and skyward summit), ruined gateway arches and
+                       waystones marking the looping east/west routes, the ruined sanctuary and
+                       lantern-lit stranger, the multi-tier Skyward Ruin (eight landings + ramps,
+                       bridge, summit cross), its own environment/lights, spawn and scorpion spots
+  checkpoint_menu.gd   CheckpointMenu: right-side rest-site menu (Level Up / Travel), the
+                       discovered-cross travel list, and the Level / Blood Held / Blood Needed
+                       ledger with the three attribute rows (Strength / Erosion / Constitution)
+                       on the left, live Base Stats (HP / ATK / DEF / Break Efficiency) derived
+                       from resource/player.tres on the right, preview arrows, A / D / arrow-key
+                       and clickable chevron point allocation, multi-point blue highlighting,
+                       Confirm and Finish buttons, keyboard / mouse selection, offer/refuse
+                       state and close handling (legacy ledger-only mode remains the default
+                       for Ink Stair)
   character_menu.gd    CharacterMenu: the C-key character screen - a 3D showcase stage
                        (SubViewport / World3D, pedestal, apse, blood moon, lights, live
                        HunterModel) on the right, the hunter's record on the left, and the
@@ -1253,10 +1265,12 @@ godot.exe --headless --path . -- --guntest
 # locks on, checks the DUNE SCORPION bar, wounds and
 # slays one, verifies no felled/slain note was written and that the husk persists;
 # holds the absorb binding beside the husk (crimson drain FX into the left hand,
-# husk dissolve, +45 blood); rests at the Vigil Flame (heal, checkpoint, all
-# scorpions reset buried, Level Up menu with Break Efficiency preview), buys Erosion +1 / level 2
-# (raising CRIT Rate and Break Efficiency to 11), confirms Esc
-# closes the menu, and verifies death returns to the flame with enemies reset;
+# husk dissolve, +45 blood); touches the Orthodox cross rest_site.tscn (three-bar geometry,
+# crimson particles/light, TOUCH THE CROSS prompt; heal, checkpoint, all scorpions reset buried;
+# right-side Level Up/Travel menu), opens the Ledger via Level Up, buys Erosion +1 / level 2
+# (raising CRIT Rate and Break Efficiency to 11), checks Esc steps back from ledger to actions
+# and closes, touches the threshold cross, travels between touched crosses, verifies untouched
+# crosses are not listed, and verifies death returns to the last touched cross with enemies reset;
 # checks the ruin threshold, the stranger's interact prompt, the Dialogue Manager
 # conversation (5 DialogueLines, CONTINUE then END hint, bound interact key, final
 # ending) and save guards (including save blocked while resting/talking/ending);

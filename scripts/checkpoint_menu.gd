@@ -13,6 +13,7 @@ extends CanvasLayer
 ## in code to match the game's type and palette.
 
 signal level_up_requested(stat_id: String)
+signal travel_requested(site_id: String)
 signal closed
 
 const C_IVORY := Color(0.94, 0.88, 0.80)
@@ -43,7 +44,31 @@ var f_title: Font
 var f_caps: Font
 var f_body: Font
 
+const ACTION_LEVEL_UP := 0
+const ACTION_TRAVEL := 1
+const ACTION_LABELS := ["Level Up", "Travel"]
+
 var _root: Control
+var _center: CenterContainer
+var _actions_wrap: MarginContainer
+var _actions_panel: PanelContainer
+var _actions_site_label: Label
+var _actions_hint: Label
+var _action_btns: Array[Button] = []
+var _action_selected := 0
+var _travel_wrap: MarginContainer
+var _travel_panel: PanelContainer
+var _travel_site_label: Label
+var _travel_list: VBoxContainer
+var _travel_empty: Label
+var _travel_back_btn: Button
+var _travel_hint: Label
+var _travel_rows: Array[Dictionary] = []
+var _travel_selected := 0
+var _sites: Array = []
+var _current_site_id := ""
+var _actions_mode := false
+var _view := "ledger"
 var _panel: PanelContainer
 var _left_panel: PanelContainer
 var _right_panel: PanelContainer
@@ -256,6 +281,7 @@ func _build() -> void:
 	center.name = "ScreenCenter"
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	margin.add_child(center)
+	_center = center
 
 	var content := VBoxContainer.new()
 	content.name = "LevelUpContent"
@@ -453,17 +479,278 @@ func _build() -> void:
 	_hint_label.name = "HintLabel"
 	content.add_child(_hint_label)
 
+	_build_actions_view()
+	_build_travel_view()
 
-func open(level: int, blood: int, stats: Dictionary, cost: int, base_stats: Dictionary = {}, cost_step: int = 20) -> void:
+
+func _side_column(wrap_name: String) -> Dictionary:
+	var wrap := MarginContainer.new()
+	wrap.name = wrap_name
+	wrap.set_anchors_preset(Control.PRESET_FULL_RECT)
+	wrap.add_theme_constant_override("margin_left", 56)
+	wrap.add_theme_constant_override("margin_right", 64)
+	wrap.add_theme_constant_override("margin_top", 48)
+	wrap.add_theme_constant_override("margin_bottom", 44)
+	wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wrap.visible = false
+	_root.add_child(wrap)
+	var row := HBoxContainer.new()
+	row.name = wrap_name + "Row"
+	row.alignment = BoxContainer.ALIGNMENT_END
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wrap.add_child(row)
+	var col := VBoxContainer.new()
+	col.name = wrap_name + "Column"
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(col)
+	return {"wrap": wrap, "col": col}
+
+
+func _side_panel_style() -> StyleBoxFlat:
+	var sb := _panel_style(Color(0.038, 0.033, 0.030, 0.93), Color(0.56, 0.40, 0.34, 0.55), 1, 3)
+	sb.content_margin_left = 26
+	sb.content_margin_right = 26
+	sb.content_margin_top = 20
+	sb.content_margin_bottom = 20
+	return sb
+
+
+func _row_style(bg: Color, border: Color) -> StyleBoxFlat:
+	var sb := _panel_style(bg, border, 1, 2)
+	sb.content_margin_left = 20
+	sb.content_margin_right = 20
+	sb.content_margin_top = 9
+	sb.content_margin_bottom = 9
+	return sb
+
+
+## The right-side hub opened at a rest site: a short panel with Level Up and
+## Travel. Selecting Level Up opens the ledger view; Travel opens the list of
+## crosses the hunter has already touched.
+func _build_actions_view() -> void:
+	var frame := _side_column("ActionsView")
+	_actions_wrap = frame["wrap"]
+	var col: VBoxContainer = frame["col"]
+	_actions_panel = PanelContainer.new()
+	_actions_panel.name = "ActionPanel"
+	_actions_panel.custom_minimum_size = Vector2(372, 0)
+	_actions_panel.add_theme_stylebox_override("panel", _side_panel_style())
+	_actions_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	col.add_child(_actions_panel)
+	var v := VBoxContainer.new()
+	v.name = "ActionPanelBody"
+	v.add_theme_constant_override("separation", 10)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_actions_panel.add_child(v)
+	var eyebrow := _label("REST SITE", f_caps, 13, C_GOLD, 3, HORIZONTAL_ALIGNMENT_LEFT)
+	eyebrow.name = "RestSiteHeading"
+	v.add_child(eyebrow)
+	_actions_site_label = _label("VIGIL CROSS", f_title, 28, C_IVORY, 5, HORIZONTAL_ALIGNMENT_LEFT)
+	_actions_site_label.name = "RestSiteName"
+	_actions_site_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(_actions_site_label)
+	v.add_child(_separator())
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, 4)
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(gap)
+	for i in range(ACTION_LABELS.size()):
+		var b := _button(str(ACTION_LABELS[i]), f_body, 21)
+		b.name = "Action%d" % i
+		b.focus_mode = Control.FOCUS_NONE
+		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.custom_minimum_size = Vector2(0, 52)
+		b.pressed.connect(_request_action.bind(i))
+		b.mouse_entered.connect(_hover_action.bind(i))
+		v.add_child(b)
+		_action_btns.append(b)
+	var hint_gap := Control.new()
+	hint_gap.custom_minimum_size = Vector2(0, 2)
+	hint_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(hint_gap)
+	_actions_hint = _label("W / S  \u00b7  CHOOSE      ENTER / F  \u00b7  SELECT      ESC / TAB  \u00b7  LEAVE", f_caps, 10, Color(0.72, 0.64, 0.60, 0.9), 3, HORIZONTAL_ALIGNMENT_CENTER)
+	_actions_hint.name = "ActionsHint"
+	_actions_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(_actions_hint)
+
+
+func _build_travel_view() -> void:
+	var frame := _side_column("TravelView")
+	_travel_wrap = frame["wrap"]
+	var col: VBoxContainer = frame["col"]
+	_travel_panel = PanelContainer.new()
+	_travel_panel.name = "TravelPanel"
+	_travel_panel.custom_minimum_size = Vector2(390, 0)
+	_travel_panel.add_theme_stylebox_override("panel", _side_panel_style())
+	_travel_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	col.add_child(_travel_panel)
+	var v := VBoxContainer.new()
+	v.name = "TravelPanelBody"
+	v.add_theme_constant_override("separation", 10)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_travel_panel.add_child(v)
+	var eyebrow := _label("WAYSIDE CROSSES", f_caps, 13, C_GOLD, 3, HORIZONTAL_ALIGNMENT_LEFT)
+	eyebrow.name = "TravelHeading"
+	v.add_child(eyebrow)
+	_travel_site_label = _label("Travel", f_title, 30, C_IVORY, 5, HORIZONTAL_ALIGNMENT_LEFT)
+	_travel_site_label.name = "TravelTitle"
+	v.add_child(_travel_site_label)
+	v.add_child(_separator())
+	_travel_list = VBoxContainer.new()
+	_travel_list.name = "TravelList"
+	_travel_list.add_theme_constant_override("separation", 7)
+	_travel_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(_travel_list)
+	_travel_empty = _label("No other cross has been touched.", f_body, 18, C_MUTED, 3, HORIZONTAL_ALIGNMENT_LEFT)
+	_travel_empty.name = "TravelEmptyHint"
+	_travel_empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(_travel_empty)
+	_travel_back_btn = _button("Back", f_body, 19)
+	_travel_back_btn.name = "TravelBackButton"
+	_travel_back_btn.focus_mode = Control.FOCUS_NONE
+	_travel_back_btn.custom_minimum_size = Vector2(0, 42)
+	_travel_back_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_travel_back_btn.pressed.connect(_back_to_actions)
+	v.add_child(_travel_back_btn)
+	var hint_gap := Control.new()
+	hint_gap.custom_minimum_size = Vector2(0, 2)
+	hint_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(hint_gap)
+	_travel_hint = _label("W / S  \u00b7  CHOOSE      ENTER / F  \u00b7  TRAVEL      ESC / TAB  \u00b7  BACK", f_caps, 10, Color(0.72, 0.64, 0.60, 0.9), 3, HORIZONTAL_ALIGNMENT_CENTER)
+	_travel_hint.name = "TravelHint"
+	_travel_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(_travel_hint)
+
+
+func _site_display_name() -> String:
+	for entry in _sites:
+		if entry is Dictionary and str((entry as Dictionary).get("id", "")) == _current_site_id:
+			return str((entry as Dictionary).get("name", _current_site_id))
+	if _current_site_id == "":
+		return "REST SITE"
+	return _current_site_id.replace("_", " ").to_upper()
+
+
+func _rebuild_travel_list() -> void:
+	if _travel_list == null:
+		return
+	for child in _travel_list.get_children():
+		_travel_list.remove_child(child)
+		child.queue_free()
+	_travel_rows.clear()
+	var first_other := -1
+	for entry in _sites:
+		if not (entry is Dictionary):
+			continue
+		var d: Dictionary = entry
+		var sid := str(d.get("id", ""))
+		var nm := str(d.get("name", sid.to_upper()))
+		var is_current := sid == _current_site_id
+		var b := _button(nm + ("  \u00b7  CURRENT" if is_current else ""), f_body, 20)
+		b.name = "TravelRow_%s" % sid
+		b.focus_mode = Control.FOCUS_NONE
+		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.custom_minimum_size = Vector2(0, 48)
+		b.disabled = is_current
+		b.pressed.connect(_on_travel_row_pressed.bind(sid))
+		if not is_current:
+			b.mouse_entered.connect(_select_travel_by_id.bind(sid))
+		_travel_list.add_child(b)
+		_travel_rows.append({"id": sid, "name": nm, "button": b, "current": is_current})
+		if not is_current and first_other < 0:
+			first_other = _travel_rows.size() - 1
+	_travel_selected = first_other if first_other >= 0 else 0
+	if _travel_empty != null:
+		_travel_empty.visible = first_other < 0
+	_paint_travel_rows()
+
+
+func _paint_action_buttons() -> void:
+	for i in range(_action_btns.size()):
+		var b := _action_btns[i]
+		if b == null or not is_instance_valid(b):
+			continue
+		var selected := i == _action_selected
+		var bg := Color(0.20, 0.08, 0.08, 0.96) if selected else Color(0.055, 0.048, 0.040, 0.92)
+		var border := Color(0.92, 0.34, 0.30, 0.9) if selected else Color(0.52, 0.45, 0.36, 0.55)
+		b.add_theme_stylebox_override("normal", _row_style(bg, border))
+		b.add_theme_color_override("font_color", Color(1.0, 0.92, 0.76) if selected else C_IVORY)
+
+
+func _paint_travel_rows() -> void:
+	for i in range(_travel_rows.size()):
+		var info: Dictionary = _travel_rows[i]
+		var b: Button = info["button"] as Button
+		if b == null or not is_instance_valid(b):
+			continue
+		var is_current := bool(info["current"])
+		var selected := i == _travel_selected and not is_current
+		var bg := Color(0.055, 0.048, 0.040, 0.92)
+		var border := Color(0.52, 0.45, 0.36, 0.55)
+		var fg := C_IVORY
+		if is_current:
+			bg = Color(0.03, 0.028, 0.025, 0.8)
+			border = Color(0.32, 0.28, 0.24, 0.35)
+			fg = Color(0.62, 0.56, 0.50, 0.8)
+		elif selected:
+			bg = Color(0.20, 0.08, 0.08, 0.96)
+			border = Color(0.92, 0.34, 0.30, 0.9)
+			fg = Color(1.0, 0.92, 0.76)
+		var sb := _row_style(bg, border)
+		b.add_theme_stylebox_override("normal", sb)
+		b.add_theme_stylebox_override("disabled", sb)
+		b.add_theme_color_override("font_color", fg)
+		b.add_theme_color_override("font_disabled_color", fg)
+
+
+func _set_view(view: String) -> void:
+	_view = view
+	if _center != null:
+		_center.visible = view == "ledger"
+	if _actions_wrap != null:
+		_actions_wrap.visible = view == "actions"
+	if _travel_wrap != null:
+		_travel_wrap.visible = view == "travel"
+	if _hint_label != null:
+		if _actions_mode:
+			_hint_label.text = "W / S  \u00b7  CHOOSE        A / D  OR  < / >  \u00b7  POINTS        ENTER / F  \u00b7  CONFIRM        ESC / TAB / FINISH  \u00b7  BACK"
+		else:
+			_hint_label.text = "W / S  \u00b7  CHOOSE        A / D  OR  < / >  \u00b7  POINTS        ENTER / F  \u00b7  CONFIRM        ESC / TAB / FINISH  \u00b7  LEAVE"
+	if view == "actions":
+		_paint_action_buttons()
+	elif view == "travel":
+		_paint_travel_rows()
+	elif view == "ledger":
+		_redraw()
+
+
+func open(level: int, blood: int, stats: Dictionary, cost: int, base_stats: Dictionary = {}, cost_step: int = 20, actions_mode: bool = false, sites: Array = [], current_site_id: String = "") -> void:
 	_open = true
 	_selected = 0
+	_actions_mode = actions_mode
+	_sites = sites.duplicate(true)
+	_current_site_id = current_site_id
+	_action_selected = 0
 	visible = true
 	refresh(level, blood, stats, cost, base_stats, cost_step)
+	if _actions_site_label != null:
+		_actions_site_label.text = _site_display_name()
+	_rebuild_travel_list()
+	if _actions_mode:
+		_set_view("actions")
+	else:
+		_set_view("ledger")
 
 
 func close(silent: bool = false) -> void:
 	_open = false
 	visible = false
+	_view = "ledger"
+	_actions_mode = false
 	_reset_pending()
 	if not silent:
 		closed.emit()
@@ -713,8 +1000,97 @@ func _request_level_up() -> void:
 
 
 func _request_close() -> void:
-	if _open:
-		close(false)
+	if not _open:
+		return
+	if _view == "ledger" and _actions_mode:
+		_back_to_actions()
+		return
+	close(false)
+
+
+func _back_to_actions() -> void:
+	if not _open:
+		return
+	_reset_pending()
+	_set_view("actions")
+
+
+func _select_action(i: int) -> void:
+	if not _open or _view != "actions":
+		return
+	i = clampi(i, 0, ACTION_LABELS.size() - 1)
+	if i == _action_selected:
+		return
+	_action_selected = i
+	_paint_action_buttons()
+	_play_ui_sound("play_ui_hover")
+
+
+func _hover_action(i: int) -> void:
+	if _view == "actions":
+		_select_action(i)
+
+
+func _request_action(i: int) -> void:
+	if not _open or _view != "actions":
+		return
+	_action_selected = clampi(i, 0, ACTION_LABELS.size() - 1)
+	_paint_action_buttons()
+	_play_ui_sound("play_ui_confirm")
+	if _action_selected == ACTION_LEVEL_UP:
+		_selected = 0
+		_reset_pending()
+		_set_view("ledger")
+	elif _action_selected == ACTION_TRAVEL:
+		_set_view("travel")
+
+
+func _select_travel_by_id(site_id: String) -> void:
+	if not _open or _view != "travel":
+		return
+	for i in range(_travel_rows.size()):
+		if str(_travel_rows[i]["id"]) == site_id and not bool(_travel_rows[i]["current"]):
+			if i != _travel_selected:
+				_travel_selected = i
+				_paint_travel_rows()
+				_play_ui_sound("play_ui_hover")
+			return
+
+
+func _on_travel_row_pressed(site_id: String) -> void:
+	if not _open or _view != "travel" or site_id == _current_site_id:
+		return
+	for i in range(_travel_rows.size()):
+		if str(_travel_rows[i]["id"]) == site_id:
+			_travel_selected = i
+			break
+	_paint_travel_rows()
+	_request_travel()
+
+
+func _move_travel(step: int) -> void:
+	var n := _travel_rows.size()
+	if n == 0:
+		return
+	var idx := clampi(_travel_selected, 0, n - 1)
+	for _k in range(n):
+		idx = (idx + step + n) % n
+		if not bool(_travel_rows[idx]["current"]):
+			break
+	if idx != _travel_selected:
+		_travel_selected = idx
+		_paint_travel_rows()
+		_play_ui_sound("play_ui_hover")
+
+
+func _request_travel() -> void:
+	if not _open or _view != "travel" or _travel_rows.is_empty():
+		return
+	var info: Dictionary = _travel_rows[clampi(_travel_selected, 0, _travel_rows.size() - 1)]
+	if bool(info["current"]):
+		return
+	_play_ui_sound("play_ui_confirm")
+	travel_requested.emit(str(info["id"]))
 
 
 func _shake_cost() -> void:
@@ -745,6 +1121,40 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey:
 		var key := event as InputEventKey
 		if not key.pressed:
+			return
+		if _view == "actions":
+			if key.echo:
+				return
+			match key.keycode:
+				KEY_ESCAPE, KEY_TAB:
+					get_viewport().set_input_as_handled()
+					_request_close()
+				KEY_UP, KEY_W:
+					get_viewport().set_input_as_handled()
+					_select_action((_action_selected - 1 + ACTION_LABELS.size()) % ACTION_LABELS.size())
+				KEY_DOWN, KEY_S:
+					get_viewport().set_input_as_handled()
+					_select_action((_action_selected + 1) % ACTION_LABELS.size())
+				KEY_ENTER, KEY_KP_ENTER, KEY_F, KEY_SPACE:
+					get_viewport().set_input_as_handled()
+					_request_action(_action_selected)
+			return
+		if _view == "travel":
+			if key.echo:
+				return
+			match key.keycode:
+				KEY_ESCAPE, KEY_TAB:
+					get_viewport().set_input_as_handled()
+					_back_to_actions()
+				KEY_LEFT, KEY_A, KEY_UP, KEY_W:
+					get_viewport().set_input_as_handled()
+					_move_travel(-1)
+				KEY_RIGHT, KEY_D, KEY_DOWN, KEY_S:
+					get_viewport().set_input_as_handled()
+					_move_travel(1)
+				KEY_ENTER, KEY_KP_ENTER, KEY_F, KEY_SPACE:
+					get_viewport().set_input_as_handled()
+					_request_travel()
 			return
 		# A / D (and Left / Right) allocate or remove queued attribute points;
 		# key repeat is allowed so holding the key keeps adding points.

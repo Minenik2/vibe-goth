@@ -135,6 +135,8 @@ var _blood := 0
 var _level := 1
 var _stats: Dictionary = {"str": 10, "erosion": 10, "con": 10}
 var _checkpoint_rested := false
+var _discovered_rest_sites: Array[String] = []
+var _last_rest_site := ""
 var _rest_menu_open := false
 var _character_menu_restore_capture := true
 var _final_ending := false
@@ -293,6 +295,7 @@ func _ready() -> void:
 	rest_menu.name = "CheckpointMenu"
 	add_child(rest_menu)
 	rest_menu.level_up_requested.connect(_on_checkpoint_level_up_requested)
+	rest_menu.travel_requested.connect(_on_checkpoint_travel_requested)
 	rest_menu.closed.connect(_on_checkpoint_menu_closed)
 
 	character_menu = CharacterMenu.new()
@@ -675,17 +678,56 @@ func _sync_interact_prompt() -> void:
 
 
 func _rest_prompt_text() -> String:
-	return "%s  ·  REST AT THE VIGIL FLAME" % GameSettings.binding_hint_text("interact").to_upper()
+	return "%s  ·  TOUCH THE CROSS" % GameSettings.binding_hint_text("interact").to_upper()
 
 
-func _near_checkpoint() -> bool:
-	if not is_instance_valid(player) or not is_instance_valid(desert):
+func _is_near_rest_site(site_id: String) -> bool:
+	if not is_instance_valid(player) or not is_instance_valid(desert) or not desert.has_rest_site(site_id):
 		return false
-	var cp := desert.get_checkpoint_world()
+	var cp := desert.get_rest_site_base_world(site_id)
 	var dx := player.global_position.x - cp.x
 	var dz := player.global_position.z - cp.z
 	return dx * dx + dz * dz <= CHECKPOINT_RANGE * CHECKPOINT_RANGE \
 		and absf(player.global_position.y - cp.y) < CHECKPOINT_HEIGHT
+
+
+func _near_rest_site_id() -> String:
+	if not is_instance_valid(player) or not is_instance_valid(desert):
+		return ""
+	var best_id := ""
+	var best_d := INF
+	for site_id in desert.get_rest_site_ids():
+		if not _is_near_rest_site(site_id):
+			continue
+		var cp := desert.get_rest_site_base_world(site_id)
+		var dx := player.global_position.x - cp.x
+		var dz := player.global_position.z - cp.z
+		var d := dx * dx + dz * dz
+		if d < best_d:
+			best_d = d
+			best_id = site_id
+	return best_id
+
+
+func _near_checkpoint() -> bool:
+	return _near_rest_site_id() != ""
+
+
+func _travel_sites() -> Array:
+	var out: Array = []
+	if not is_instance_valid(desert):
+		return out
+	for site_id in desert.get_rest_site_ids():
+		if _discovered_rest_sites.has(site_id):
+			out.append({"id": site_id, "name": desert.get_rest_site_name(site_id)})
+	return out
+
+
+func _sync_rest_sites_lit() -> void:
+	if not is_instance_valid(desert):
+		return
+	for site_id in desert.get_rest_site_ids():
+		desert.set_rest_site_lit(site_id, _discovered_rest_sites.has(site_id), true)
 
 
 func _can_rest() -> bool:
@@ -694,11 +736,14 @@ func _can_rest() -> bool:
 		and is_instance_valid(player) and not player.input_locked
 
 
-## Opens the Vigil Flame: the hunter is healed, the flame becomes their respawn
-## point, every enemy on the shore returns fresh to its ambush post, and the
-## attribute offering screen is shown.
+## Touches a wayside Orthodox cross: the hunter is healed, the cross lights and
+## becomes their respawn point, every enemy on the shore returns fresh to its
+## ambush post, and the right-side Level Up / Travel menu opens.
 func _open_checkpoint_menu() -> void:
 	if not _can_rest() or not _near_checkpoint():
+		return
+	var site_id := _near_rest_site_id()
+	if site_id == "":
 		return
 	_cancel_harvest()
 	_rest_menu_open = true
@@ -714,17 +759,47 @@ func _open_checkpoint_menu() -> void:
 		hud.set_enemy_bar("", 0.0, false)
 		hud.set_lock_hint(false)
 	player.restore_full_health()
-	var cp := desert.get_checkpoint_world()
-	player.safe_position = cp
+	if not _discovered_rest_sites.has(site_id):
+		_discovered_rest_sites.append(site_id)
+	_last_rest_site = site_id
 	_checkpoint_rested = true
+	desert.set_rest_site_lit(site_id, true, false)
+	desert.pulse_rest_site(site_id)
+	player.safe_position = desert.get_rest_site_spawn_world(site_id)
 	_reset_scorpions_buried()
 	if is_instance_valid(hud):
-		hud.show_felled_note("VIGIL FLAME  ·  RESTED")
+		hud.show_felled_note("%s  ·  RESTED" % desert.get_rest_site_name(site_id))
 	if is_instance_valid(audio):
 		audio.play_ui_confirm()
 	if is_instance_valid(rest_menu):
-		rest_menu.open(_level, _blood, _stats, _level_up_cost(), _rest_base_stats(), LEVEL_UP_COST_STEP)
+		rest_menu.open(_level, _blood, _stats, _level_up_cost(), _rest_base_stats(), LEVEL_UP_COST_STEP, true, _travel_sites(), site_id)
 	_sync_combat_hud()
+
+
+func _on_checkpoint_travel_requested(site_id: String) -> void:
+	if not _rest_menu_open or not is_instance_valid(desert) or not is_instance_valid(player):
+		return
+	if not _discovered_rest_sites.has(site_id) or not desert.has_rest_site(site_id):
+		return
+	_close_rest_menu_silent()
+	var dest := desert.get_rest_site_spawn_world(site_id)
+	var yaw := player.yaw
+	player.velocity = Vector3.ZERO
+	player.teleport(dest, yaw)
+	player.safe_position = dest
+	_last_rest_site = site_id
+	_checkpoint_rested = true
+	desert.set_rest_site_lit(site_id, true, false)
+	desert.pulse_rest_site(site_id)
+	_reset_scorpions_buried()
+	player.set_control_enabled(true)
+	player.set_mouse_captured(true)
+	if is_instance_valid(hud):
+		hud.show_felled_note("%s  ·  TRAVELLED" % desert.get_rest_site_name(site_id))
+	if is_instance_valid(audio):
+		audio.play_ui_confirm()
+	_sync_combat_hud()
+	_sync_interact_prompt()
 
 
 func _close_rest_menu_silent() -> void:
@@ -833,10 +908,14 @@ func _release_character_menu_pause_lock() -> void:
 
 
 ## The world position the hunter wakes at after falling or dying on the shore:
-## the last rested Vigil Flame, or the shore spawn before the flame is lit.
+## the spawn point of the last touched cross, or the shore spawn before any
+## cross is lit.
 func _desert_respawn_world() -> Vector3:
 	if _checkpoint_rested and is_instance_valid(desert):
-		return desert.get_checkpoint_world()
+		var site_id := _last_rest_site
+		if site_id == "" or not desert.has_rest_site(site_id):
+			site_id = DesertBuilder.REST_SITE_HUB_ID
+		return desert.get_rest_site_spawn_world(site_id)
 	return desert.get_spawn_world()
 
 
@@ -1576,6 +1655,8 @@ func _build_save_snapshot() -> Dictionary:
 		"level": _level,
 		"stats": _stats.duplicate(),
 		"checkpoint_rested": _checkpoint_rested,
+		"rest_sites_discovered": _discovered_rest_sites.duplicate(),
+		"last_rest_site": _last_rest_site,
 	}
 
 
@@ -1685,6 +1766,24 @@ func _apply_save_snapshot(snapshot: Dictionary) -> void:
 		for stat_id in STAT_IDS:
 			_stats[stat_id] = maxi(1, int((saved_stats as Dictionary).get(stat_id, 10)))
 	_checkpoint_rested = desert_on and bool(snapshot.get("checkpoint_rested", false))
+	_discovered_rest_sites.clear()
+	if desert_on and is_instance_valid(desert):
+		var saved_sites: Variant = snapshot.get("rest_sites_discovered", [])
+		if saved_sites is Array:
+			for raw in (saved_sites as Array):
+				var sid := str(raw)
+				if desert.has_rest_site(sid) and not _discovered_rest_sites.has(sid):
+					_discovered_rest_sites.append(sid)
+		_last_rest_site = str(snapshot.get("last_rest_site", "")) if desert_on else ""
+		if _last_rest_site != "" and (not desert.has_rest_site(_last_rest_site) or not _discovered_rest_sites.has(_last_rest_site)):
+			_last_rest_site = ""
+		if _last_rest_site == "" and _checkpoint_rested:
+			_last_rest_site = DesertBuilder.REST_SITE_HUB_ID
+			if not _discovered_rest_sites.has(_last_rest_site):
+				_discovered_rest_sites.append(_last_rest_site)
+	else:
+		_last_rest_site = ""
+	_sync_rest_sites_lit()
 	if is_instance_valid(parasite):
 		parasite.set_active(false)
 		parasite.set_frenzy(0.0)
@@ -1808,8 +1907,6 @@ func _on_player_respawned() -> void:
 		_cancel_harvest()
 		if is_instance_valid(player) and is_instance_valid(desert):
 			var wake := _desert_respawn_world()
-			if _checkpoint_rested:
-				wake += Vector3(0.0, 0.0, 1.6)
 			player.global_position = wake + Vector3(0.0, 0.35, 0.0)
 			player.velocity = Vector3.ZERO
 			player.safe_position = wake
@@ -2221,6 +2318,9 @@ func _enter_desert_world() -> void:
 	_stats = _base_stats()
 	_apply_player_stats()
 	_checkpoint_rested = false
+	_discovered_rest_sites.clear()
+	_last_rest_site = ""
+	_sync_rest_sites_lit()
 	if is_instance_valid(player):
 		player.reset_ultimate()
 	_unfreeze_all_enemies()
@@ -3144,7 +3244,7 @@ func _capture_desert_shots(dir: String, want: Callable) -> void:
 		await _wait_frames(16)
 		await _save_shot(dir, "44_desert_sky_ruin")
 	if want.call("desert_summit"):
-		var summit_w := desert.get_sky_summit_world() + Vector3(0.0, 0.14, 0.0)
+		var summit_w := desert.get_rest_site_spawn_world("skyward_cross") + Vector3(0.0, 0.14, 0.0)
 		var vista_target := desert.get_spawn_world()
 		var to_vista := vista_target - summit_w
 		var vista_yaw := atan2(-to_vista.x, -to_vista.z)
@@ -6611,9 +6711,41 @@ func _run_deserttest() -> void:
 				failures.append("lock-on stayed on a dead scorpion")
 		player.restore_full_health()
 
-	# ---- 6b. The Vigil Flame checkpoint: rest, level-up and respawn ----------
+	# ---- 6b. The Orthodox cross rest sites: touch, right menu, level-up,
+	# travel between visited crosses, and respawn -----------------------------
+	var hub_id := DesertBuilder.REST_SITE_HUB_ID
+	var hub_site: Node3D = desert.get_rest_site(hub_id)
+	if hub_site == null or not hub_site.has_method("pulse_burst"):
+		failures.append("hub rest site %s was not instanced as a RestSite" % hub_id)
+	elif hub_site.scene_file_path != "res://assets/restSite/rest_site.tscn":
+		failures.append("hub rest site does not come from rest_site.tscn ('%s')" % hub_site.scene_file_path)
+	if desert.get_rest_site_ids().size() != 3:
+		failures.append("expected 3 rest sites on the Pale Shore, found %d" % desert.get_rest_site_ids().size())
+	for sid in desert.get_rest_site_ids():
+		var rs: Node3D = desert.get_rest_site(sid)
+		if rs == null or bool(rs.call("is_lit")):
+			failures.append("rest site %s should start unlit before it is touched" % sid)
+	if hub_site != null:
+		if hub_site.get_node_or_null("Cross/Titulus") == null or hub_site.get_node_or_null("Cross/MainBar") == null or hub_site.get_node_or_null("Cross/Footrest") == null:
+			failures.append("rest cross is missing its three-bar Orthodox geometry")
+		var foot := hub_site.get_node_or_null("Cross/Footrest") as Node3D
+		if foot == null or absf(foot.rotation.z + 0.3) > 0.02:
+			failures.append("rest cross footrest is not slanted")
+		var embers := hub_site.get_node_or_null("Embers") as CPUParticles3D
+		var motes := hub_site.get_node_or_null("Motes") as CPUParticles3D
+		var burst := hub_site.get_node_or_null("Burst") as CPUParticles3D
+		if embers == null or motes == null or burst == null or not (embers is CPUParticles3D) or not (motes is CPUParticles3D) or not (burst is CPUParticles3D):
+			failures.append("rest site is missing its crimson CPUParticles3D effects")
+		elif not embers.emitting or not motes.emitting or burst.amount <= 0 or not burst.one_shot:
+			failures.append("rest site particle effects are not configured (embers=%s motes=%s burst=%d)" % [str(embers.emitting), str(motes.emitting), burst.amount])
+		var rlight: OmniLight3D = hub_site.call("get_light") as OmniLight3D
+		if rlight == null or rlight.light_color.r < 0.8 or rlight.light_color.g > 0.4:
+			failures.append("rest site crimson light is missing or not red")
 	var cp_world := desert.get_checkpoint_world()
+	if hub_site != null and cp_world.distance_to(hub_site.global_position) > 0.05:
+		failures.append("hub checkpoint world no longer matches the rest cross")
 	var cp_local := cp_world - desert.global_position
+	var hub_spawn_local := desert.get_rest_site_spawn_world(hub_id) - desert.global_position
 	var cp_stand := desert.to_global(Vector3(cp_local.x, desert.terrain_height(cp_local.x, cp_local.z + 1.6) + 0.15, cp_local.z + 1.6))
 	player.set_control_enabled(true)
 	player.set_mouse_captured(false)
@@ -6621,15 +6753,21 @@ func _run_deserttest() -> void:
 	player.input_locked = false
 	player.safe_position = cp_stand
 	await _wait_frames(8)
-	if not hud._interact_show or not hud.interact_label.text.contains("VIGIL FLAME"):
-		failures.append("checkpoint prompt missing beside the Vigil Flame ('%s')" % hud.interact_label.text)
+	if not hud._interact_show or not hud.interact_label.text.contains("TOUCH THE CROSS"):
+		failures.append("cross prompt missing beside the rest site ('%s')" % hud.interact_label.text)
+	if not hud.interact_label.text.contains(GameSettings.binding_hint_text("interact").to_upper()):
+		failures.append("cross prompt does not name the interact binding ('%s')" % hud.interact_label.text)
 	await _send_key(KEY_F)
 	if not _rest_menu_open or not rest_menu.is_open():
-		failures.append("interact at the Vigil Flame did not open the offering menu")
+		failures.append("interact at the cross did not open the rest-site menu")
 	if not _checkpoint_rested:
-		failures.append("resting at the Vigil Flame did not set the checkpoint")
+		failures.append("touching the cross did not set the checkpoint")
+	if not _discovered_rest_sites.has(hub_id) or _last_rest_site != hub_id:
+		failures.append("touching the hub cross did not discover/remember it (%s / %s)" % [str(_discovered_rest_sites), _last_rest_site])
+	if hub_site != null and not bool(hub_site.call("is_lit")):
+		failures.append("touching the cross did not light it")
 	if not player.input_locked:
-		failures.append("hunter could still move while the flame menu was open")
+		failures.append("hunter could still move while the rest-site menu was open")
 	if absf(player.hp - player.max_hp) > 0.01:
 		failures.append("resting did not restore full health")
 	if scorpions.size() != DesertBuilder.SCORPION_SPOTS.size():
@@ -6638,13 +6776,36 @@ func _run_deserttest() -> void:
 		if not is_instance_valid(s) or not s.is_buried():
 			failures.append("resting did not return a scorpion to its ambush post")
 			break
-	if player.safe_position.distance_to(cp_world) > 1.0:
-		failures.append("resting did not set the hunter's respawn point to the flame")
+	if player.safe_position.distance_to(cp_world) > 2.6 and player.safe_position.distance_to(desert.get_rest_site_spawn_world(hub_id)) > 0.5:
+		failures.append("resting did not set the hunter's respawn point to the cross spawn")
+	if hub_site != null and player.safe_position.distance_to(hub_site.call("get_spawn_world")) > 0.1:
+		failures.append("resting did not place the respawn point on the cross SpawnPoint")
+	# The right-side action menu opens first with Level Up and Travel.
+	if rest_menu._view != "actions":
+		failures.append("touching the cross did not open the right-side action menu (view=%s)" % rest_menu._view)
+	if rest_menu._action_btns.size() != 2 or rest_menu._action_btns[0].text != "Level Up" or rest_menu._action_btns[1].text != "Travel":
+		failures.append("right-side rest menu does not list Level Up and Travel")
+	var menu_rect := rest_menu._actions_panel.get_global_rect()
+	var menu_w := rest_menu._actions_panel.get_viewport_rect().size.x
+	if menu_w > 0.0 and menu_rect.get_center().x < menu_w * 0.5:
+		failures.append("rest menu is not anchored on the right side (center x=%.1f of %.1f)" % [menu_rect.get_center().x, menu_w])
+	# Travel lists only crosses already touched: at first just the current one.
+	rest_menu._request_action(CheckpointMenu.ACTION_TRAVEL)
+	if rest_menu._view != "travel":
+		failures.append("Travel action did not open the travel view")
+	if rest_menu._travel_rows.size() != 1 or not bool(rest_menu._travel_rows[0]["current"]):
+		failures.append("travel list should list only the touched current cross, got %s" % str(rest_menu._travel_rows))
+	await _send_key(KEY_ESCAPE)
+	if rest_menu._view != "actions" or not rest_menu.is_open():
+		failures.append("Esc in travel should return to the action menu (view=%s open=%s)" % [rest_menu._view, str(rest_menu.is_open())])
+	rest_menu._request_action(CheckpointMenu.ACTION_LEVEL_UP)
+	if rest_menu._view != "ledger":
+		failures.append("Level Up action did not open the attribute ledger")
 	menu.gameplay_active = true
 	var slots_rest := SaveSystem.slot_count()
 	_on_menu_save_requested(0)
 	if SaveSystem.slot_count() != slots_rest:
-		failures.append("save was allowed while resting at the flame")
+		failures.append("save was allowed while resting at the cross")
 	# Upgrade menu mirrors the gothic level-up ledger: Level / Blood Held /
 	# Blood Needed on the left, Base Stats (HP / ATK / DEF) on the right, and
 	# three attributes; A / D or the row chevrons queue points before Confirm.
@@ -6757,12 +6918,82 @@ func _run_deserttest() -> void:
 	if _level != 2 or int(_stats.get("erosion", 0)) != 11:
 		failures.append("offering succeeded without enough blood")
 	await _send_key(KEY_ESCAPE)
+	if rest_menu._view != "actions" or not rest_menu.is_open():
+		failures.append("Esc in the ledger should step back to the action menu (view=%s open=%s)" % [rest_menu._view, str(rest_menu.is_open())])
+	await _send_key(KEY_ESCAPE)
 	if _rest_menu_open or rest_menu.is_open():
-		failures.append("Esc did not close the checkpoint menu")
+		failures.append("Esc did not close the rest-site menu")
 	if player.input_locked or get_tree().paused:
-		failures.append("closing the checkpoint menu did not return control")
-	# Dying returns the hunter to the rested flame and resets every enemy.
+		failures.append("closing the rest-site menu did not return control")
+	# Travel between crosses already touched. An untouched cross stays hidden
+	# from the list and cannot be travelled to.
+	var threshold_id := "threshold_cross"
+	var threshold_site: Node3D = desert.get_rest_site(threshold_id)
+	if threshold_site == null:
+		failures.append("threshold rest site is missing")
+	else:
+		if bool(threshold_site.call("is_lit")):
+			failures.append("threshold cross started lit before being touched")
+		var hub_pos_before := player.global_position
+		_on_checkpoint_travel_requested(threshold_id)
+		if player.global_position.distance_to(hub_pos_before) > 0.1:
+			failures.append("travelled to an untouched cross")
+		player.set_control_enabled(true)
+		player.set_mouse_captured(false)
+		var threshold_spawn := desert.get_rest_site_spawn_world(threshold_id)
+		player.teleport(threshold_spawn, 0.0, -0.1)
+		player.input_locked = false
+		await _wait_frames(8)
+		if not hud._interact_show or not hud.interact_label.text.contains("TOUCH THE CROSS"):
+			failures.append("threshold cross prompt missing ('%s')" % hud.interact_label.text)
+		await _send_key(KEY_F)
+		if not _rest_menu_open or not rest_menu.is_open() or rest_menu._view != "actions":
+			failures.append("touching the threshold cross did not open its action menu")
+		if not _discovered_rest_sites.has(threshold_id) or _last_rest_site != threshold_id or not bool(threshold_site.call("is_lit")):
+			failures.append("touching the threshold cross did not discover/light it (%s / %s)" % [str(_discovered_rest_sites), _last_rest_site])
+		rest_menu._request_action(CheckpointMenu.ACTION_TRAVEL)
+		if rest_menu._travel_rows.size() != 2:
+			failures.append("travel list should list both touched crosses, got %d" % rest_menu._travel_rows.size())
+		else:
+			var hub_row := -1
+			var thr_row := -1
+			for i in range(rest_menu._travel_rows.size()):
+				if str(rest_menu._travel_rows[i]["id"]) == hub_id:
+					hub_row = i
+				elif str(rest_menu._travel_rows[i]["id"]) == threshold_id:
+					thr_row = i
+			if hub_row < 0 or thr_row < 0:
+				failures.append("travel list is missing the hub or threshold cross")
+			elif bool(rest_menu._travel_rows[hub_row]["current"]) or not bool(rest_menu._travel_rows[thr_row]["current"]):
+				failures.append("travel list did not mark the current threshold cross")
+			if hub_row >= 0:
+				rest_menu._on_travel_row_pressed(hub_id)
+				await _wait_frames(4)
+				var hub_spawn := desert.get_rest_site_spawn_world(hub_id)
+				if _rest_menu_open or rest_menu.is_open():
+					failures.append("travelling did not close the rest-site menu")
+				if _last_rest_site != hub_id:
+					failures.append("travelling to the pilgrim cross did not remember it (%s)" % _last_rest_site)
+				if player.global_position.distance_to(hub_spawn) > 1.0:
+					failures.append("travelling to the pilgrim cross did not place the hunter at its spawn (%s vs %s)" % [str(player.global_position), str(hub_spawn)])
+				if player.input_locked or not player.mouse_captured:
+					failures.append("travelling did not hand control back to the hunter")
+				# Open the hub menu again and travel back to the threshold cross.
+				await _wait_frames(4)
+				await _send_key(KEY_F)
+				if not _rest_menu_open or rest_menu._view != "actions":
+					failures.append("could not reopen the rest menu at the pilgrim cross after travel")
+				else:
+					rest_menu._request_action(CheckpointMenu.ACTION_TRAVEL)
+					rest_menu._on_travel_row_pressed(threshold_id)
+					await _wait_frames(4)
+					if _last_rest_site != threshold_id or player.global_position.distance_to(threshold_spawn) > 1.0:
+						failures.append("travelling back to the threshold cross failed (%s at %s)" % [_last_rest_site, str(player.global_position)])
+	# Dying returns the hunter to the last touched cross and resets every enemy.
 	player.set_control_enabled(true)
+	if _rest_menu_open or rest_menu.is_open():
+		_close_rest_menu_silent()
+		player.set_control_enabled(true)
 	var away := desert.to_global(Vector3(DesertBuilder.SPAWN_LOCAL.x + 4.0, 1.0, DesertBuilder.SPAWN_LOCAL.z - 4.0))
 	player.teleport(away, 0.0, -0.1)
 	player.restore_full_health()
@@ -6774,8 +7005,10 @@ func _run_deserttest() -> void:
 		failures.append("test could not apply lethal damage to the hunter")
 	await _wait_frames(6)
 	var respawn_local := player.global_position - desert.global_position
-	if respawn_local.distance_to(Vector3(cp_local.x, respawn_local.y, cp_local.z + 1.6)) > 2.4:
-		failures.append("death did not return the hunter to the Vigil Flame (%s)" % str(respawn_local))
+	var last_spawn_id := _last_rest_site if _last_rest_site != "" else hub_id
+	var last_spawn_local := desert.get_rest_site_spawn_world(last_spawn_id) - desert.global_position
+	if respawn_local.distance_to(Vector3(last_spawn_local.x, respawn_local.y, last_spawn_local.z)) > 1.4:
+		failures.append("death did not return the hunter to the last touched cross (%s vs %s)" % [str(respawn_local), str(last_spawn_local)])
 	if scorpions.size() != DesertBuilder.SCORPION_SPOTS.size():
 		failures.append("death did not reset the scorpions (size=%d)" % scorpions.size())
 	for s in scorpions:
@@ -6922,6 +7155,11 @@ func _run_deserttest() -> void:
 			failures.append("desert save did not record the raised EROSION stat (%s)" % str(snap_stats))
 		if not bool(desert_snap.get("checkpoint_rested", false)):
 			failures.append("desert save did not record the rested checkpoint")
+		var snap_sites: Variant = desert_snap.get("rest_sites_discovered", null)
+		if not (snap_sites is Array) or not (snap_sites as Array).has("pilgrim_cross") or not (snap_sites as Array).has("threshold_cross"):
+			failures.append("desert save did not record both touched crosses (%s)" % str(snap_sites))
+		if str(desert_snap.get("last_rest_site", "")) != "threshold_cross":
+			failures.append("desert save did not record the last touched cross (%s)" % str(desert_snap.get("last_rest_site", null)))
 		if not str(SaveSystem.get_slot_info(2).get("summary", "")).contains("Pale Shore"):
 			failures.append("desert slot summary does not mention the Pale Shore ('%s')" % str(SaveSystem.get_slot_info(2).get("summary", "")))
 
@@ -6984,8 +7222,15 @@ func _run_deserttest() -> void:
 		failures.append("desert load did not restore PlayerStats level 2 (got %d)" % player.stats.level)
 	if not hud.progress_label.visible or not hud.progress_label.text.contains("LEVEL 2") or not hud.progress_label.text.contains("BLOOD %d" % DesertScorpion.BLOOD_REWARD):
 		failures.append("desert load did not refresh the level/blood HUD ('%s')" % hud.progress_label.text)
-	if _desert_respawn_world().distance_to(desert.get_checkpoint_world()) > 0.05:
-		failures.append("desert load did not restore the Vigil Flame respawn point")
+	if _desert_respawn_world().distance_to(desert.get_rest_site_spawn_world("threshold_cross")) > 0.05:
+		failures.append("desert load did not restore the last touched cross respawn point")
+	if not _discovered_rest_sites.has("pilgrim_cross") or not _discovered_rest_sites.has("threshold_cross") or _last_rest_site != "threshold_cross":
+		failures.append("desert load did not restore crossed sites (%s / %s)" % [str(_discovered_rest_sites), _last_rest_site])
+	for sid in ["pilgrim_cross", "threshold_cross"]:
+		if not desert.is_rest_site_lit(sid):
+			failures.append("desert load did not relight touched cross %s" % sid)
+	if desert.is_rest_site_lit("skyward_cross"):
+		failures.append("desert load lit an untouched cross")
 	if scorpions.size() != DesertBuilder.SCORPION_SPOTS.size() - 1:
 		failures.append("desert load did not restore all %d living dune scorpions (size=%d)" % [DesertBuilder.SCORPION_SPOTS.size() - 1, scorpions.size()])
 	else:
@@ -7085,7 +7330,7 @@ func _run_deserttest() -> void:
 
 	_restore_test_save(had_save, backup)
 	if failures.is_empty():
-		print("[deserttest] PASS - no cutscene dialogue; cutscene poses + fade + chapter card; Pale Shore wake, quest, progress HUD and terrain; scorpion ambush, lock-on, floating world hp bar, no slain note; hold-RMB blood drain + husk dissolve + banked blood; Vigil Flame rest, menu level-up with D&D stats, respawn at flame with enemy reset; ruin threshold; Dialogue Manager dialogue (5 lines, CONTINUE/END) + vampire; cathedral/desert save + load incl. progression; final ending + save guards")
+		print("[deserttest] PASS - no cutscene dialogue; cutscene poses + fade + chapter card; Pale Shore wake, quest, progress HUD and terrain; scorpion ambush, lock-on, floating world hp bar, no slain note; hold-RMB blood drain + husk dissolve + banked blood; Orthodox cross rest_site.tscn with crimson particles/light, TOUCH THE CROSS prompt, right-side Level Up/Travel menu, ledger level-up with D&D stats, discovered-cross travel, respawn at last cross with enemy reset; ruin threshold; Dialogue Manager dialogue (5 lines, CONTINUE/END) + vampire; cathedral/desert save + load incl. progression and rest sites; final ending + save guards")
 		await _quit_clean(0)
 	else:
 		for f in failures:

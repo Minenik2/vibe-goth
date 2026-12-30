@@ -18,6 +18,12 @@ const HORSE_LOCAL := Vector3(15.5, 0.0, 7.5)
 ## The Vigil Flame: the Pale Shore's central shrine checkpoint on the pilgrim
 ## road, where the looping east and west ruin routes part.
 const CHECKPOINT_LOCAL := Vector3(-3.0, 0.0, -11.5)
+## The wayside Orthodox cross rest sites. The pilgrim cross stands at the hub;
+## the threshold cross waits beside the sanctuary approach, and the skyward
+## cross crowns the Skyward Ruin summit. Every cross is a separate rest_site.tscn.
+const THRESHOLD_CROSS_LOCAL := Vector3(-1.2, 0.0, -29.5)
+const REST_SITE_HUB_ID := "pilgrim_cross"
+const REST_SITE_SCENE := preload("res://assets/restSite/rest_site.tscn")
 const SCORPION_SPOTS := [
 	Vector3(-4.6, 0.0, 13.0),
 	Vector3(-5.4, 0.0, -1.5),
@@ -75,6 +81,7 @@ var root_ark: Node3D
 var root_ruin: Node3D
 var root_sky: Node3D
 var root_hub: Node3D
+var root_sites: Node3D
 var root_props: Node3D
 var root_fx: Node3D
 var npc: Node3D
@@ -83,6 +90,8 @@ var ruin_brazier_light: OmniLight3D
 var ark_lantern_light: OmniLight3D
 var checkpoint_light: OmniLight3D
 var summit_light: OmniLight3D
+var rest_sites: Dictionary = {}
+var rest_site_order: Array[String] = []
 var _flicker: Array = []
 var _pennants: Array = []
 var _env: Environment
@@ -103,6 +112,7 @@ func build() -> void:
 	root_ruin = _group("Ruin")
 	root_sky = _group("SkywardRuin")
 	root_hub = _group("VigilHub")
+	root_sites = _group("RestSites")
 	root_props = _group("DesertProps")
 	root_fx = _group("DesertAtmosphere")
 	_build_environment()
@@ -111,7 +121,7 @@ func build() -> void:
 	_build_ark()
 	_build_ruin()
 	_build_sky_ruin()
-	_build_vigil_shrine()
+	_build_rest_sites()
 	_build_hub_routes()
 	_build_npc()
 	_build_horse_and_rider()
@@ -388,10 +398,13 @@ func terrain_height(x: float, z: float) -> float:
 	var ark_flat := 1.0 - smoothstep(15.0, 27.0, ad)
 	h = lerp(h, 0.06, ark_flat * 0.92)
 
-	# Level the hub and the looping east/west branch shortcuts so they read as
-	# deliberate routes out of the Vigil Flame rather than open dune scramble.
+	# Level the hub, the threshold cross apron and the looping east/west branch
+	# shortcuts so they read as deliberate routes out of the Vigil Flame rather
+	# than open dune scramble.
 	var cp_d := Vector2(x - CHECKPOINT_LOCAL.x, z - CHECKPOINT_LOCAL.z).length()
 	h = lerp(h, 0.20, 1.0 - smoothstep(2.6, 6.0, cp_d))
+	var rc_d := Vector2(x - THRESHOLD_CROSS_LOCAL.x, z - THRESHOLD_CROSS_LOCAL.z).length()
+	h = lerp(h, 0.22, 1.0 - smoothstep(2.8, 6.2, rc_d))
 	var br := 1.0 - smoothstep(1.5, 4.4, branch_distance(x, z))
 	h = lerp(h, 0.24, br * 0.90)
 
@@ -555,9 +568,67 @@ func get_ruin_front_world() -> Vector3:
 	return to_global(Vector3(8.0, terrain_height(8.0, -29.0), -29.0))
 
 
-## The Vigil Flame shrine on the pilgrim road.
+## The hub pilgrim cross on the pilgrim road.
 func get_checkpoint_world() -> Vector3:
+	var hub := get_rest_site(REST_SITE_HUB_ID)
+	if hub != null:
+		return hub.global_position
 	return to_global(Vector3(CHECKPOINT_LOCAL.x, terrain_height(CHECKPOINT_LOCAL.x, CHECKPOINT_LOCAL.z) + 0.04, CHECKPOINT_LOCAL.z))
+
+
+## Ordered rest-site ids on the Pale Shore (hub, threshold, skyward summit).
+func get_rest_site_ids() -> Array[String]:
+	var out: Array[String] = []
+	out.assign(rest_site_order)
+	return out
+
+
+func has_rest_site(site_id: String) -> bool:
+	return rest_sites.has(site_id)
+
+
+func get_rest_site(site_id: String) -> Node3D:
+	return rest_sites.get(site_id, null) as Node3D
+
+
+func get_rest_site_name(site_id: String) -> String:
+	var site := get_rest_site(site_id)
+	return str(site.get("display_name")) if site != null else ""
+
+
+## Base of the cross (used for interaction range checks).
+func get_rest_site_base_world(site_id: String) -> Vector3:
+	var site := get_rest_site(site_id)
+	if site != null:
+		return site.global_position
+	if site_id == REST_SITE_HUB_ID:
+		return to_global(Vector3(CHECKPOINT_LOCAL.x, terrain_height(CHECKPOINT_LOCAL.x, CHECKPOINT_LOCAL.z) + 0.02, CHECKPOINT_LOCAL.z))
+	return Vector3.ZERO
+
+
+## Where the hunter stands after resting, travelling or respawning at a cross.
+func get_rest_site_spawn_world(site_id: String) -> Vector3:
+	var site := get_rest_site(site_id)
+	if site != null:
+		return site.call("get_spawn_world") as Vector3
+	return get_checkpoint_world()
+
+
+func set_rest_site_lit(site_id: String, on: bool, instant: bool = true) -> void:
+	var site := get_rest_site(site_id)
+	if site != null:
+		site.call("set_lit", on, instant)
+
+
+func is_rest_site_lit(site_id: String) -> bool:
+	var site := get_rest_site(site_id)
+	return bool(site.call("is_lit")) if site != null else false
+
+
+func pulse_rest_site(site_id: String) -> void:
+	var site := get_rest_site(site_id)
+	if site != null:
+		site.call("pulse_burst")
 
 
 ## Walking-surface world position of Skyward Ruin landing `i` (0 = base beside
@@ -1104,79 +1175,52 @@ func _build_sky_ruin() -> void:
 		MeshKit.box(sky, Vector3(8.6, 0.46, 0.52), Vector3(cx, cy + 4.62, cz + float(bz2)), pale, Vector3.ZERO, "SkySummitLintel")
 	for bx2 in [-3.6, 3.6]:
 		MeshKit.box(sky, Vector3(0.52, 0.46, 8.6), Vector3(cx + float(bx2), cy + 4.62, cz), pale, Vector3.ZERO, "SkySummitLintel")
-	# Central dais, ash and the crimson-gold beacon.
-	MeshKit.cyl(sky, 1.5, 1.7, 0.26, Vector3(cx, cy + 0.13, cz), pale, Vector3.ZERO, 16, "SkyAltarStepA")
-	MeshKit.cyl(sky, 1.1, 1.35, 0.26, Vector3(cx, cy + 0.38, cz), stone, Vector3.ZERO, 16, "SkyAltarStepB")
-	MeshKit.sphere(sky, 0.78, Vector3(cx, cy + 0.58, cz), mats["ash"], Vector3(1.0, 0.34, 1.0), Vector3.ZERO, 12, 6, "SkyAltarAsh")
-	# Tall jagged beacon: layered emissive shards and a floating halo.
-	MeshKit.sphere(sky, 0.62, Vector3(cx, cy + 1.75, cz), mats["flame_crimson"], Vector3(0.72, 2.1, 0.72), Vector3(0.0, 0.4, 0.0), 7, 4, "SkyBeaconBody")
-	MeshKit.sphere(sky, 0.38, Vector3(cx, cy + 2.05, cz), mats["flame_core"], Vector3(0.7, 2.0, 0.7), Vector3(0.0, 0.2, 0.0), 7, 4, "SkyBeaconCore")
-	MeshKit.cone(sky, 0.34, 1.5, Vector3(cx, cy + 3.2, cz), mats["flame_crimson"], Vector3(0.0, 0.6, 0.0), 7, "SkyBeaconTip")
-	MeshKit.torus(sky, 0.09, 0.86, Vector3(cx, cy + 2.55, cz), mats["lantern_glass"], Vector3(PI * 0.5, 0, 0), 20, 6, "SkyBeaconHalo")
-	summit_light = OmniLight3D.new()
-	summit_light.name = "SkySummitBeaconLight"
-	summit_light.position = Vector3(cx, cy + 3.2, cz)
-	summit_light.light_color = Color(1.0, 0.52, 0.34)
-	summit_light.light_energy = 5.2
-	summit_light.omni_range = 30.0
-	summit_light.omni_attenuation = 1.25
-	sky.add_child(summit_light)
-	_flicker.append({"light": summit_light, "energy": 5.2, "phase": 2.1, "speed": 4.4})
+	# The summit altar now crowns the Skyward Cross rest site (see
+	# _build_rest_sites): the three-bar Orthodox cross stands between the four
+	# columns where the beacon once burned.
 
 
 # ---------------------------------------------------------------------------
-# The Vigil Flame hub shrine
+# Wayside Orthodox cross rest sites (assets/restSite/rest_site.tscn)
 # ---------------------------------------------------------------------------
 
-func _build_vigil_shrine() -> void:
-	var cp_y := terrain_height(CHECKPOINT_LOCAL.x, CHECKPOINT_LOCAL.z)
-	var shrine := Node3D.new()
-	shrine.name = "VigilFlame"
-	shrine.position = Vector3(CHECKPOINT_LOCAL.x, cp_y, CHECKPOINT_LOCAL.z)
-	root_hub.add_child(shrine)
-	var stone: Material = mats["sky_stone"]
-	var pale: Material = mats["ruin_pale"]
-
-	# Stepped circular plinth worn into the pilgrim road.
-	MeshKit.cyl(shrine, 1.62, 1.82, 0.16, Vector3(0, 0.04, 0), stone, Vector3.ZERO, 16, "VigilStepA")
-	MeshKit.cyl(shrine, 1.24, 1.42, 0.15, Vector3(0, 0.19, 0), pale, Vector3.ZERO, 16, "VigilStepB")
-	MeshKit.cyl(shrine, 0.88, 1.02, 0.16, Vector3(0, 0.34, 0), stone, Vector3.ZERO, 16, "VigilStepC")
-	MeshKit.sphere(shrine, 0.66, Vector3(0, 0.47, 0), mats["ash"], Vector3(1.05, 0.36, 1.05), Vector3.ZERO, 12, 6, "VigilAsh")
-	# The coiled sword driven point-down into the ash.
-	var sword := Node3D.new()
-	sword.name = "VigilSword"
-	sword.position = Vector3(0.0, 0.48, 0.0)
-	sword.rotation = Vector3(0.07, 0.35, 0.10)
-	shrine.add_child(sword)
-	MeshKit.box(sword, Vector3(0.13, 1.62, 0.055), Vector3(0, 0.81, 0), mats["iron"], Vector3.ZERO, "VigilBlade")
-	MeshKit.box(sword, Vector3(0.055, 1.62, 0.075), Vector3(0, 0.81, 0), mats["iron_rust"], Vector3.ZERO, "VigilFuller")
-	MeshKit.box(sword, Vector3(0.68, 0.095, 0.13), Vector3(0, 1.64, 0), mats["iron_rust"], Vector3.ZERO, "VigilGuard")
-	MeshKit.cyl(sword, 0.05, 0.055, 0.34, Vector3(0, 1.86, 0), mats["leather"], Vector3.ZERO, 8, "VigilGrip")
-	MeshKit.sphere(sword, 0.09, Vector3(0, 2.08, 0), mats["iron_rust"], Vector3.ONE, Vector3.ZERO, 8, 5, "VigilPommel")
-	# Crimson-gold flame licking up around the blade.
-	MeshKit.sphere(shrine, 0.24, Vector3(0.0, 1.02, 0.0), mats["flame_crimson"], Vector3(1.0, 1.5, 1.0), Vector3.ZERO, 8, 5, "VigilFlameBody")
-	MeshKit.sphere(shrine, 0.15, Vector3(0.06, 1.34, 0.04), mats["flame_core"], Vector3(0.9, 1.7, 0.9), Vector3.ZERO, 8, 5, "VigilFlameCore")
-	MeshKit.cone(shrine, 0.17, 0.95, Vector3(0.0, 1.95, 0.0), mats["flame_crimson"], Vector3(0.0, 0.5, 0.0), 7, "VigilFlameTongue")
-	MeshKit.sphere(shrine, 0.11, Vector3(-0.34, 0.98, 0.16), mats["flame_crimson"], Vector3(1.0, 1.3, 1.0), Vector3.ZERO, 7, 4, "VigilFlameWispA")
-	MeshKit.sphere(shrine, 0.09, Vector3(0.3, 0.9, -0.24), mats["flame_core"], Vector3(1.0, 1.4, 1.0), Vector3.ZERO, 7, 4, "VigilFlameWispB")
-	checkpoint_light = OmniLight3D.new()
-	checkpoint_light.name = "VigilFlameLight"
-	checkpoint_light.position = Vector3(0, 1.55, 0)
-	checkpoint_light.light_color = Color(1.0, 0.58, 0.36)
-	checkpoint_light.light_energy = 3.4
-	checkpoint_light.omni_range = 13.0
-	checkpoint_light.omni_attenuation = 1.35
-	shrine.add_child(checkpoint_light)
-	_flicker.append({"light": checkpoint_light, "energy": 3.4, "phase": 0.7, "speed": 6.0})
-
-	# Two low waystones flank the shrine's road-side approach.
-	for side in [-1.0, 1.0]:
-		var sx := float(side) * 2.35
-		var stone_h := 1.45 if side < 0.0 else 1.2
-		MeshKit.box(shrine, Vector3(0.46, stone_h, 0.36), Vector3(sx, stone_h * 0.5, 0.7), stone, Vector3(0, 0.2 * float(side), 0.04 * float(side)), "VigilWaystone")
-		MeshKit.box(shrine, Vector3(0.56, 0.12, 0.46), Vector3(sx, stone_h + 0.05, 0.7), pale, Vector3.ZERO, "VigilWaystoneCap")
-		MeshKit.box(shrine, Vector3(0.12, 0.32, 0.04), Vector3(sx, 0.82, 0.88), mats["ember"], Vector3.ZERO, "VigilWaystoneRune")
-		MeshKit.static_box(shrine, Vector3(0.5, stone_h, 0.4), Vector3(sx, stone_h * 0.5, 0.7), Vector3.ZERO, "VigilWaystoneCol")
+func _build_rest_sites() -> void:
+	rest_sites.clear()
+	rest_site_order.clear()
+	var defs := [
+		{
+			"id": "pilgrim_cross", "name": "PILGRIM CROSS",
+			"pos": Vector3(CHECKPOINT_LOCAL.x, terrain_height(CHECKPOINT_LOCAL.x, CHECKPOINT_LOCAL.z) + 0.02, CHECKPOINT_LOCAL.z),
+			"yaw": 0.0,
+		},
+		{
+			"id": "threshold_cross", "name": "THRESHOLD CROSS",
+			"pos": Vector3(THRESHOLD_CROSS_LOCAL.x, terrain_height(THRESHOLD_CROSS_LOCAL.x, THRESHOLD_CROSS_LOCAL.z) + 0.02, THRESHOLD_CROSS_LOCAL.z),
+			"yaw": 0.0,
+		},
+		{
+			"id": "skyward_cross", "name": "SKYWARD CROSS",
+			"pos": Vector3(SUMMIT_LOCAL.x, SUMMIT_TOP_Y, SUMMIT_LOCAL.y),
+			"yaw": 0.0,
+		},
+	]
+	for d in defs:
+		var site: Node3D = REST_SITE_SCENE.instantiate()
+		site.name = "RestSite_" + str(d["id"])
+		site.site_id = str(d["id"])
+		site.display_name = str(d["name"])
+		var pos: Vector3 = d["pos"]
+		site.position = pos
+		site.rotation.y = float(d["yaw"])
+		root_sites.add_child(site)
+		rest_sites[site.site_id] = site
+		rest_site_order.append(site.site_id)
+	var hub := get_rest_site(REST_SITE_HUB_ID)
+	if hub != null:
+		checkpoint_light = hub.get_light()
+	var skyward := get_rest_site("skyward_cross")
+	if skyward != null:
+		summit_light = skyward.get_light()
 
 
 # ---------------------------------------------------------------------------
@@ -1492,6 +1536,8 @@ func _prop_clear(x: float, z: float) -> bool:
 	if x > 14.0 and z < -9.5:
 		return false
 	if Vector2(x - CHECKPOINT_LOCAL.x, z - CHECKPOINT_LOCAL.z).length() < 5.6:
+		return false
+	if Vector2(x - THRESHOLD_CROSS_LOCAL.x, z - THRESHOLD_CROSS_LOCAL.z).length() < 4.8:
 		return false
 	if branch_distance(x, z) < 3.1:
 		return false
