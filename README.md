@@ -182,16 +182,17 @@ like *Zenless Zone Zero*: the new page fades in with a brief gold flash, the sta
   Mementos have three rarity tiers: **3-star (blue)**, **4-star (purple)** and **5-star
   (yellow)**. The number of stars is shown in the rarity colour in a star row above the
   illustration, and the framed card's outline, ornament tint and glow follow the memento's
-  rarity colour; switch-grid tiles and thumbnail frames use the same rarity outline.
+  rarity colour; switch-grid tiles use the same rarity outline.
 
-  The default view shows an ornate rarity-tinted picture card centre-left beneath its star row
-  with a thumbnail strip below, and a dark details panel on the right: title,
-  `Lv. x / Lv. x`, **Attributes** HP / ATK bonuses with a preview of the resulting base values
-  from `resource/player.tres`, **Motive Skill** description and flavor quote, and an **In Use /
-  Not in Use** indicator (no rarity text label, no rank diamonds and no skill-name heading).
-  Two buttons sit at the **bottom right**: **Switch** and **Ascend**. **W** / **S**, the arrow
-  buttons, thumbnail clicks or the card choose a memento; **Enter** / **Space** or clicking the
-  card equips or unequips it.
+  The default view shows a single ornate rarity-tinted picture card centre-left beneath its
+  star row (no top prev / next arrows and no bottom thumbnail list), and a dark details panel on
+  the right: title, `Lv. x / Lv. x`, **Attributes** HP / ATK bonuses with a preview of the
+  resulting base values from `resource/player.tres`, **Motive Skill** description and flavor
+  quote, and an **In Use / Not in Use** indicator (no rarity text label, no rank diamonds and no
+  skill-name heading). Two buttons sit at the **bottom right**: **Switch** and **Ascend**.
+  **Enter** / **Space** or clicking the card equips or unequips it. The detail view does not
+  cycle mementos with **W** / **S**; changing mementos happens only through the **Switch**
+  button's Switch Motive view.
 
   **Switch** opens the Switch Motive view: a scrollable 3-column grid of memento tiles (rarity
   stars above the art, rarity-coloured outline, level) on the left, the framed card with its
@@ -1060,8 +1061,8 @@ scripts/
                        showcase poses, the clickable HP / ATK / DEF / CRIT RATE / CRIT DMG
                        stat strip opening the Base Stats / Advanced Stats sheet overlay,
                        D&D attribute stats fed by resource/player.tres, the Mementos overlay
-                       loaded from resource/mementos/*.tres (detail: illustrated rarity-tinted
-                       card + star row above the image + thumbnails left, right details panel with
+                       loaded from resource/mementos/*.tres (detail: single illustrated rarity-tinted
+                       card + star row above the image, no arrows or thumbnail strip, right details panel with
                        HP / ATK base bonuses, Motive Skill description, In Use status and
                        bottom-right Switch / Ascend; Switch: 3-column star-rated grid + card +
                        details + Equip / Switch / Unequip + Ascend; Ascend: Amplify nav, card,
@@ -1286,7 +1287,9 @@ godot.exe --headless --path . -- --startuptest
 # resource/mementos/*.tres MementoData files (3 blue / 4 purple / 5 yellow rarity stars above a
 # rarity-tinted framed picture card, right-side details panel with title / Lv. line / Attributes
 # HP+ATK base bonuses / Motive Skill description / In Use status / bottom-right Switch + Ascend,
-# and no rarity label, rank diamonds or skill-name heading), W/S card selection, ENTER equip / unequip folding flat
+# no rarity label, rank diamonds, skill-name heading, top arrows or bottom thumbnail list, and
+# W/S do not cycle the detail view so memento switching happens only through the Switch button),
+# ENTER equip / unequip folding flat
 # bonuses into BASE ATK and BASE HP dynamically from resource/player.tres and refreshing the
 # Character stat strip, Switch view (3-column card grid + centre card + details, Equip / Switch /
 # Unequip, Esc back), Ascend / Amplify view (Amplify + Attune nav, level cap and HP / ATK next

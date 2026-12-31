@@ -4622,8 +4622,15 @@ func _run_charactertest() -> void:
 					failures.append("Mementos base preview reads '%s' instead of containing '%s'" % [character_menu._memento_base_note.text if character_menu._memento_base_note != null else "<null>", expect_note])
 				if character_menu._memento_status_label == null or character_menu._memento_status_label.text != "Not in Use":
 					failures.append("Mementos status starts as '%s' instead of Not in Use" % (character_menu._memento_status_label.text if character_menu._memento_status_label != null else "<null>"))
-				if character_menu._memento_thumb_buttons.size() != mementos.size():
-					failures.append("Mementos thumbnail strip has %d cards instead of %d" % [character_menu._memento_thumb_buttons.size(), mementos.size()])
+				# The detail view has no top arrows and no bottom memento list:
+				# switching between mementos happens only through the Switch button.
+				for removed_node_name in ["MementoPrev", "MementoNext", "MementoThumbs", "MementoRankRow"]:
+					if character_menu._memento_detail_root.find_child(removed_node_name, true, false) != null:
+						failures.append("Mementos detail view still has the removed '%s' element" % removed_node_name)
+				for thumb_node in character_menu._memento_detail_root.find_children("MementoThumb*", "", true, false):
+					failures.append("Mementos detail view still shows a thumbnail entry (%s)" % thumb_node.name)
+				if character_menu._memento_detail_root.find_child("MementoStarRow", true, false) == null:
+					failures.append("Mementos detail view is missing its rarity star row")
 				# Default detail view has Switch and Ascend at the bottom right.
 				if character_menu._memento_switch_btn == null or character_menu._memento_switch_btn.text != "Switch":
 					failures.append("Mementos Switch button starts as '%s' instead of Switch" % (character_menu._memento_switch_btn.text if character_menu._memento_switch_btn != null else "<null>"))
@@ -4650,25 +4657,19 @@ func _run_charactertest() -> void:
 						failures.append("Mementos details panel is not on the right side (rect %s)" % str(panel_rect))
 				else:
 					failures.append("Mementos card or details panel was not built")
-				# W / S select cards; details follow the selection.
+				# The detail view stays on one memento: W / S do not cycle cards
+				# there; switching between mementos happens only via the Switch
+				# button's Switch Motive view.
 				await _send_key(KEY_S)
-				if character_menu._memento_index != 1:
-					failures.append("S on Mementos did not select the next card (index %d)" % character_menu._memento_index)
+				if character_menu._memento_index != 0:
+					failures.append("S on the Mementos detail view switched cards (index %d) instead of only using the Switch menu" % character_menu._memento_index)
+				await _send_key(KEY_W)
+				if character_menu._memento_index != 0:
+					failures.append("W on the Mementos detail view switched cards (index %d) instead of only using the Switch menu" % character_menu._memento_index)
 				var m1: MementoData = mementos[1]
 				var m1_id := m1.id
 				var m1_hp := m1.effective_hp(0)
 				var m1_atk := m1.effective_atk(0)
-				if character_menu._memento_title == null or character_menu._memento_title.text != m1.display_name:
-					failures.append("Mementos selection did not update the details title to '%s'" % m1.display_name)
-				if character_menu._memento_stars == null or character_menu._memento_stars.count != m1.rarity or not character_menu._memento_stars.color.is_equal_approx(m1.rarity_color()):
-					failures.append("Mementos selection did not update the rarity stars to %d for %s" % [m1.rarity, m1_id])
-				if character_menu._memento_card != null:
-					var m1_sb := character_menu._memento_card.get_theme_stylebox("panel") as StyleBoxFlat
-					if m1_sb == null or not m1_sb.border_color.is_equal_approx(m1.rarity_color().lightened(0.18)):
-						failures.append("Mementos selection did not re-tint the card outline for %s" % m1_id)
-				await _send_key(KEY_W)
-				if character_menu._memento_index != 0:
-					failures.append("W on Mementos did not return to the first card (index %d)" % character_menu._memento_index)
 				# ENTER equips the selected memento: its flat bonuses raise BASE
 				# ATK and BASE HP on top of resource/player.tres (not the total or
 				# the attribute bonuses, which stay in their own pool).
@@ -5212,7 +5213,7 @@ func _run_charactertest() -> void:
 	_restore_file_bytes(SaveSystem.SAVE_PATH, save_backup)
 	_restore_file_bytes(GameSettings.SETTINGS_PATH, settings_backup)
 	if failures.is_empty():
-		print("[charactertest] PASS - C opens the character menu over a paused world; Character shows live level, blood, offering cost, the HP / ATK / DEF / CRIT RATE / CRIT DMG stat strip and the three attributes (Strength / Erosion / Constitution) shown as full names + scores only, with simple hover explanations (Increases ATK / Increases CRIT Rate and Break Efficiency / Increases HP and DEF) and no modifiers or D&D subtitle, plus PlayerStats ATK/HP/DEF/CRIT totals; clicking the strip opens the stat sheet overlay with Base Stats (HP / ATK / DEF / CRIT Rate / CRIT DMG) and Advanced Stats (Break Efficiency only) with a circled i that toggles the break-meter explanation on click (never on hover), closed by Esc / close button / scrim; Mementos loads its cards from editable resource/mementos/*.tres MementoData resources and replaces the old weapon page with a full-screen illustrated, rarity-tinted framed picture card centre-left (3 blue / 4 purple / 5 yellow stars above the image, rarity-coloured outline) plus a right-side dark details panel (title, Lv. line, Attributes HP / ATK base bonuses with resource preview, Motive Skill description, In Use status and bottom-right Switch / Ascend buttons; no rarity label, rank diamonds or skill-name heading), W / S select cards, ENTER / click equips, unequips or opens Ascend, Switch opens the Switch Motive view (left 3-column card grid, centre card, right details, Equip / Switch / Unequip + Ascend, Esc back), Ascend opens the Amplify view (Amplify / Attune nav, card, rarity stars, level cap and HP / ATK next-ascension preview, Material Cost and blood-cost Ascend button that locks as Insufficient blood. / Ascension Complete) and spends banked blood to raise the ascension count, level cap and flat base bonuses, folding the memento's bonuses into the hunter's BASE ATK / HP dynamically from resource/player.tres while refreshing the live character record and restoring the editable base on unequip; the stage mirrors the PS2Post PSX filter (shader, tuning, F2 live toggle) on its own viewport while the menu stays crisp; D / buttons / 1-4 / A / arrows switch tabs and the 3D stage changes stance, sword visibility and eases to a new camera rig; Talents clears the left column, centres the zoomed-out camera above the hunter and curves the four ornate talent medallions (Hunter's Strike / Basic Attack, E skill, Q ultimate, last-shot passive) beneath him, with the detail panel showing Lv. and opening only on click, swapping ABOUT / DETAILS (Basic Attack explains the five strikes and Ammunition rules and DETAILS lists only the five strike DMG percentages), collapsing on re-click or background click, and W / S moving only the highlight; the character menu plays character_menu.ogg and restores the previous score on close, talent medallions play talent_hover.ogg / talent_hit.ogg on dedicated voices, Esc and C close cleanly, and title and pause screens block it")
+		print("[charactertest] PASS - C opens the character menu over a paused world; Character shows live level, blood, offering cost, the HP / ATK / DEF / CRIT RATE / CRIT DMG stat strip and the three attributes (Strength / Erosion / Constitution) shown as full names + scores only, with simple hover explanations (Increases ATK / Increases CRIT Rate and Break Efficiency / Increases HP and DEF) and no modifiers or D&D subtitle, plus PlayerStats ATK/HP/DEF/CRIT totals; clicking the strip opens the stat sheet overlay with Base Stats (HP / ATK / DEF / CRIT Rate / CRIT DMG) and Advanced Stats (Break Efficiency only) with a circled i that toggles the break-meter explanation on click (never on hover), closed by Esc / close button / scrim; Mementos loads its cards from editable resource/mementos/*.tres MementoData resources and replaces the old weapon page with a full-screen illustrated, rarity-tinted framed picture card centre-left (3 blue / 4 purple / 5 yellow stars above the image, rarity-coloured outline) plus a right-side dark details panel (title, Lv. line, Attributes HP / ATK base bonuses with resource preview, Motive Skill description, In Use status and bottom-right Switch / Ascend buttons; no rarity label, rank diamonds or skill-name heading; no top arrows or bottom thumbnail list and W / S do not cycle the detail view, so switching happens only through the Switch button), ENTER / click equips, unequips or opens Ascend, Switch opens the Switch Motive view (left 3-column card grid, centre card, right details, Equip / Switch / Unequip + Ascend, Esc back), Ascend opens the Amplify view (Amplify / Attune nav, card, rarity stars, level cap and HP / ATK next-ascension preview, Material Cost and blood-cost Ascend button that locks as Insufficient blood. / Ascension Complete) and spends banked blood to raise the ascension count, level cap and flat base bonuses, folding the memento's bonuses into the hunter's BASE ATK / HP dynamically from resource/player.tres while refreshing the live character record and restoring the editable base on unequip; the stage mirrors the PS2Post PSX filter (shader, tuning, F2 live toggle) on its own viewport while the menu stays crisp; D / buttons / 1-4 / A / arrows switch tabs and the 3D stage changes stance, sword visibility and eases to a new camera rig; Talents clears the left column, centres the zoomed-out camera above the hunter and curves the four ornate talent medallions (Hunter's Strike / Basic Attack, E skill, Q ultimate, last-shot passive) beneath him, with the detail panel showing Lv. and opening only on click, swapping ABOUT / DETAILS (Basic Attack explains the five strikes and Ammunition rules and DETAILS lists only the five strike DMG percentages), collapsing on re-click or background click, and W / S moving only the highlight; the character menu plays character_menu.ogg and restores the previous score on close, talent medallions play talent_hover.ogg / talent_hit.ogg on dedicated voices, Esc and C close cleanly, and title and pause screens block it")
 		await _quit_clean(0)
 	else:
 		for f in failures:

@@ -400,10 +400,6 @@ var _memento_flavor: Label
 var _memento_status_label: Label
 var _memento_switch_btn: Button
 var _memento_ascend_btn: Button
-var _memento_prev_btn: Button
-var _memento_next_btn: Button
-var _memento_thumb_buttons: Array[TextureButton] = []
-var _memento_thumb_frames: Array[PanelContainer] = []
 
 var _memento_switch_root: Control
 var _memento_switch_panel: PanelContainer
@@ -735,7 +731,7 @@ func _refresh_hint() -> void:
 		elif _memento_mode == "ascend":
 			_hint_label.text = "ENTER  ·  ASCEND        ESC  ·  BACK"
 		else:
-			_hint_label.text = "A / D  ·  SWITCH TAB        W / S  ·  SELECT MEMENTO        ENTER  ·  EQUIP        ESC / %s  ·  CLOSE" % close_key
+			_hint_label.text = "A / D  ·  SWITCH TAB        ENTER  ·  EQUIP        ESC / %s  ·  CLOSE" % close_key
 	else:
 		_hint_label.visible = true
 		_hint_label.text = "A / D  ·  SWITCH TAB        W / S  ·  SELECT        ESC / %s  ·  CLOSE" % close_key
@@ -1939,9 +1935,10 @@ func _build_stat_sheet_row(key: String, row_label: String, icon_kind: String, ha
 # `_build_mementos_overlay`) instead of the left scroll column. Its content is
 # loaded from resource/mementos/*.tres (MementoData). Three reference-style views
 # share the overlay:
-#   - "detail": large silver-framed illustrated card centre-left, thumbnails
-#     below, dark details panel right and two bottom-right buttons (Switch,
-#     Ascend).
+#   - "detail": large silver-framed illustrated card centre-left with its
+#     rarity star row above it (no arrows or thumbnail strip), dark details
+#     panel right and two bottom-right buttons (Switch, Ascend). Memento
+#     selection happens only through the Switch button's Switch Motive view.
 #   - "switch": Switch Motive screen with a scrollable 3-column card grid on the
 #     left, the framed card in the centre and the details panel on the right,
 #     plus Equip/Switch/Unequip and Ascend at the bottom right.
@@ -2205,26 +2202,20 @@ func _build_mementos_overlay() -> void:
 func _build_memento_detail_view() -> void:
 	_memento_detail_root = _memento_root_control("MementoDetailView")
 
-	var rank_row := HBoxContainer.new()
-	rank_row.name = "MementoRankRow"
-	rank_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	rank_row.add_theme_constant_override("separation", 10)
-	rank_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	rank_row.anchor_left = 0.06
-	rank_row.anchor_top = 0.012
-	rank_row.anchor_right = 0.58
-	rank_row.anchor_bottom = 0.096
-	_memento_detail_root.add_child(rank_row)
-	_memento_prev_btn = _memento_arrow_button("MementoPrev", "‹")
-	_memento_prev_btn.pressed.connect(_on_memento_prev_pressed)
-	rank_row.add_child(_memento_prev_btn)
+	var star_row := HBoxContainer.new()
+	star_row.name = "MementoStarRow"
+	star_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	star_row.add_theme_constant_override("separation", 10)
+	star_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	star_row.anchor_left = 0.06
+	star_row.anchor_top = 0.012
+	star_row.anchor_right = 0.58
+	star_row.anchor_bottom = 0.096
+	_memento_detail_root.add_child(star_row)
 	_memento_stars = RarityStars.new(3, MementoData.color_for_rarity(3))
 	_memento_stars.name = "MementoStars"
 	_memento_stars.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	rank_row.add_child(_memento_stars)
-	_memento_next_btn = _memento_arrow_button("MementoNext", "›")
-	_memento_next_btn.pressed.connect(_on_memento_next_pressed)
-	rank_row.add_child(_memento_next_btn)
+	star_row.add_child(_memento_stars)
 
 	var card := _build_memento_framed_card("Memento", true)
 	_memento_card = card["card"]
@@ -2236,36 +2227,6 @@ func _build_memento_detail_view() -> void:
 	holder.anchor_right = 0.578
 	holder.anchor_bottom = 0.820
 	_memento_detail_root.add_child(holder)
-
-	var thumbs := HBoxContainer.new()
-	thumbs.name = "MementoThumbs"
-	thumbs.alignment = BoxContainer.ALIGNMENT_CENTER
-	thumbs.add_theme_constant_override("separation", 10)
-	thumbs.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	thumbs.anchor_left = 0.06
-	thumbs.anchor_top = 0.845
-	thumbs.anchor_right = 0.585
-	thumbs.anchor_bottom = 0.935
-	_memento_detail_root.add_child(thumbs)
-	for i in range(_mementos.size()):
-		var info: MementoData = _mementos[i]
-		var thumb_frame := PanelContainer.new()
-		thumb_frame.name = "MementoThumbFrame_%s" % info.id
-		thumb_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		thumbs.add_child(thumb_frame)
-		var tb := TextureButton.new()
-		tb.name = "MementoThumb_%s" % info.id
-		tb.focus_mode = Control.FOCUS_NONE
-		tb.ignore_texture_size = true
-		tb.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_COVERED
-		tb.custom_minimum_size = Vector2(88, 52)
-		tb.texture_normal = _load_memento_texture(info.image)
-		tb.tooltip_text = info.display_name
-		tb.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		tb.pressed.connect(_on_memento_thumb_pressed.bind(i))
-		thumb_frame.add_child(tb)
-		_memento_thumb_buttons.append(tb)
-		_memento_thumb_frames.append(thumb_frame)
 
 	_memento_detail_panel = _build_memento_panel("MementoDetailsPanel")
 	_memento_detail_panel.anchor_left = 0.635
@@ -2298,22 +2259,6 @@ func _build_memento_detail_view() -> void:
 	_memento_ascend_btn = detail_buttons[1]
 	_memento_ascend_btn.name = "MementoAscendButton"
 	_memento_ascend_btn.pressed.connect(_on_memento_ascend_pressed)
-
-
-func _memento_arrow_button(node_name: String, glyph: String) -> Button:
-	var btn := Button.new()
-	btn.name = node_name
-	btn.text = glyph
-	btn.focus_mode = Control.FOCUS_NONE
-	btn.custom_minimum_size = Vector2(34, 30)
-	btn.add_theme_font_override("font", f_body)
-	btn.add_theme_font_size_override("font_size", 22)
-	btn.add_theme_color_override("font_color", C_SILVER)
-	btn.add_theme_color_override("font_hover_color", C_IVORY)
-	btn.add_theme_stylebox_override("normal", _flat(Color(0.05, 0.045, 0.07, 0.72), Color(0.62, 0.64, 0.74, 0.40), 1, 2, 6, 1))
-	btn.add_theme_stylebox_override("hover", _flat(Color(0.12, 0.11, 0.16, 0.86), Color(0.86, 0.88, 0.96, 0.72), 1, 2, 6, 1))
-	btn.add_theme_stylebox_override("pressed", _flat(Color(0.16, 0.15, 0.21, 0.92), Color(1, 1, 1, 0.85), 1, 2, 6, 1))
-	return btn
 
 
 func _build_memento_switch_view() -> void:
@@ -2788,21 +2733,6 @@ func _refresh_memento_views() -> void:
 	if _memento_status_label != null:
 		_memento_status_label.text = status_text
 		_memento_status_label.add_theme_color_override("font_color", _memento_status_color(is_equipped))
-	for i in range(_memento_thumb_frames.size()):
-		var frame := _memento_thumb_frames[i]
-		var thumb_id := _mementos[i].id
-		var selected := i == _memento_index
-		var equipped := thumb_id == _equipped_memento
-		var thumb_color := _mementos[i].rarity_color()
-		var border := Color(thumb_color.r, thumb_color.g, thumb_color.b, 0.95) if selected else Color(thumb_color.r, thumb_color.g, thumb_color.b, 0.55)
-		var bg := Color(0.10, 0.11, 0.16, 0.92) if selected else Color(0.045, 0.045, 0.065, 0.82)
-		var sb := _flat(bg, border, 2 if selected else 1, 2, 3, 3)
-		if equipped:
-			sb.border_color = thumb_color.lightened(0.25)
-		frame.add_theme_stylebox_override("panel", sb)
-		if i < _memento_thumb_buttons.size():
-			_memento_thumb_buttons[i].modulate = Color(1, 1, 1, 1) if selected else Color(0.72, 0.72, 0.78, 0.86)
-
 	# --- Switch view ---
 	if _memento_switch_picture != null:
 		_memento_switch_picture.texture = tex
@@ -2928,22 +2858,6 @@ func _cycle_memento(step: int) -> void:
 	if _mementos.is_empty():
 		return
 	_select_memento(_memento_index + step)
-
-
-func _on_memento_prev_pressed() -> void:
-	if _open and _active_tab == 1:
-		_cycle_memento(-1)
-
-
-func _on_memento_next_pressed() -> void:
-	if _open and _active_tab == 1:
-		_cycle_memento(1)
-
-
-func _on_memento_thumb_pressed(index: int) -> void:
-	if not _open or _active_tab != 1:
-		return
-	_select_memento(index)
 
 
 func _on_memento_grid_pressed(index: int) -> void:
@@ -3546,7 +3460,7 @@ func _on_tab_hover(i: int) -> void:
 
 
 # ---------------------------------------------------------------------------
-# Input: A/D or arrows switch tabs, W/S selects an attribute, Esc/Tab/C closes
+# Input: A/D or arrows switch tabs, W/S selects an attribute (or a memento inside the Switch view only), Esc/Tab/C closes
 # ---------------------------------------------------------------------------
 
 func _input(event: InputEvent) -> void:
@@ -3596,7 +3510,7 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			if _active_tab == 0:
 				_select_stat(_selected_stat - 1)
-			elif _active_tab == 1:
+			elif _active_tab == 1 and _memento_mode == "switch":
 				_cycle_memento(-1)
 			elif _active_tab == 3:
 				_cycle_talent(-1)
@@ -3606,7 +3520,7 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			if _active_tab == 0:
 				_select_stat(_selected_stat + 1)
-			elif _active_tab == 1:
+			elif _active_tab == 1 and _memento_mode == "switch":
 				_cycle_memento(1)
 			elif _active_tab == 3:
 				_cycle_talent(1)
