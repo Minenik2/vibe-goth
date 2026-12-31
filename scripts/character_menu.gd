@@ -167,6 +167,26 @@ class RarityStars:
 			draw_polyline(outline, Color(1.0, 1.0, 1.0, 0.72), 1.1, true)
 
 
+## Magnifying-glass glyph for the circular Full Art button beside Switch.
+class MagnifierIcon:
+	extends Control
+
+	var tint := Color(0.90, 0.86, 0.78)
+
+	func _init(p_tint: Color = Color(0.90, 0.86, 0.78)) -> void:
+		tint = p_tint
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		custom_minimum_size = Vector2(22, 22)
+		resized.connect(queue_redraw)
+
+	func _draw() -> void:
+		var lens := Vector2(size.x * 0.42, size.y * 0.42)
+		var radius := minf(size.x, size.y) * 0.25
+		draw_arc(lens, radius, 0.0, TAU, 28, tint, 2.0, true)
+		draw_line(lens + Vector2(radius * 0.74, radius * 0.74), Vector2(size.x * 0.84, size.y * 0.84), tint, 2.4, true)
+		draw_arc(lens, radius * 0.55, PI * 1.05, PI * 1.55, 10, Color(tint.r, tint.g, tint.b, 0.55), 1.1, true)
+
+
 ## Ornate frame overlay drawn on top of a memento's illustration card:
 ## double border, corner diamonds, sparkle stars and a small script signature.
 ## The frame tint follows the memento's rarity colour (blue / purple / yellow).
@@ -401,6 +421,7 @@ var _memento_flavor: Label
 var _memento_status_label: Label
 var _memento_switch_btn: Button
 var _memento_ascend_btn: Button
+var _memento_art_btn: Button
 
 var _memento_art_root: Control
 var _memento_art_card: PanelContainer
@@ -1945,8 +1966,9 @@ func _build_stat_sheet_row(key: String, row_label: String, icon_kind: String, ha
 #   - "detail": large silver-framed illustrated card centre-left with its
 #     rarity star row above it (no arrows or thumbnail strip), dark details
 #     panel right and two bottom-right buttons (Switch, Ascend). Memento
-#     selection happens only through the Switch button's Switch Motive view.
-#     Left-clicking the card opens the "art" lightbox instead of equipping.
+#     selection happens only through the Switch button's Switch Motive view:
+#     left-clicking the card opens that view, and the circular magnifying-glass
+#     button left of Switch opens the "art" full-art lightbox.
 #   - "switch": Switch Motive screen with a scrollable 3-column card grid on the
 #     left, the framed card in the centre and the details panel on the right,
 #     plus Equip/Switch/Unequip and Ascend at the bottom right.
@@ -1982,8 +2004,8 @@ func _build_memento_framed_card(prefix: String, clickable: bool) -> Dictionary:
 	ratio.name = prefix + "CardRatio"
 	ratio.ratio = 1.75
 	ratio.stretch_mode = AspectRatioContainer.STRETCH_FIT
-	ratio.alignment_horizontal = AspectRatioContainer.ALIGNMENT_CENTER
-	ratio.alignment_vertical = AspectRatioContainer.ALIGNMENT_CENTER
+	ratio.alignment_horizontal = AspectRatioContainer.ALIGNMENT_BEGIN
+	ratio.alignment_vertical = AspectRatioContainer.ALIGNMENT_BEGIN
 	ratio.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	var card := PanelContainer.new()
@@ -1996,7 +2018,7 @@ func _build_memento_framed_card(prefix: String, clickable: bool) -> Dictionary:
 	if clickable:
 		card.mouse_filter = Control.MOUSE_FILTER_STOP
 		card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		card.tooltip_text = "View full art"
+		card.tooltip_text = "Switch Motive"
 		card.gui_input.connect(_on_memento_card_input)
 	else:
 		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -2164,17 +2186,44 @@ func _memento_footer_button(label_text: String, gold: bool = false) -> Button:
 	return btn
 
 
-func _build_memento_footer(root: Control, labels: Array) -> Array[Button]:
+func _memento_art_button() -> Button:
+	var btn := Button.new()
+	btn.name = "MementoFullArtButton"
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.custom_minimum_size = Vector2(48, 48)
+	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	btn.tooltip_text = "Full Art"
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn.add_theme_stylebox_override("normal", _flat(Color(0.026, 0.025, 0.040, 0.96), Color(0.86, 0.70, 0.48, 0.72), 1, 24, 0, 0))
+	btn.add_theme_stylebox_override("hover", _flat(Color(0.11, 0.10, 0.15, 0.98), Color(0.96, 0.88, 0.74, 0.95), 1, 24, 0, 0))
+	btn.add_theme_stylebox_override("pressed", _flat(Color(0.17, 0.14, 0.20, 1.0), Color(1, 1, 1, 1.0), 1, 24, 0, 0))
+	var icon := MagnifierIcon.new()
+	icon.name = "MagnifierIcon"
+	icon.anchor_left = 0.5
+	icon.anchor_top = 0.5
+	icon.anchor_right = 0.5
+	icon.anchor_bottom = 0.5
+	icon.offset_left = -11.0
+	icon.offset_top = -11.0
+	icon.offset_right = 11.0
+	icon.offset_bottom = 11.0
+	btn.add_child(icon)
+	return btn
+
+
+func _build_memento_footer(root: Control, labels: Array, leading: Control = null) -> Array[Button]:
 	var bar := HBoxContainer.new()
 	bar.name = "MementoFooterButtons"
 	bar.alignment = BoxContainer.ALIGNMENT_END
 	bar.add_theme_constant_override("separation", 12)
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bar.anchor_left = 0.62
+	bar.anchor_left = 0.56
 	bar.anchor_top = 0.885
 	bar.anchor_right = 0.966
 	bar.anchor_bottom = 0.975
 	root.add_child(bar)
+	if leading != null:
+		bar.add_child(leading)
 	var buttons: Array[Button] = []
 	for i in range(labels.size()):
 		var entry: Array = labels[i]
@@ -2216,14 +2265,20 @@ func _build_memento_detail_view() -> void:
 
 	var star_row := HBoxContainer.new()
 	star_row.name = "MementoStarRow"
-	star_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	star_row.alignment = BoxContainer.ALIGNMENT_BEGIN
 	star_row.add_theme_constant_override("separation", 10)
 	star_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	star_row.anchor_left = 0.06
-	star_row.anchor_top = 0.012
-	star_row.anchor_right = 0.58
-	star_row.anchor_bottom = 0.096
-	_memento_detail_root.add_child(star_row)
+	# Left-aligned directly above the framed picture (card top sits at ~0.172).
+	var stage := VBoxContainer.new()
+	stage.name = "MementoStage"
+	stage.add_theme_constant_override("separation", 4)
+	stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stage.anchor_left = 0.065
+	stage.anchor_top = 0.128
+	stage.anchor_right = 0.578
+	stage.anchor_bottom = 0.820
+	_memento_detail_root.add_child(stage)
+	stage.add_child(star_row)
 	_memento_stars = RarityStars.new(3, MementoData.color_for_rarity(3))
 	_memento_stars.name = "MementoStars"
 	_memento_stars.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -2234,11 +2289,9 @@ func _build_memento_detail_view() -> void:
 	_memento_picture = card["picture"]
 	_memento_card_ornament = card["ornament"] as MementoCardOrnament
 	var holder: AspectRatioContainer = card["holder"]
-	holder.anchor_left = 0.065
-	holder.anchor_top = 0.112
-	holder.anchor_right = 0.578
-	holder.anchor_bottom = 0.820
-	_memento_detail_root.add_child(holder)
+	holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	stage.add_child(holder)
 
 	_memento_detail_panel = _build_memento_panel("MementoDetailsPanel")
 	_memento_detail_panel.anchor_left = 0.635
@@ -2264,7 +2317,9 @@ func _build_memento_detail_view() -> void:
 	_memento_status_label = body["status_label"]
 	_memento_status_label.name = "MementoStatus"
 
-	var detail_buttons := _build_memento_footer(_memento_detail_root, [["Switch", "switch", false], ["Ascend", "ascend", true]])
+	_memento_art_btn = _memento_art_button()
+	_memento_art_btn.pressed.connect(_on_memento_fullart_pressed)
+	var detail_buttons := _build_memento_footer(_memento_detail_root, [["Switch", "switch", false], ["Ascend", "ascend", true]], _memento_art_btn)
 	_memento_switch_btn = detail_buttons[0]
 	_memento_switch_btn.name = "MementoSwitchButton"
 	_memento_switch_btn.pressed.connect(_on_memento_switch_pressed)
@@ -2364,30 +2419,33 @@ func _build_memento_switch_view() -> void:
 		tile.add_child(lvl)
 		_memento_grid_buttons.append(tile)
 
+	var switch_stage := VBoxContainer.new()
+	switch_stage.name = "MementoSwitchStage"
+	switch_stage.add_theme_constant_override("separation", 4)
+	switch_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	switch_stage.anchor_left = 0.325
+	switch_stage.anchor_top = 0.280
+	switch_stage.anchor_right = 0.615
+	switch_stage.anchor_bottom = 0.825
+	_memento_switch_root.add_child(switch_stage)
+	var switch_stars_row := HBoxContainer.new()
+	switch_stars_row.name = "MementoSwitchStarsRow"
+	switch_stars_row.alignment = BoxContainer.ALIGNMENT_BEGIN
+	switch_stars_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	switch_stage.add_child(switch_stars_row)
+	_memento_switch_stars = RarityStars.new(3, MementoData.color_for_rarity(3))
+	_memento_switch_stars.name = "MementoSwitchStars"
+	_memento_switch_stars.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	switch_stars_row.add_child(_memento_switch_stars)
+
 	var card := _build_memento_framed_card("MementoSwitch", false)
 	_memento_switch_card = card["card"]
 	_memento_switch_picture = card["picture"]
 	_memento_switch_card_ornament = card["ornament"] as MementoCardOrnament
 	var holder: AspectRatioContainer = card["holder"]
-	holder.anchor_left = 0.325
-	holder.anchor_top = 0.155
-	holder.anchor_right = 0.615
-	holder.anchor_bottom = 0.825
-	_memento_switch_root.add_child(holder)
-
-	var switch_stars_row := HBoxContainer.new()
-	switch_stars_row.name = "MementoSwitchStarsRow"
-	switch_stars_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	switch_stars_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	switch_stars_row.anchor_left = 0.325
-	switch_stars_row.anchor_top = 0.106
-	switch_stars_row.anchor_right = 0.615
-	switch_stars_row.anchor_bottom = 0.150
-	_memento_switch_root.add_child(switch_stars_row)
-	_memento_switch_stars = RarityStars.new(3, MementoData.color_for_rarity(3))
-	_memento_switch_stars.name = "MementoSwitchStars"
-	_memento_switch_stars.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	switch_stars_row.add_child(_memento_switch_stars)
+	holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	switch_stage.add_child(holder)
 
 	_memento_switch_panel = _build_memento_panel("MementoSwitchDetailsPanel")
 	_memento_switch_panel.anchor_left = 0.635
@@ -2462,30 +2520,33 @@ func _build_memento_ascend_view() -> void:
 	nav.add_child(nav_idle)
 	nav_idle.add_child(_label("◈  Attune", f_caps_med, 14, Color(0.56, 0.58, 0.68, 0.75), 3))
 
+	var ascend_stage := VBoxContainer.new()
+	ascend_stage.name = "MementoAscendStage"
+	ascend_stage.add_theme_constant_override("separation", 4)
+	ascend_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ascend_stage.anchor_left = 0.175
+	ascend_stage.anchor_top = 0.214
+	ascend_stage.anchor_right = 0.585
+	ascend_stage.anchor_bottom = 0.820
+	_memento_ascend_root.add_child(ascend_stage)
+	var ascend_stars_row := HBoxContainer.new()
+	ascend_stars_row.name = "MementoAscendStarsRow"
+	ascend_stars_row.alignment = BoxContainer.ALIGNMENT_BEGIN
+	ascend_stars_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ascend_stage.add_child(ascend_stars_row)
+	_memento_ascend_stars = RarityStars.new(3, MementoData.color_for_rarity(3))
+	_memento_ascend_stars.name = "MementoAscendStars"
+	_memento_ascend_stars.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ascend_stars_row.add_child(_memento_ascend_stars)
+
 	var card := _build_memento_framed_card("MementoAscend", false)
 	_memento_ascend_card = card["card"]
 	_memento_ascend_picture = card["picture"]
 	_memento_ascend_card_ornament = card["ornament"] as MementoCardOrnament
 	var holder: AspectRatioContainer = card["holder"]
-	holder.anchor_left = 0.175
-	holder.anchor_top = 0.165
-	holder.anchor_right = 0.585
-	holder.anchor_bottom = 0.820
-	_memento_ascend_root.add_child(holder)
-
-	var ascend_stars_row := HBoxContainer.new()
-	ascend_stars_row.name = "MementoAscendStarsRow"
-	ascend_stars_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	ascend_stars_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ascend_stars_row.anchor_left = 0.175
-	ascend_stars_row.anchor_top = 0.118
-	ascend_stars_row.anchor_right = 0.585
-	ascend_stars_row.anchor_bottom = 0.160
-	_memento_ascend_root.add_child(ascend_stars_row)
-	_memento_ascend_stars = RarityStars.new(3, MementoData.color_for_rarity(3))
-	_memento_ascend_stars.name = "MementoAscendStars"
-	_memento_ascend_stars.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	ascend_stars_row.add_child(_memento_ascend_stars)
+	holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	ascend_stage.add_child(holder)
 
 	var panel := _build_memento_panel("MementoAscendPanel")
 	panel.anchor_left = 0.63
@@ -2957,11 +3018,18 @@ func _on_memento_card_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed \
 			and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
-		_open_memento_fullart()
+		# Left-clicking the memento card opens the Switch Motive view.
+		_on_memento_switch_pressed()
 
 
-## Opens the full-art lightbox for the selected memento: left-clicking the card
-## shows the complete, uncropped illustration instead of equipping / unequipping.
+## Full Art button (circular magnifying-glass icon left of Switch): opens the
+## complete, uncropped illustration lightbox.
+func _on_memento_fullart_pressed() -> void:
+	if not _open or _active_tab != 1 or _memento_mode != "detail":
+		return
+	_open_memento_fullart()
+
+
 func _open_memento_fullart() -> void:
 	if not _open or _active_tab != 1 or _memento_mode != "detail" or _mementos.is_empty():
 		return

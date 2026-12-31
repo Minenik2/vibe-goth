@@ -180,20 +180,22 @@ like *Zenless Zone Zero*: the new page fades in with a brief gold flash, the sta
   Crown** (4-star, Lv. 40).
 
   Mementos have three rarity tiers: **3-star (blue)**, **4-star (purple)** and **5-star
-  (yellow)**. The number of stars is shown in the rarity colour in a star row above the
-  illustration, and the framed card's outline, ornament tint and glow follow the memento's
-  rarity colour; switch-grid tiles use the same rarity outline.
+  (yellow)**. The number of stars is shown in the rarity colour in a star row left-aligned
+  directly above the illustration in the detail, Switch and Ascend views, and the framed card's
+  outline, ornament tint and glow follow the memento's rarity colour; switch-grid tiles use
+  the same rarity outline.
 
   The default view shows a single ornate rarity-tinted picture card centre-left beneath its
   star row (no top prev / next arrows and no bottom thumbnail list), and a dark details panel on
   the right: title, `Lv. x / Lv. x`, **Attributes** HP / ATK bonuses with a preview of the
   resulting base values from `resource/player.tres`, **Motive Skill** description and flavor
   quote, and an **In Use / Not in Use** indicator (no rarity text label, no rank diamonds and no
-  skill-name heading). Two buttons sit at the **bottom right**: **Switch** and **Ascend**.
-  **Enter** / **Space** equips or unequips it. **Left-clicking** the card opens a full-overlay
-  **full-art lightbox** showing the complete, uncropped illustration (inside a rarity-tinted
-  frame) instead of equipping or unequipping; clicking anywhere or **Esc** closes it back to
-  the detail view. The detail view does not
+  skill-name heading). At the **bottom right** sit a circular **Full Art** button with a
+  magnifying-glass icon (left of Switch), **Switch** and **Ascend**.
+  **Enter** / **Space** equips or unequips it. **Left-clicking** the card opens the Switch
+  Motive view. The circular **Full Art** button opens a full-overlay **full-art lightbox**
+  showing the complete, uncropped illustration (inside a rarity-tinted frame); clicking
+  anywhere or **Esc** closes it back to the detail view. The detail view does not
   cycle mementos with **W** / **S**; changing mementos happens only through the **Switch**
   button's Switch Motive view.
 
@@ -758,7 +760,8 @@ Combat constants live at the top of their scripts:
   `_memento_switch_root`, `_memento_ascend_root`, `_memento_art_root` with `_memento_art_card` /
   `_memento_art_picture` full-art lightbox, `_memento_card`, `RarityStars`
   (`_memento_stars`, `_memento_switch_stars`, `_memento_ascend_stars`, `_memento_grid_stars`),
-  `MementoCardOrnament` with its rarity `frame_color`, `_memento_switch_btn`, `_memento_ascend_btn`,
+  `MagnifierIcon`, `MementoCardOrnament` with its rarity `frame_color`, `_memento_art_btn`,
+  `_memento_switch_btn`, `_memento_ascend_btn`,
   `_memento_switch_action_btn`, `_memento_ascend_confirm_btn`, `set_equipped_memento`,
   `set_memento_ascensions`, `memento_equip_requested`, `memento_ascend_requested`) is built in the
   same script; its illustrations live in `assets/mementos/`.
@@ -1293,8 +1296,10 @@ godot.exe --headless --path . -- --startuptest
 # HP+ATK base bonuses / Motive Skill description / In Use status / bottom-right Switch + Ascend,
 # no rarity label, rank diamonds, skill-name heading, top arrows or bottom thumbnail list, and
 # W/S do not cycle the detail view so memento switching happens only through the Switch button;
-# left-clicking the detail card opens the uncropped full-art lightbox (click / Esc closes it)
-# instead of equipping / unequipping), ENTER equip / unequip folding flat
+# rarity stars sit left-aligned directly above each framed picture; left-clicking the detail
+# card opens the Switch Motive view; the circular magnifying-glass Full Art button left of
+# Switch opens the uncropped full-art lightbox (click / Esc closes it)), ENTER equip / unequip
+# folding flat
 # bonuses into BASE ATK and BASE HP dynamically from resource/player.tres and refreshing the
 # Character stat strip, Switch view (3-column card grid + centre card + details, Equip / Switch /
 # Unequip, Esc back), Ascend / Amplify view (Amplify + Attune nav, level cap and HP / ATK next
@@ -1451,7 +1456,7 @@ at impact) and 73_ult_cooldown (cooldown seconds on the gauge in the normal foll
 runs before the ending chapter switch and before the character-menu set.
 The `character_menu` set captures 60_character (relaxed stance, HP / ATK / DEF / CRIT RATE /
 CRIT DMG stat strip and three-attribute panel Strength / Erosion / Constitution), 61_mementos (resource-backed full-screen memento gallery with
-The Hollow Moon (5 yellow stars, yellow card outline) equipped on the right-side Attributes / Motive Skill panel and Switch / Ascend buttons), 61d_mementos_fullart (full-art lightbox opened by left-clicking the card: complete uncropped illustration in a yellow rarity frame above the dimmed backdrop), 61b_mementos_switch (Switch Motive view: 3-column rarity-starred card grid with blue / purple / yellow outlines, centre card, details panel), 61c_mementos_ascend (Amplify view with star row, level cap and HP / ATK next-ascension previews, Material Cost and blood-cost Ascend button), 62_gear (attire turn, panoply list), 63_talents (clean full-screen
+The Hollow Moon (5 yellow stars left-aligned above the card, yellow card outline) equipped on the right-side Attributes / Motive Skill panel with the circular magnifying-glass Full Art button, Switch and Ascend buttons), 61d_mementos_fullart (full-art lightbox opened by the Full Art button: complete uncropped illustration in a yellow rarity frame above the dimmed backdrop), 61b_mementos_switch (Switch Motive view: 3-column rarity-starred card grid with blue / purple / yellow outlines, centre card, details panel), 61c_mementos_ascend (Amplify view with star row, level cap and HP / ATK next-ascension previews, Material Cost and blood-cost Ascend button), 62_gear (attire turn, panoply list), 63_talents (clean full-screen
 view with the hunter top-centre above the ornate curved four-medallion constellation),
 64_talents_detail (Last Shot medallion clicked: arc slid left, detail panel expanded on ABOUT),
 65_talents_details (the same panel on its DETAILS rank-effects tab), 66_talents_strike_about
