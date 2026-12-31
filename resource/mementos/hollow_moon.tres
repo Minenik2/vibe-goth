@@ -1,20 +1,19 @@
-[gd_resource type="Resource" script_class="MementoData" load_steps=2 format=3]
+[gd_resource type="Resource" script_class="MementoData" format=3 uid="uid://cqud1bfdgnn3s"]
 
-[ext_resource type="Script" path="res://scripts/memento_data.gd" id="1_memento"]
+[ext_resource type="Script" uid="uid://caflcypqnw0y0" path="res://scripts/memento_data.gd" id="1_memento"]
 
 [resource]
 script = ExtResource("1_memento")
 id = "hollow_moon"
-display_name = "The Hollow Moon"
+display_name = "Mirror of Sorrow"
 rarity = 5
-order = 0
-level = 80
-max_level = 80
+level = 1
+max_level = 20
+ascension = 0
+max_ascensions = 6
 ascension_level_step = 10
-max_ascensions = 3
 ascend_cost = 350
 ascend_hp_gain = 10.0
-ascend_atk_gain = 4.0
 hp = 30.0
 atk = 12.0
 skill_name = "Moonlit Vigil"

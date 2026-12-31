@@ -167,6 +167,52 @@ class RarityStars:
 			draw_polyline(outline, Color(1.0, 1.0, 1.0, 0.72), 1.1, true)
 
 
+## Ascension diamond row shown below a memento title: `count` (max ascensions,
+## 0-6) diamonds across, greyed out until earned; each ascension point lights
+## one diamond in gold from left to right.
+class AscensionDiamonds:
+	extends Control
+
+	var count := 6
+	var current_ascension := 0
+
+	func _init(p_count: int = 6, p_current: int = 0) -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		resized.connect(queue_redraw)
+		set_ascension(p_current, p_count)
+
+	func set_ascension(p_current: int, p_count: int = -1) -> void:
+		if p_count > 0:
+			count = clampi(p_count, 1, 10)
+		current_ascension = clampi(p_current, 0, count)
+		custom_minimum_size = Vector2(float(count) * 17.0 + 4.0, 18.0)
+		queue_redraw()
+
+	func _draw() -> void:
+		if size.x <= 0.0 or size.y <= 0.0:
+			return
+		for i in range(count):
+			var c := Vector2(9.0 + float(i) * 17.0, size.y * 0.5)
+			var lit := i < current_ascension
+			var r := 6.2 if lit else 5.6
+			var pts := PackedVector2Array([
+				c + Vector2(0.0, -r), c + Vector2(r, 0.0),
+				c + Vector2(0.0, r), c + Vector2(-r, 0.0),
+			])
+			var outline := PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]])
+			if lit:
+				draw_colored_polygon(pts, Color(0.98, 0.80, 0.42, 0.98))
+				draw_polyline(outline, Color(1.0, 0.94, 0.76, 0.96), 1.4, true)
+				var glint := 2.2
+				draw_colored_polygon(PackedVector2Array([
+					c + Vector2(0.0, -glint), c + Vector2(glint, 0.0),
+					c + Vector2(0.0, glint), c + Vector2(-glint, 0.0),
+				]), Color(1.0, 0.97, 0.86, 0.85))
+			else:
+				draw_colored_polygon(pts, Color(0.19, 0.20, 0.27, 0.82))
+				draw_polyline(outline, Color(0.50, 0.53, 0.64, 0.62), 1.2, true)
+
+
 ## Magnifying-glass glyph for the circular Full Art button beside Switch.
 class MagnifierIcon:
 	extends Control
@@ -527,6 +573,7 @@ var _memento_picture: TextureRect
 var _memento_card_ornament: MementoCardOrnament
 var _memento_stars: RarityStars
 var _memento_title: Label
+var _memento_diamonds: AscensionDiamonds
 var _memento_level: Label
 var _memento_hp_value: Label
 var _memento_atk_value: Label
@@ -559,6 +606,7 @@ var _memento_switch_picture: TextureRect
 var _memento_switch_card_ornament: MementoCardOrnament
 var _memento_switch_stars: RarityStars
 var _memento_switch_title: Label
+var _memento_switch_diamonds: AscensionDiamonds
 var _memento_switch_level: Label
 var _memento_switch_hp_value: Label
 var _memento_switch_atk_value: Label
@@ -578,6 +626,7 @@ var _memento_ascend_picture: TextureRect
 var _memento_ascend_card_ornament: MementoCardOrnament
 var _memento_ascend_stars: RarityStars
 var _memento_ascend_title: Label
+var _memento_ascend_diamonds: AscensionDiamonds
 var _memento_ascend_level_now: Label
 var _memento_ascend_level_next: Label
 var _memento_ascend_hp_now: Label
@@ -718,7 +767,11 @@ func get_memento_ascensions() -> Dictionary:
 
 
 func get_memento_ascension(id: String) -> int:
-	return int(_memento_ascensions.get(id, 0))
+	var entry := find_memento(id)
+	if entry == null:
+		return 0
+	var fallback := clampi(entry.ascension, 0, entry.max_ascensions)
+	return clampi(int(_memento_ascensions.get(id, fallback)), 0, entry.max_ascensions)
 
 
 func get_memento_mode() -> String:
@@ -2186,6 +2239,9 @@ func _build_memento_details_body(panel: PanelContainer, eyebrow_text: String) ->
 	title.add_theme_color_override("font_shadow_color", Color(0.35, 0.05, 0.08, 0.55))
 	title.add_theme_constant_override("shadow_offset_y", 2)
 	v.add_child(title)
+	var diamonds := AscensionDiamonds.new(6, 0)
+	diamonds.name = "MementoDiamonds"
+	v.add_child(diamonds)
 	var level := _label("", f_caps_med, 12, Color(0.74, 0.76, 0.86, 0.9), 3)
 	v.add_child(level)
 
@@ -2269,7 +2325,7 @@ func _build_memento_details_body(panel: PanelContainer, eyebrow_text: String) ->
 	status_row.add_child(status_label)
 
 	return {
-		"title": title, "level": level,
+		"title": title, "diamonds": diamonds, "level": level,
 		"hp_value": hp_value, "atk_value": atk_value, "base_note": base_note,
 		"skill_desc": skill_desc, "flavor": flavor,
 		"status_label": status_label,
@@ -2436,6 +2492,7 @@ func _build_memento_detail_view() -> void:
 	var body := _build_memento_details_body(_memento_detail_panel, "MEMENTO")
 	_memento_title = body["title"]
 	_memento_title.name = "MementoTitle"
+	_memento_diamonds = body["diamonds"]
 	_memento_level = body["level"]
 	_memento_level.name = "MementoLevel"
 	_memento_hp_value = body["hp_value"]
@@ -2642,7 +2699,7 @@ func _build_memento_switch_view() -> void:
 		stars.offset_bottom = -1.0
 		tile.add_child(stars)
 		_memento_grid_stars.append(stars)
-		var lvl := _label("Lv. %d" % info.effective_max_level(get_memento_ascension(info.id)), f_caps_med, 11, C_IVORY, 3, HORIZONTAL_ALIGNMENT_CENTER)
+		var lvl := _label("Lv. %d" % info.level, f_caps_med, 11, C_IVORY, 3, HORIZONTAL_ALIGNMENT_CENTER)
 		lvl.name = "LevelLabel"
 		lvl.anchor_left = 0.0
 		lvl.anchor_top = 0.80
@@ -2688,6 +2745,8 @@ func _build_memento_switch_view() -> void:
 	_memento_switch_root.add_child(_memento_switch_panel)
 	var body := _build_memento_details_body(_memento_switch_panel, "SWITCH MOTIVE")
 	_memento_switch_title = body["title"]
+	_memento_switch_diamonds = body["diamonds"]
+	_memento_switch_diamonds.name = "MementoSwitchDiamonds"
 	_memento_switch_level = body["level"]
 	_memento_switch_hp_value = body["hp_value"]
 	_memento_switch_atk_value = body["atk_value"]
@@ -2799,6 +2858,9 @@ func _build_memento_ascend_view() -> void:
 	_memento_ascend_title.add_theme_color_override("font_shadow_color", Color(0.35, 0.05, 0.08, 0.55))
 	_memento_ascend_title.add_theme_constant_override("shadow_offset_y", 2)
 	v.add_child(_memento_ascend_title)
+	_memento_ascend_diamonds = AscensionDiamonds.new(6, 0)
+	_memento_ascend_diamonds.name = "MementoAscendDiamonds"
+	v.add_child(_memento_ascend_diamonds)
 	var rule := ColorRect.new()
 	rule.color = Color(0.80, 0.82, 0.92, 0.22)
 	rule.custom_minimum_size = Vector2(0, 1)
@@ -3097,6 +3159,8 @@ func _refresh_memento_views() -> void:
 		_memento_stars.set_stars(info.rarity, rarity_color)
 	if _memento_title != null:
 		_memento_title.text = info.display_name
+	if _memento_diamonds != null:
+		_memento_diamonds.set_ascension(ascensions, info.max_ascensions)
 	if _memento_level != null:
 		_memento_level.text = level_text
 	if _memento_hp_value != null:
@@ -3120,6 +3184,8 @@ func _refresh_memento_views() -> void:
 		_memento_switch_stars.set_stars(info.rarity, rarity_color)
 	if _memento_switch_title != null:
 		_memento_switch_title.text = info.display_name
+	if _memento_switch_diamonds != null:
+		_memento_switch_diamonds.set_ascension(ascensions, info.max_ascensions)
 	if _memento_switch_level != null:
 		_memento_switch_level.text = level_text
 	if _memento_switch_hp_value != null:
@@ -3166,6 +3232,8 @@ func _refresh_memento_views() -> void:
 		_memento_ascend_stars.set_stars(info.rarity, rarity_color)
 	if _memento_ascend_title != null:
 		_memento_ascend_title.text = info.display_name
+	if _memento_ascend_diamonds != null:
+		_memento_ascend_diamonds.set_ascension(ascensions, info.max_ascensions)
 	var can_ascend := info.can_ascend(ascensions)
 	var next_asc := mini(ascensions + 1, info.max_ascensions)
 	if _memento_ascend_level_now != null:

@@ -6,9 +6,10 @@ extends Resource
 ## table) so values, copy and illustrations can be tuned without touching code.
 ##
 ## While a memento is in use, its flat `hp` / `atk` bonuses are folded into the
-## hunter's BASE HP / BASE ATK on top of resource/player.tres. Ascending a
-## memento spends banked blood to raise its level cap by `ascension_level_step`
-## and adds `ascend_hp_gain` / `ascend_atk_gain` to those base bonuses.
+## hunter's BASE HP / BASE ATK on top of resource/player.tres. Mementos ascend
+## from 0 up to `max_ascensions` (6). Each ascension raises the level cap by
+## `ascension_level_step` (max level 20 at ascension 0, +10 per ascension, 80 at
+## ascension 6) and adds `ascend_hp_gain` / `ascend_atk_gain` to those bonuses.
 
 ## Rarity tiers by star count: 3 = blue, 4 = purple, 5 = yellow.
 const RARITY_3_COLOR := Color(0.30, 0.58, 0.98)
@@ -27,12 +28,14 @@ const RARITY_5_COLOR := Color(0.98, 0.82, 0.32)
 @export_range(0, 999, 1) var order := 0
 
 @export_category("Progression")
-## Current level and the level cap before any ascension.
+## Current level and the level cap at ascension 0 (20, +10 per ascension).
 @export var level := 1
-@export var max_level := 1
-## Level cap gained per ascension and the maximum number of ascensions.
+@export var max_level := 20
+## Current ascension (0-6) and the maximum ascension count (6 by default).
+@export_range(0, 6, 1) var ascension := 0
+@export_range(0, 6, 1) var max_ascensions := 6
+## Level cap gained per ascension (max level 20 + 10 per ascension).
 @export var ascension_level_step := 10
-@export_range(0, 10, 1) var max_ascensions := 3
 ## Banked blood spent on the first ascension (scales by ascension count).
 @export_range(0, 1000000, 1) var ascend_cost := 300
 ## Flat base HP / ATK gained per ascension.
@@ -71,26 +74,33 @@ func rarity_label() -> String:
 	return "%d-Star" % clampi(rarity, 3, 5)
 
 
+## Resolves an explicit ascension count, or the resource's current `ascension`
+## when called without one (negative value), clamped to 0..max_ascensions.
+func resolve_ascension(ascensions: int = -1) -> int:
+	var count := ascension if ascensions < 0 else ascensions
+	return clampi(count, 0, max_ascensions)
+
+
 ## Effective base HP bonus after `ascensions` ascensions.
-func effective_hp(ascensions: int = 0) -> float:
-	return hp + ascend_hp_gain * float(clampi(ascensions, 0, max_ascensions))
+func effective_hp(ascensions: int = -1) -> float:
+	return hp + ascend_hp_gain * float(resolve_ascension(ascensions))
 
 
 ## Effective base ATK bonus after `ascensions` ascensions.
-func effective_atk(ascensions: int = 0) -> float:
-	return atk + ascend_atk_gain * float(clampi(ascensions, 0, max_ascensions))
+func effective_atk(ascensions: int = -1) -> float:
+	return atk + ascend_atk_gain * float(resolve_ascension(ascensions))
 
 
-## Effective level cap after `ascensions` ascensions.
-func effective_max_level(ascensions: int = 0) -> int:
-	return max_level + ascension_level_step * clampi(ascensions, 0, max_ascensions)
+## Effective level cap after `ascensions` ascensions (20 at 0, +10 per ascension).
+func effective_max_level(ascensions: int = -1) -> int:
+	return max_level + ascension_level_step * resolve_ascension(ascensions)
 
 
 ## Blood cost of the next ascension from `ascensions` ascensions.
-func ascend_cost_at(ascensions: int = 0) -> int:
-	return ascend_cost * (clampi(ascensions, 0, max_ascensions) + 1)
+func ascend_cost_at(ascensions: int = -1) -> int:
+	return ascend_cost * (resolve_ascension(ascensions) + 1)
 
 
 ## True when the memento still has an ascension available.
-func can_ascend(ascensions: int = 0) -> bool:
-	return ascensions < max_ascensions
+func can_ascend(ascensions: int = -1) -> bool:
+	return resolve_ascension(ascensions) < max_ascensions

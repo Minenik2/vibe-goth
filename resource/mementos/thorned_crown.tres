@@ -1,19 +1,19 @@
-[gd_resource type="Resource" script_class="MementoData" load_steps=2 format=3]
+[gd_resource type="Resource" script_class="MementoData" format=3 uid="uid://sx1n4ytljjgq"]
 
-[ext_resource type="Script" path="res://scripts/memento_data.gd" id="1_memento"]
+[ext_resource type="Script" uid="uid://caflcypqnw0y0" path="res://scripts/memento_data.gd" id="1_memento"]
 
 [resource]
 script = ExtResource("1_memento")
 id = "thorned_crown"
-display_name = "The Thorned Crown"
+display_name = "Crimson Time"
 rarity = 4
 order = 4
-level = 40
-max_level = 40
+level = 1
+max_level = 20
+ascension = 0
+max_ascensions = 6
 ascension_level_step = 10
-max_ascensions = 3
 ascend_cost = 280
-ascend_hp_gain = 8.0
 ascend_atk_gain = 5.0
 hp = 20.0
 atk = 14.0

@@ -660,13 +660,20 @@ func _apply_player_stats() -> void:
 		player.set_memento_bonus(bonus.x, bonus.y)
 
 
+## Current ascension for `memento`: the saved per-memento override when one
+## exists, otherwise the editable resource's current `ascension` (default 0).
+func _memento_ascension_for(memento: MementoData) -> int:
+	var fallback := clampi(memento.ascension, 0, memento.max_ascensions)
+	return clampi(int(_memento_ascensions.get(memento.id, fallback)), 0, memento.max_ascensions)
+
+
 ## Flat BASE ATK / HP bonus granted by memento `id` at its current ascension
 ## count (Vector2.ZERO when nothing is equipped or the id is unknown).
 func _memento_bonus_for(id: String) -> Vector2:
 	var memento := CharacterMenu.find_memento(id)
 	if memento == null:
 		return Vector2.ZERO
-	var ascensions := clampi(int(_memento_ascensions.get(memento.id, 0)), 0, memento.max_ascensions)
+	var ascensions := _memento_ascension_for(memento)
 	return Vector2(memento.effective_atk(ascensions), memento.effective_hp(ascensions))
 
 
@@ -698,7 +705,7 @@ func _on_memento_ascend_requested(id: String) -> void:
 	var memento := CharacterMenu.find_memento(id)
 	if memento == null:
 		return
-	var ascensions := clampi(int(_memento_ascensions.get(memento.id, 0)), 0, memento.max_ascensions)
+	var ascensions := _memento_ascension_for(memento)
 	if not memento.can_ascend(ascensions):
 		return
 	var cost := memento.ascend_cost_at(ascensions)
@@ -4538,6 +4545,22 @@ func _run_charactertest() -> void:
 						failures.append("memento resource %d is missing its id, name or skill description" % mi)
 					if minfo.rarity < 3 or minfo.rarity > 5:
 						failures.append("memento %s rarity %d is outside the 3-5 star tiers" % [minfo.id, minfo.rarity])
+					# Every memento resource starts at level 1, ascension 0, max
+					# ascension 6; max level is 20 at ascension 0 and +10 per point.
+					if minfo.level != 1:
+						failures.append("memento %s starts at level %d instead of 1" % [minfo.id, minfo.level])
+					if minfo.ascension != 0:
+						failures.append("memento %s resource current ascension is %d instead of 0" % [minfo.id, minfo.ascension])
+					if minfo.max_ascensions != 6:
+						failures.append("memento %s max ascensions is %d instead of 6" % [minfo.id, minfo.max_ascensions])
+					if minfo.max_level != 20 or minfo.ascension_level_step != 10:
+						failures.append("memento %s level cap at ascension 0 / step is %d / %d instead of 20 / 10" % [minfo.id, minfo.max_level, minfo.ascension_level_step])
+					for a in range(0, minfo.max_ascensions + 1):
+						var expect_cap := 20 + 10 * a
+						if minfo.effective_max_level(a) != expect_cap:
+							failures.append("memento %s max level at ascension %d reads %d instead of %d" % [minfo.id, a, minfo.effective_max_level(a), expect_cap])
+					if minfo.effective_max_level() != 20 or minfo.effective_max_level(6) != 80:
+						failures.append("memento %s resource ascension default / max level caps read %d / %d instead of 20 / 80" % [minfo.id, minfo.effective_max_level(), minfo.effective_max_level(6)])
 					seen_rarities[minfo.rarity] = true
 					if minfo.image == "" or not FileAccess.file_exists(minfo.image):
 						failures.append("memento %s illustration is missing (%s)" % [minfo.id, minfo.image])
@@ -4653,10 +4676,25 @@ func _run_charactertest() -> void:
 					failures.append("Mementos Attributes ATK reads '%s' instead of +%d" % [character_menu._memento_atk_value.text if character_menu._memento_atk_value != null else "<null>", roundi(m0_atk)])
 				if character_menu._memento_skill_desc == null or character_menu._memento_skill_desc.text != m0.skill_desc:
 					failures.append("Mementos Motive Skill panel does not show %s's resource description" % m0_id)
-				# The highlighted reference elements are removed: no rarity label,
-				# no rank diamonds and no skill-name heading under Motive Skill.
-				if character_menu._memento_detail_root.find_child("MementoDiamonds", true, false) != null:
-					failures.append("Mementos detail view still shows rank diamonds")
+				# Ascension progress sits as a diamond row directly below the
+				# memento title: 6 diamonds, all greyed out at ascension 0.
+				if character_menu._memento_diamonds == null or character_menu._memento_detail_panel == null or character_menu._memento_detail_panel.find_child("MementoDiamonds", true, false) == null:
+					failures.append("Mementos detail view is missing its ascension diamond row below the title")
+				else:
+					if character_menu._memento_diamonds.count != m0.max_ascensions or character_menu._memento_diamonds.count != 6:
+						failures.append("Mementos detail ascension row shows %d diamonds instead of %d" % [character_menu._memento_diamonds.count, m0.max_ascensions])
+					if character_menu._memento_diamonds.current_ascension != 0:
+						failures.append("Mementos detail ascension row lights %d diamonds at ascension 0" % character_menu._memento_diamonds.current_ascension)
+					if character_menu._memento_title != null and character_menu._memento_level != null:
+						var dia_title_rect: Rect2 = character_menu._memento_title.get_global_rect()
+						var dia_rect: Rect2 = character_menu._memento_diamonds.get_global_rect()
+						var dia_level_rect: Rect2 = character_menu._memento_level.get_global_rect()
+						if dia_rect.size.x <= 0.0 or dia_rect.position.y < dia_title_rect.end.y - 2.0:
+							failures.append("Mementos ascension diamonds are not below the memento title (title %s, diamonds %s)" % [str(dia_title_rect), str(dia_rect)])
+						if dia_level_rect.position.y < dia_rect.end.y - 2.0:
+							failures.append("Mementos ascension diamonds are not above the level line (diamonds %s, level %s)" % [str(dia_rect), str(dia_level_rect)])
+				# The highlighted reference elements are removed: no rarity label
+				# and no skill-name heading under Motive Skill.
 				if character_menu._memento_detail_panel != null:
 					for lbl_node in character_menu._memento_detail_panel.find_children("*", "Label", true, false):
 						var detail_lbl := lbl_node as Label
@@ -4902,8 +4940,18 @@ func _run_charactertest() -> void:
 						failures.append("Switch view rarity stars are not left-aligned with the card image (stars %s, card %s)" % [str(sw_stars_rect), str(sw_card_top)])
 					elif sw_card_top.position.y - sw_stars_rect.end.y > 14.0:
 						failures.append("Switch view rarity stars sit too far above the card image (stars %s, card %s)" % [str(sw_stars_rect), str(sw_card_top)])
-				if character_menu._memento_switch_root.find_child("MementoSwitchDiamonds", true, false) != null or character_menu._memento_switch_root.find_child("RankBadge", true, false) != null:
-					failures.append("Switch view still shows rank diamonds or rank badges")
+				if character_menu._memento_switch_root.find_child("MementoSwitchDiamonds", true, false) == null or character_menu._memento_switch_diamonds == null:
+					failures.append("Switch view is missing its ascension diamond row below the title")
+				else:
+					if character_menu._memento_switch_diamonds.count != m0.max_ascensions or character_menu._memento_switch_diamonds.current_ascension != 0:
+						failures.append("Switch ascension row reads %d/%d instead of 0/%d" % [character_menu._memento_switch_diamonds.current_ascension, character_menu._memento_switch_diamonds.count, m0.max_ascensions])
+					if character_menu._memento_switch_title != null:
+						var sw_title_rect: Rect2 = character_menu._memento_switch_title.get_global_rect()
+						var sw_dia_rect: Rect2 = character_menu._memento_switch_diamonds.get_global_rect()
+						if sw_dia_rect.size.x <= 0.0 or sw_dia_rect.position.y < sw_title_rect.end.y - 2.0:
+							failures.append("Switch ascension diamonds are not below the title (title %s, diamonds %s)" % [str(sw_title_rect), str(sw_dia_rect)])
+				if character_menu._memento_switch_root.find_child("RankBadge", true, false) != null:
+					failures.append("Switch view still shows rank badges")
 				if character_menu._memento_grid_stars.size() != mementos.size():
 					failures.append("Switch grid tiles are missing rarity stars (%d of %d)" % [character_menu._memento_grid_stars.size(), mementos.size()])
 				else:
@@ -5038,8 +5086,16 @@ func _run_charactertest() -> void:
 					failures.append("Ascend title does not show the selected memento '%s'" % m0.display_name)
 				if character_menu._memento_ascend_stars == null or character_menu._memento_ascend_stars.count != m0.rarity or not character_menu._memento_ascend_stars.color.is_equal_approx(m0_rarity_color):
 					failures.append("Ascend view star row does not show %s's %d rarity stars" % [m0_id, m0.rarity])
-				if character_menu._memento_ascend_root.find_child("MementoAscendDiamonds", true, false) != null:
-					failures.append("Ascend view still shows rank diamonds")
+				if character_menu._memento_ascend_root.find_child("MementoAscendDiamonds", true, false) == null or character_menu._memento_ascend_diamonds == null:
+					failures.append("Ascend view is missing its ascension diamond row below the title")
+				else:
+					if character_menu._memento_ascend_diamonds.count != m0.max_ascensions or character_menu._memento_ascend_diamonds.current_ascension != 0:
+						failures.append("Ascend ascension row reads %d/%d instead of 0/%d" % [character_menu._memento_ascend_diamonds.current_ascension, character_menu._memento_ascend_diamonds.count, m0.max_ascensions])
+					if character_menu._memento_ascend_title != null:
+						var asc_title_rect: Rect2 = character_menu._memento_ascend_title.get_global_rect()
+						var asc_dia_rect: Rect2 = character_menu._memento_ascend_diamonds.get_global_rect()
+						if asc_dia_rect.size.x <= 0.0 or asc_dia_rect.position.y < asc_title_rect.end.y - 2.0:
+							failures.append("Ascend ascension diamonds are not below the title (title %s, diamonds %s)" % [str(asc_title_rect), str(asc_dia_rect)])
 				if character_menu._memento_ascend_card != null:
 					var asc_sb := character_menu._memento_ascend_card.get_theme_stylebox("panel") as StyleBoxFlat
 					if asc_sb == null or not asc_sb.border_color.is_equal_approx(m0_rarity_color.lightened(0.18)):
@@ -5095,6 +5151,8 @@ func _run_charactertest() -> void:
 					failures.append("Ascended HP preview did not advance to the next ascension")
 				if character_menu._memento_ascend_cost_label == null or character_menu._memento_ascend_cost_label.text != str(m0.ascend_cost_at(1)):
 					failures.append("Ascended material cost reads '%s' instead of %d" % [character_menu._memento_ascend_cost_label.text if character_menu._memento_ascend_cost_label != null else "<null>", m0.ascend_cost_at(1)])
+				if character_menu._memento_ascend_diamonds == null or character_menu._memento_ascend_diamonds.current_ascension != 1:
+					failures.append("Ascend ascension diamond row did not light one diamond after ascending (reads %d)" % (character_menu._memento_ascend_diamonds.current_ascension if character_menu._memento_ascend_diamonds != null else -1))
 				await _send_key(KEY_ESCAPE)
 				if character_menu.get_memento_mode() != "detail" or not character_menu.is_open():
 					failures.append("Esc in Ascend view did not return to the detail view")
@@ -5102,6 +5160,8 @@ func _run_charactertest() -> void:
 					failures.append("Detail level after Ascend reads '%s'" % (character_menu._memento_level.text if character_menu._memento_level != null else "<null>"))
 				if character_menu._memento_hp_value == null or character_menu._memento_hp_value.text != "+%d" % roundi(m0_hp1) or character_menu._memento_atk_value == null or character_menu._memento_atk_value.text != "+%d" % roundi(m0_atk1):
 					failures.append("Detail attributes after Ascend did not show +%d HP / +%d ATK" % [roundi(m0_hp1), roundi(m0_atk1)])
+				if character_menu._memento_diamonds == null or character_menu._memento_diamonds.current_ascension != 1:
+					failures.append("Detail ascension diamond row did not light one diamond after ascending (reads %d)" % (character_menu._memento_diamonds.current_ascension if character_menu._memento_diamonds != null else -1))
 				# Max ascensions: the button locks as Ascension Complete.
 				_memento_ascensions[m0_id] = m0.max_ascensions
 				_sync_character_menu_mementos()
@@ -5110,11 +5170,15 @@ func _run_charactertest() -> void:
 				await _wait_frames(1)
 				if character_menu._memento_ascend_confirm_btn == null or not character_menu._memento_ascend_confirm_btn.disabled or character_menu._memento_ascend_confirm_btn.text != "Ascension Complete":
 					failures.append("Maxed memento did not lock the Ascend button as Ascension Complete")
+				if character_menu._memento_ascend_diamonds == null or character_menu._memento_ascend_diamonds.current_ascension != m0.max_ascensions or character_menu._memento_ascend_diamonds.count != 6:
+					failures.append("Maxed ascension diamond row did not light all %d diamonds (reads %d/%d)" % [m0.max_ascensions, character_menu._memento_ascend_diamonds.current_ascension if character_menu._memento_ascend_diamonds != null else -1, character_menu._memento_ascend_diamonds.count if character_menu._memento_ascend_diamonds != null else -1])
 				await _send_key(KEY_ESCAPE)
 				# Restore the pre-test state: clear ascensions, unequip with ENTER
 				# on the detail view and put banked blood back.
 				_memento_ascensions.clear()
 				_sync_character_menu_mementos()
+				if character_menu._memento_diamonds == null or character_menu._memento_diamonds.current_ascension != 0:
+					failures.append("ascension diamond row did not reset to 0 after clearing ascensions")
 				if _equipped_memento != m0_id:
 					failures.append("memento %s was no longer equipped before cleanup" % m0_id)
 				await _send_key(KEY_ENTER)
@@ -5443,7 +5507,7 @@ func _run_charactertest() -> void:
 	_restore_file_bytes(SaveSystem.SAVE_PATH, save_backup)
 	_restore_file_bytes(GameSettings.SETTINGS_PATH, settings_backup)
 	if failures.is_empty():
-		print("[charactertest] PASS - C opens the character menu over a paused world; Character shows live level, blood, offering cost, the HP / ATK / DEF / CRIT RATE / CRIT DMG stat strip and the three attributes (Strength / Erosion / Constitution) shown as full names + scores only, with simple hover explanations (Increases ATK / Increases CRIT Rate and Break Efficiency / Increases HP and DEF) and no modifiers or D&D subtitle, plus PlayerStats ATK/HP/DEF/CRIT totals; clicking the strip opens the stat sheet overlay with Base Stats (HP / ATK / DEF / CRIT Rate / CRIT DMG) and Advanced Stats (Break Efficiency only) with a circled i that toggles the break-meter explanation on click (never on hover), closed by Esc / close button / scrim; Mementos loads its cards from editable resource/mementos/*.tres MementoData resources, shows the currently equipped memento on detail / return / tab re-entry, and with nothing equipped shows the reference empty slot (silver-framed blank card with central cross emblem and Silver palette script, faded Inactive emblem/caption on the right, bottom-right Use button that opens the Switch picker; ENTER / Use opens it too) instead of a memento card; when equipped it replaces the old weapon page with a full-screen illustrated, rarity-tinted framed picture card centre-left (3 blue / 4 purple / 5 yellow stars above the image, rarity-coloured outline) plus a right-side dark details panel (title, Lv. line, Attributes HP / ATK base bonuses with resource preview, Motive Skill description, In Use status and bottom-right Switch / Ascend buttons; no rarity label, rank diamonds or skill-name heading; no top arrows or bottom thumbnail list and W / S do not cycle the detail view, so switching happens only through the Switch button; the rarity stars sit left-aligned directly above each framed picture; left-clicking the card opens the Switch Motive view; a circular magnifying-glass Full Art button left of Switch opens a full-screen uncropped full-art lightbox with rarity-tinted frame, closed by click or Esc without changing the equipped memento), ENTER / Space equips or unequips, Switch opens the Switch Motive view (left 3-column card grid, centre card, right details, Equip / Switch / Unequip + Ascend; Equip / Switch / Unequip return to the Mementos detail view showing the newly equipped memento or the empty slot, Esc back), Ascend opens the Amplify view (Amplify / Attune nav, card, rarity stars, level cap and HP / ATK next-ascension preview, Material Cost and blood-cost Ascend button that locks as Insufficient blood. / Ascension Complete) and spends banked blood to raise the ascension count, level cap and flat base bonuses, folding the memento's bonuses into the hunter's BASE ATK / HP dynamically from resource/player.tres while refreshing the live character record and restoring the editable base on unequip; the stage mirrors the PS2Post PSX filter (shader, tuning, F2 live toggle) on its own viewport while the menu stays crisp; D / buttons / 1-4 / A / arrows switch tabs and the 3D stage changes stance, sword visibility and eases to a new camera rig; Talents clears the left column, centres the zoomed-out camera above the hunter and curves the four ornate talent medallions (Hunter's Strike / Basic Attack, E skill, Q ultimate, last-shot passive) beneath him, with the detail panel showing Lv. and opening only on click, swapping ABOUT / DETAILS (Basic Attack explains the five strikes and Ammunition rules and DETAILS lists only the five strike DMG percentages), collapsing on re-click or background click, and W / S moving only the highlight; the character menu plays character_menu.ogg and restores the previous score on close, talent medallions play talent_hover.ogg / talent_hit.ogg on dedicated voices, Esc and C close cleanly, and title and pause screens block it")
+		print("[charactertest] PASS - C opens the character menu over a paused world; Character shows live level, blood, offering cost, the HP / ATK / DEF / CRIT RATE / CRIT DMG stat strip and the three attributes (Strength / Erosion / Constitution) shown as full names + scores only, with simple hover explanations (Increases ATK / Increases CRIT Rate and Break Efficiency / Increases HP and DEF) and no modifiers or D&D subtitle, plus PlayerStats ATK/HP/DEF/CRIT totals; clicking the strip opens the stat sheet overlay with Base Stats (HP / ATK / DEF / CRIT Rate / CRIT DMG) and Advanced Stats (Break Efficiency only) with a circled i that toggles the break-meter explanation on click (never on hover), closed by Esc / close button / scrim; Mementos loads its cards from editable resource/mementos/*.tres MementoData resources (all level 1, current ascension 0, max ascension 6, level cap 20 at ascension 0 rising by 10 per ascension), shows the currently equipped memento on detail / return / tab re-entry, and with nothing equipped shows the reference empty slot (silver-framed blank card with central cross emblem and Silver palette script, faded Inactive emblem/caption on the right, bottom-right Use button that opens the Switch picker; ENTER / Use opens it too) instead of a memento card; when equipped it replaces the old weapon page with a full-screen illustrated, rarity-tinted framed picture card centre-left (3 blue / 4 purple / 5 yellow stars above the image, rarity-coloured outline) plus a right-side dark details panel (title, 6-diamond ascension row below the title with one gold diamond lit per ascension point, Lv. line showing 20 + 10 per ascension max level, Attributes HP / ATK base bonuses with resource preview, Motive Skill description, In Use status and bottom-right Switch / Ascend buttons; no rarity label or skill-name heading; no top arrows or bottom thumbnail list and W / S do not cycle the detail view, so switching happens only through the Switch button; the rarity stars sit left-aligned directly above each framed picture; left-clicking the card opens the Switch Motive view; a circular magnifying-glass Full Art button left of Switch opens a full-screen uncropped full-art lightbox with rarity-tinted frame, closed by click or Esc without changing the equipped memento), ENTER / Space equips or unequips, Switch opens the Switch Motive view (left 3-column card grid, centre card, right details, Equip / Switch / Unequip + Ascend; Equip / Switch / Unequip return to the Mementos detail view showing the newly equipped memento or the empty slot, Esc back), Ascend opens the Amplify view (Amplify / Attune nav, card, rarity stars, level cap and HP / ATK next-ascension preview, Material Cost and blood-cost Ascend button that locks as Insufficient blood. / Ascension Complete) and spends banked blood to raise the ascension count, level cap and flat base bonuses, folding the memento's bonuses into the hunter's BASE ATK / HP dynamically from resource/player.tres while refreshing the live character record and restoring the editable base on unequip; the stage mirrors the PS2Post PSX filter (shader, tuning, F2 live toggle) on its own viewport while the menu stays crisp; D / buttons / 1-4 / A / arrows switch tabs and the 3D stage changes stance, sword visibility and eases to a new camera rig; Talents clears the left column, centres the zoomed-out camera above the hunter and curves the four ornate talent medallions (Hunter's Strike / Basic Attack, E skill, Q ultimate, last-shot passive) beneath him, with the detail panel showing Lv. and opening only on click, swapping ABOUT / DETAILS (Basic Attack explains the five strikes and Ammunition rules and DETAILS lists only the five strike DMG percentages), collapsing on re-click or background click, and W / S moving only the highlight; the character menu plays character_menu.ogg and restores the previous score on close, talent medallions play talent_hover.ogg / talent_hit.ogg on dedicated voices, Esc and C close cleanly, and title and pause screens block it")
 		await _quit_clean(0)
 	else:
 		for f in failures:

@@ -1,20 +1,19 @@
-[gd_resource type="Resource" script_class="MementoData" load_steps=2 format=3]
+[gd_resource type="Resource" script_class="MementoData" format=3 uid="uid://bjnnxp4crihaj"]
 
-[ext_resource type="Script" path="res://scripts/memento_data.gd" id="1_memento"]
+[ext_resource type="Script" uid="uid://caflcypqnw0y0" path="res://scripts/memento_data.gd" id="1_memento"]
 
 [resource]
 script = ExtResource("1_memento")
 id = "drowned_bell"
-display_name = "The Drowned Bell"
+display_name = "Passage of Graves"
 rarity = 4
 order = 2
-level = 60
-max_level = 60
+level = 1
+max_level = 20
+ascension = 0
+max_ascensions = 6
 ascension_level_step = 10
-max_ascensions = 3
 ascend_cost = 260
-ascend_hp_gain = 8.0
-ascend_atk_gain = 4.0
 hp = 24.0
 atk = 10.0
 skill_name = "Toll of the Deep"
