@@ -6,8 +6,11 @@ extends Resource
 ## table) so values, copy and illustrations can be tuned without touching code.
 ##
 ## While a memento is in use, its flat `hp` / `atk` bonuses are folded into the
-## hunter's BASE HP / BASE ATK on top of resource/player.tres. Mementos ascend
-## from 0 up to `max_ascensions` (6). Each ascension raises the level cap by
+## hunter's BASE HP / BASE ATK on top of resource/player.tres. Below its current
+## level cap a memento is Amplified with banked blood only; every level adds
+## `level_hp_gain` / `level_atk_gain`. Once it reaches the cap it is Ascended
+## with banked blood plus `ascend_material_cost` of `ascend_material_name`:
+## ascension runs from 0 up to `max_ascensions` (6), raises the level cap by
 ## `ascension_level_step` (max level 20 at ascension 0, +10 per ascension, 80 at
 ## ascension 6) and adds `ascend_hp_gain` / `ascend_atk_gain` to those bonuses.
 
@@ -41,6 +44,15 @@ const RARITY_5_COLOR := Color(0.98, 0.82, 0.32)
 ## Flat base HP / ATK gained per ascension.
 @export var ascend_hp_gain := 8.0
 @export var ascend_atk_gain := 4.0
+## Banked blood spent on the first Amplify level (scales with each level).
+@export_range(0, 1000000, 1) var level_cost_base := 20
+@export_range(0, 1000000, 1) var level_cost_step := 10
+## Flat base HP / ATK gained per Amplify level above level 1.
+@export var level_hp_gain := 2.0
+@export var level_atk_gain := 1.0
+## Material required for each Ascension (only spent at the level cap).
+@export var ascend_material_name := "Vesper Essence"
+@export_range(0, 1000000, 1) var ascend_material_cost := 1
 
 @export_category("Base Bonuses")
 ## Flat bonus added to the hunter's BASE HP / BASE ATK while in use.
@@ -81,14 +93,25 @@ func resolve_ascension(ascensions: int = -1) -> int:
 	return clampi(count, 0, max_ascensions)
 
 
-## Effective base HP bonus after `ascensions` ascensions.
-func effective_hp(ascensions: int = -1) -> float:
-	return hp + ascend_hp_gain * float(resolve_ascension(ascensions))
+## Resolves an explicit level, or the resource's current `level` when called
+## without one (negative value), clamped to 1..effective_max_level(ascensions).
+func resolve_level(level_override: int = -1, ascensions: int = -1) -> int:
+	var lvl := level if level_override < 0 else level_override
+	return clampi(lvl, 1, effective_max_level(ascensions))
 
 
-## Effective base ATK bonus after `ascensions` ascensions.
-func effective_atk(ascensions: int = -1) -> float:
-	return atk + ascend_atk_gain * float(resolve_ascension(ascensions))
+## Effective base HP bonus at `ascensions` ascensions and `level_override` level.
+func effective_hp(ascensions: int = -1, level_override: int = -1) -> float:
+	var asc := resolve_ascension(ascensions)
+	var lvl := resolve_level(level_override, ascensions)
+	return hp + ascend_hp_gain * float(asc) + level_hp_gain * float(lvl - 1)
+
+
+## Effective base ATK bonus at `ascensions` ascensions and `level_override` level.
+func effective_atk(ascensions: int = -1, level_override: int = -1) -> float:
+	var asc := resolve_ascension(ascensions)
+	var lvl := resolve_level(level_override, ascensions)
+	return atk + ascend_atk_gain * float(asc) + level_atk_gain * float(lvl - 1)
 
 
 ## Effective level cap after `ascensions` ascensions (20 at 0, +10 per ascension).
@@ -96,11 +119,28 @@ func effective_max_level(ascensions: int = -1) -> int:
 	return max_level + ascension_level_step * resolve_ascension(ascensions)
 
 
+## True when the memento has reached its current level cap.
+func is_max_level(level_override: int = -1, ascensions: int = -1) -> bool:
+	return resolve_level(level_override, ascensions) >= effective_max_level(ascensions)
+
+
+## Blood cost of the next Amplify level from `level_override` / `ascensions`.
+func amplify_cost_at(level_override: int = -1, ascensions: int = -1) -> int:
+	var lvl := resolve_level(level_override, ascensions)
+	return level_cost_base + (lvl - 1) * level_cost_step
+
+
 ## Blood cost of the next ascension from `ascensions` ascensions.
 func ascend_cost_at(ascensions: int = -1) -> int:
 	return ascend_cost * (resolve_ascension(ascensions) + 1)
 
 
-## True when the memento still has an ascension available.
-func can_ascend(ascensions: int = -1) -> bool:
-	return resolve_ascension(ascensions) < max_ascensions
+## Material units required for the next ascension at `ascensions` ascensions.
+func ascend_material_cost_at(_ascensions: int = -1) -> int:
+	return maxi(0, ascend_material_cost)
+
+
+## True when the memento is at its level cap and still has an ascension left.
+func can_ascend(ascensions: int = -1, level_override: int = -1) -> bool:
+	return resolve_ascension(ascensions) < max_ascensions \
+		and is_max_level(level_override, ascensions)

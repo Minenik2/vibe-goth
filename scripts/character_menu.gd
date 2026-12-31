@@ -15,8 +15,12 @@ signal closed
 ## Emitted when the Mementos action button is pressed. `id` is the memento to
 ## equip, or "" to remove the currently equipped one.
 signal memento_equip_requested(id: String)
-## Emitted when the player confirms Ascend on a memento. main.gd validates the
-## blood cost, raises that memento's ascension count and refreshes the record.
+## Emitted when the player confirms Amplify on a memento below its level cap.
+## main.gd validates the blood cost, raises its level and refreshes the record.
+signal memento_amplify_requested(id: String)
+## Emitted when the player confirms Ascend on a max-level memento. main.gd
+## validates the blood + material cost, raises its ascension count and
+## refreshes the record.
 signal memento_ascend_requested(id: String)
 
 const C_IVORY := Color(0.94, 0.88, 0.80)
@@ -618,6 +622,7 @@ var _memento_switch_action_btn: Button
 var _memento_switch_ascend_btn: Button
 var _memento_grid_buttons: Array[Button] = []
 var _memento_grid_stars: Array[RarityStars] = []
+var _memento_grid_levels: Array[Label] = []
 var _memento_back_switch_btn: Button
 
 var _memento_ascend_root: Control
@@ -625,6 +630,8 @@ var _memento_ascend_card: Control
 var _memento_ascend_picture: TextureRect
 var _memento_ascend_card_ornament: MementoCardOrnament
 var _memento_ascend_stars: RarityStars
+var _memento_ascend_header_sub: Label
+var _memento_ascend_header_title: Label
 var _memento_ascend_title: Label
 var _memento_ascend_diamonds: AscensionDiamonds
 var _memento_ascend_level_now: Label
@@ -633,6 +640,9 @@ var _memento_ascend_hp_now: Label
 var _memento_ascend_hp_next: Label
 var _memento_ascend_atk_now: Label
 var _memento_ascend_atk_next: Label
+var _memento_ascend_material_bar: Control
+var _memento_ascend_material_panel: Control
+var _memento_ascend_material_name: Label
 var _memento_ascend_material_count: Label
 var _memento_ascend_cost_label: Label
 var _memento_ascend_have_label: Label
@@ -643,6 +653,8 @@ var _memento_image_cache: Dictionary = {}
 var _memento_index := 0
 var _equipped_memento := ""
 var _memento_ascensions: Dictionary = {}
+var _memento_levels: Dictionary = {}
+var _vesper_essence := 0
 var _memento_mode := "detail"
 
 # Live state.
@@ -772,6 +784,43 @@ func get_memento_ascension(id: String) -> int:
 		return 0
 	var fallback := clampi(entry.ascension, 0, entry.max_ascensions)
 	return clampi(int(_memento_ascensions.get(id, fallback)), 0, entry.max_ascensions)
+
+
+## Stores the per-memento levels (id -> int) supplied by main.gd.
+func set_memento_levels(levels: Dictionary) -> void:
+	_memento_levels.clear()
+	for key in levels:
+		var entry := find_memento(str(key))
+		if entry == null:
+			continue
+		var ascensions := get_memento_ascension(entry.id)
+		var lvl := clampi(int(levels[key]), 1, entry.effective_max_level(ascensions))
+		if lvl != entry.level:
+			_memento_levels[str(key)] = lvl
+	_refresh_memento_views()
+
+
+func get_memento_levels() -> Dictionary:
+	return _memento_levels.duplicate()
+
+
+func get_memento_level(id: String) -> int:
+	var entry := find_memento(id)
+	if entry == null:
+		return 1
+	var ascensions := get_memento_ascension(id)
+	var fallback := clampi(entry.level, 1, entry.effective_max_level(ascensions))
+	return clampi(int(_memento_levels.get(id, fallback)), 1, entry.effective_max_level(ascensions))
+
+
+## Stores the banked Vesper Essence shown in the Amplify / Ascend material panel.
+func set_vesper_essence(count: int) -> void:
+	_vesper_essence = maxi(0, count)
+	_refresh_memento_views()
+
+
+func get_vesper_essence() -> int:
+	return _vesper_essence
 
 
 func get_memento_mode() -> String:
@@ -940,7 +989,12 @@ func _refresh_hint() -> void:
 		elif _memento_mode == "switch":
 			_hint_label.text = "W / S  ·  SELECT MEMENTO        ENTER  ·  EQUIP / SWITCH / UNEQUIP        ESC  ·  BACK"
 		elif _memento_mode == "ascend":
-			_hint_label.text = "ENTER  ·  ASCEND        ESC  ·  BACK"
+			var hint_action := "AMPLIFY"
+			if _memento_index >= 0 and _memento_index < _mementos.size():
+				var hint_info: MementoData = _mementos[_memento_index]
+				if hint_info.is_max_level(get_memento_level(hint_info.id), get_memento_ascension(hint_info.id)):
+					hint_action = "ASCEND"
+			_hint_label.text = "ENTER  ·  %s        ESC  ·  BACK" % hint_action
 		elif _equipped_memento == "":
 			_hint_label.text = "A / D  ·  SWITCH TAB        ENTER  ·  USE        ESC / %s  ·  CLOSE" % close_key
 		else:
@@ -2707,6 +2761,7 @@ func _build_memento_switch_view() -> void:
 		lvl.anchor_bottom = 1.0
 		lvl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		tile.add_child(lvl)
+		_memento_grid_levels.append(lvl)
 		_memento_grid_buttons.append(tile)
 
 	var switch_stage := VBoxContainer.new()
@@ -2787,9 +2842,10 @@ func _build_memento_ascend_view() -> void:
 	header_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header_v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	header.add_child(header_v)
-	header_v.add_child(_label("AMPLIFY MOTIVE", f_caps_small, 10, C_MUTED, 3))
-	var header_title := _label("Amplify", f_title, 27, C_IVORY, 5)
-	header_v.add_child(header_title)
+	_memento_ascend_header_sub = _label("AMPLIFY MOTIVE", f_caps_small, 10, C_MUTED, 3)
+	header_v.add_child(_memento_ascend_header_sub)
+	_memento_ascend_header_title = _label("Amplify", f_title, 27, C_IVORY, 5)
+	header_v.add_child(_memento_ascend_header_title)
 
 	# Left nav: Amplify active, Attune dimmed (reference layout).
 	var nav := VBoxContainer.new()
@@ -2908,10 +2964,13 @@ func _build_memento_ascend_view() -> void:
 	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(gap)
 
-	v.add_child(_memento_section_bar("MATERIAL COST", C_SECTION_BLUE))
+	_memento_ascend_material_bar = _memento_section_bar("MATERIAL COST", C_SECTION_BLUE)
+	_memento_ascend_material_bar.name = "MementoAscendMaterialHeader"
+	v.add_child(_memento_ascend_material_bar)
 	var mat_panel := PanelContainer.new()
 	mat_panel.name = "MementoAscendMaterial"
 	mat_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_memento_ascend_material_panel = mat_panel
 	var mat_sb := _flat(Color(0.085, 0.065, 0.040, 0.92), Color(0.86, 0.70, 0.48, 0.62), 1, 3, 10, 8)
 	mat_panel.add_theme_stylebox_override("panel", mat_sb)
 	v.add_child(mat_panel)
@@ -2935,7 +2994,8 @@ func _build_memento_ascend_view() -> void:
 	mat_info.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	mat_info.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mat_row.add_child(mat_info)
-	mat_info.add_child(_label("Vesper Essence", f_body, 19, C_IVORY, 3))
+	_memento_ascend_material_name = _label("Vesper Essence", f_body, 19, C_IVORY, 3)
+	mat_info.add_child(_memento_ascend_material_name)
 	_memento_ascend_material_count = _label("x1", f_caps_med, 11, Color(0.90, 0.84, 0.72, 0.9), 3)
 	mat_info.add_child(_memento_ascend_material_count)
 
@@ -3134,8 +3194,12 @@ func _refresh_memento_views() -> void:
 	var info: MementoData = _mementos[_memento_index]
 	var id := info.id
 	var ascensions := get_memento_ascension(id)
-	var hp_bonus := info.effective_hp(ascensions)
-	var atk_bonus := info.effective_atk(ascensions)
+	var memento_level := get_memento_level(id)
+	var max_level_now := info.effective_max_level(ascensions)
+	var at_max_level := info.is_max_level(memento_level, ascensions)
+	var action_label := "Ascend" if at_max_level else "Amplify"
+	var hp_bonus := info.effective_hp(ascensions, memento_level)
+	var atk_bonus := info.effective_atk(ascensions, memento_level)
 	var rarity_color: Color = info.rarity_color()
 	var tex := _load_memento_texture(info.image)
 	var is_equipped := id == _equipped_memento
@@ -3145,7 +3209,7 @@ func _refresh_memento_views() -> void:
 		roundi(base_ps.base_hp), roundi(base_ps.base_hp + hp_bonus),
 		roundi(base_ps.base_atk), roundi(base_ps.base_atk + atk_bonus),
 	]
-	var level_text := "Lv. %d / Lv. %d" % [info.level, info.effective_max_level(ascensions)]
+	var level_text := "Lv. %d / Lv. %d" % [memento_level, max_level_now]
 
 	# --- Full-art lightbox ---
 	if _memento_art_picture != null:
@@ -3176,6 +3240,8 @@ func _refresh_memento_views() -> void:
 	if _memento_status_label != null:
 		_memento_status_label.text = status_text
 		_memento_status_label.add_theme_color_override("font_color", _memento_status_color(is_equipped))
+	if _memento_ascend_btn != null:
+		_memento_ascend_btn.text = action_label
 	# --- Switch view ---
 	if _memento_switch_picture != null:
 		_memento_switch_picture.texture = tex
@@ -3208,6 +3274,8 @@ func _refresh_memento_views() -> void:
 			_memento_switch_action_btn.text = "Switch"
 		else:
 			_memento_switch_action_btn.text = "Equip"
+	if _memento_switch_ascend_btn != null:
+		_memento_switch_ascend_btn.text = action_label
 	for i in range(_memento_grid_buttons.size()):
 		var tile := _memento_grid_buttons[i]
 		var tile_id := _mementos[i].id
@@ -3223,8 +3291,14 @@ func _refresh_memento_views() -> void:
 		tile.modulate = Color(1, 1, 1, 1) if selected else Color(0.90, 0.90, 0.95, 0.94)
 		if i < _memento_grid_stars.size():
 			_memento_grid_stars[i].set_stars(_mementos[i].rarity, tile_color)
+		if i < _memento_grid_levels.size():
+			_memento_grid_levels[i].text = "Lv. %d" % get_memento_level(tile_id)
 
 	# --- Ascend (Amplify) view ---
+	if _memento_ascend_header_sub != null:
+		_memento_ascend_header_sub.text = "ASCEND MOTIVE" if at_max_level else "AMPLIFY MOTIVE"
+	if _memento_ascend_header_title != null:
+		_memento_ascend_header_title.text = action_label
 	if _memento_ascend_picture != null:
 		_memento_ascend_picture.texture = tex
 	_style_memento_card_frame(_memento_ascend_card, _memento_ascend_card_ornament, rarity_color)
@@ -3234,38 +3308,70 @@ func _refresh_memento_views() -> void:
 		_memento_ascend_title.text = info.display_name
 	if _memento_ascend_diamonds != null:
 		_memento_ascend_diamonds.set_ascension(ascensions, info.max_ascensions)
-	var can_ascend := info.can_ascend(ascensions)
+	var can_ascend := info.can_ascend(ascensions, memento_level)
 	var next_asc := mini(ascensions + 1, info.max_ascensions)
+	var next_level := mini(memento_level + 1, max_level_now)
+	var next_hp := hp_bonus
+	var next_atk := atk_bonus
+	var next_has_upgrade := false
+	if at_max_level:
+		if can_ascend:
+			next_hp = info.effective_hp(next_asc, memento_level)
+			next_atk = info.effective_atk(next_asc, memento_level)
+			next_has_upgrade = true
+	else:
+		next_hp = info.effective_hp(ascensions, next_level)
+		next_atk = info.effective_atk(ascensions, next_level)
+		next_has_upgrade = true
 	if _memento_ascend_level_now != null:
-		_memento_ascend_level_now.text = "Lv. %d/%d" % [info.level, info.effective_max_level(ascensions)]
+		_memento_ascend_level_now.text = "Lv. %d/%d" % [memento_level, max_level_now]
 	if _memento_ascend_level_next != null:
-		_memento_ascend_level_next.text = ("Lv. %d/%d" % [info.level, info.effective_max_level(next_asc)]) if can_ascend else "MAX"
+		if not at_max_level:
+			_memento_ascend_level_next.text = "Lv. %d/%d" % [next_level, max_level_now]
+		elif can_ascend:
+			_memento_ascend_level_next.text = "Lv. %d/%d" % [memento_level, info.effective_max_level(next_asc)]
+		else:
+			_memento_ascend_level_next.text = "MAX"
 	if _memento_ascend_hp_now != null:
 		_memento_ascend_hp_now.text = "+%d" % roundi(hp_bonus)
 	if _memento_ascend_hp_next != null:
-		_memento_ascend_hp_next.text = ("+%d ▲" % roundi(info.effective_hp(next_asc))) if can_ascend else "+%d" % roundi(hp_bonus)
+		_memento_ascend_hp_next.text = ("+%d ▲" % roundi(next_hp)) if next_has_upgrade else "+%d" % roundi(hp_bonus)
 	if _memento_ascend_atk_now != null:
 		_memento_ascend_atk_now.text = "+%d" % roundi(atk_bonus)
 	if _memento_ascend_atk_next != null:
-		_memento_ascend_atk_next.text = ("+%d ▲" % roundi(info.effective_atk(next_asc))) if can_ascend else "+%d" % roundi(atk_bonus)
-	var next_cost := info.ascend_cost_at(ascensions)
+		_memento_ascend_atk_next.text = ("+%d ▲" % roundi(next_atk)) if next_has_upgrade else "+%d" % roundi(atk_bonus)
+	var next_cost := info.ascend_cost_at(ascensions) if at_max_level else info.amplify_cost_at(memento_level, ascensions)
+	var material_cost := info.ascend_material_cost_at(ascensions)
+	if _memento_ascend_material_bar != null:
+		_memento_ascend_material_bar.visible = at_max_level
+	if _memento_ascend_material_panel != null:
+		_memento_ascend_material_panel.visible = at_max_level
+	if _memento_ascend_material_name != null:
+		_memento_ascend_material_name.text = info.ascend_material_name
+	if _memento_ascend_material_count != null:
+		_memento_ascend_material_count.text = "x%d   ·   Owned %d" % [material_cost, _vesper_essence]
 	if _memento_ascend_cost_label != null:
 		_memento_ascend_cost_label.text = "%d" % next_cost
 	if _memento_ascend_have_label != null:
 		_memento_ascend_have_label.text = "Banked blood  ·  %d" % _blood
 	if _memento_ascend_confirm_btn != null:
-		var affordable := _blood >= next_cost
-		if not can_ascend:
+		var blood_ok := _blood >= next_cost
+		var material_ok := _vesper_essence >= material_cost
+		if at_max_level and not can_ascend:
 			_memento_ascend_confirm_btn.disabled = true
 			_memento_ascend_confirm_btn.text = "Ascension Complete"
 			_style_memento_ascend_button(false, false)
-		elif not affordable:
+		elif at_max_level and not material_ok:
+			_memento_ascend_confirm_btn.disabled = true
+			_memento_ascend_confirm_btn.text = "Insufficient materials."
+			_style_memento_ascend_button(true, false)
+		elif not blood_ok:
 			_memento_ascend_confirm_btn.disabled = true
 			_memento_ascend_confirm_btn.text = "Insufficient blood."
 			_style_memento_ascend_button(true, false)
 		else:
 			_memento_ascend_confirm_btn.disabled = false
-			_memento_ascend_confirm_btn.text = "Ascend"
+			_memento_ascend_confirm_btn.text = "Ascend" if at_max_level else "Amplify"
 			_style_memento_ascend_button(false, true)
 
 
@@ -3399,15 +3505,25 @@ func _on_memento_action_pressed() -> void:
 		_set_memento_mode("detail")
 
 
-## Signals main.gd to spend banked blood and ascend the selected memento.
+## Signals main.gd to spend banked blood on Amplify (below the level cap) or
+## banked blood + materials on Ascend (at the level cap).
 func _on_memento_ascend_confirm_pressed() -> void:
 	if not _open or _active_tab != 1 or _memento_mode != "ascend" or _mementos.is_empty():
 		return
 	var info: MementoData = _mementos[_memento_index]
 	var ascensions := get_memento_ascension(info.id)
-	if not info.can_ascend(ascensions):
+	var memento_level := get_memento_level(info.id)
+	if not info.is_max_level(memento_level, ascensions):
+		if _blood < info.amplify_cost_at(memento_level, ascensions):
+			return
+		_play_ui("play_ui_confirm")
+		memento_amplify_requested.emit(info.id)
+		return
+	if not info.can_ascend(ascensions, memento_level):
 		return
 	if _blood < info.ascend_cost_at(ascensions):
+		return
+	if _vesper_essence < info.ascend_material_cost_at(ascensions):
 		return
 	_play_ui("play_ui_confirm")
 	memento_ascend_requested.emit(info.id)

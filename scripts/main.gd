@@ -51,6 +51,8 @@ const CHECKPOINT_HEIGHT := 2.8
 const HARVEST_RANGE := 3.8
 const HARVEST_HEIGHT := 2.8
 const HARVEST_DURATION := 1.35
+## Vesper Essence granted with each drained husk (spent on memento Ascension).
+const HARVEST_ESSENCE_REWARD := 1
 ## Editable enemy stat resources (HP / attack / DEF live under resource/enemies).
 const GHOUL_STATS_PATH := "res://resource/enemies/ghoul.tres"
 const SCORPION_STATS_PATH := "res://resource/enemies/dune_scorpion.tres"
@@ -141,6 +143,11 @@ var _equipped_memento := ""
 ## level cap and adds the resource's ascend_hp_gain / ascend_atk_gain to the
 ## memento's flat base HP / ATK bonus.
 var _memento_ascensions: Dictionary = {}
+## Per-memento Amplify levels (memento id -> int); missing ids fall back to the
+## editable resource's current `level`.
+var _memento_levels: Dictionary = {}
+## Banked Vesper Essence: material required alongside blood for memento Ascension.
+var _vesper_essence := 0
 var _checkpoint_rested := false
 var _discovered_rest_sites: Array[String] = []
 var _last_rest_site := ""
@@ -310,6 +317,7 @@ func _ready() -> void:
 	add_child(character_menu)
 	character_menu.closed.connect(_on_character_menu_closed)
 	character_menu.memento_equip_requested.connect(_on_memento_equip_requested)
+	character_menu.memento_amplify_requested.connect(_on_memento_amplify_requested)
 	character_menu.memento_ascend_requested.connect(_on_memento_ascend_requested)
 	_refresh_progress_hud()
 
@@ -667,20 +675,31 @@ func _memento_ascension_for(memento: MementoData) -> int:
 	return clampi(int(_memento_ascensions.get(memento.id, fallback)), 0, memento.max_ascensions)
 
 
+## Current Amplify level for `memento`: the saved per-memento override when one
+## exists, otherwise the resource's current `level`, clamped to 1..level cap.
+func _memento_level_for(memento: MementoData) -> int:
+	var ascensions := _memento_ascension_for(memento)
+	var fallback := clampi(memento.level, 1, memento.effective_max_level(ascensions))
+	return clampi(int(_memento_levels.get(memento.id, fallback)), 1, memento.effective_max_level(ascensions))
+
+
 ## Flat BASE ATK / HP bonus granted by memento `id` at its current ascension
-## count (Vector2.ZERO when nothing is equipped or the id is unknown).
+## count and Amplify level (Vector2.ZERO when nothing is equipped or unknown).
 func _memento_bonus_for(id: String) -> Vector2:
 	var memento := CharacterMenu.find_memento(id)
 	if memento == null:
 		return Vector2.ZERO
 	var ascensions := _memento_ascension_for(memento)
-	return Vector2(memento.effective_atk(ascensions), memento.effective_hp(ascensions))
+	var memento_level := _memento_level_for(memento)
+	return Vector2(memento.effective_atk(ascensions, memento_level), memento.effective_hp(ascensions, memento_level))
 
 
 func _sync_character_menu_mementos() -> void:
 	if not is_instance_valid(character_menu):
 		return
 	character_menu.set_memento_ascensions(_memento_ascensions)
+	character_menu.set_memento_levels(_memento_levels)
+	character_menu.set_vesper_essence(_vesper_essence)
 	character_menu.set_equipped_memento(_equipped_memento)
 
 
@@ -699,19 +718,50 @@ func _on_memento_equip_requested(id: String) -> void:
 	_sync_combat_hud()
 
 
-## MEMENTOS > Ascend action: spends banked blood to raise `id`'s ascension
-## count by one, growing its level cap and base HP / ATK bonus.
+## MEMENTOS > Amplify action (below the level cap): spends banked blood only to
+## raise `id`'s level by one, growing its base HP / ATK bonus. Materials are not
+## required until the memento is at its level cap and ready to Ascend.
+func _on_memento_amplify_requested(id: String) -> void:
+	var memento := CharacterMenu.find_memento(id)
+	if memento == null:
+		return
+	var ascensions := _memento_ascension_for(memento)
+	var memento_level := _memento_level_for(memento)
+	if memento.is_max_level(memento_level, ascensions):
+		return
+	var cost := memento.amplify_cost_at(memento_level, ascensions)
+	if _blood < cost:
+		return
+	_blood -= cost
+	_memento_levels[memento.id] = mini(memento_level + 1, memento.effective_max_level(ascensions))
+	_apply_player_stats()
+	_sync_character_menu_mementos()
+	_refresh_character_menu_record()
+	if is_instance_valid(rest_menu) and _rest_menu_open and is_instance_valid(player):
+		rest_menu.refresh(_level, _blood, _stats, _level_up_cost(), _rest_base_stats(), LEVEL_UP_COST_STEP)
+	_refresh_progress_hud()
+	_sync_combat_hud()
+	if is_instance_valid(hud):
+		hud.show_felled_note("%s  AMPLIFIED  ·  Lv. %d" % [memento.display_name, memento_level + 1])
+
+
+## MEMENTOS > Ascend action (at the level cap): spends banked blood and Vesper
+## Essence to raise `id`'s ascension count by one, growing its level cap and
+## base HP / ATK bonus.
 func _on_memento_ascend_requested(id: String) -> void:
 	var memento := CharacterMenu.find_memento(id)
 	if memento == null:
 		return
 	var ascensions := _memento_ascension_for(memento)
-	if not memento.can_ascend(ascensions):
+	var memento_level := _memento_level_for(memento)
+	if not memento.can_ascend(ascensions, memento_level):
 		return
 	var cost := memento.ascend_cost_at(ascensions)
-	if _blood < cost:
+	var material_cost := memento.ascend_material_cost_at(ascensions)
+	if _blood < cost or _vesper_essence < material_cost:
 		return
 	_blood -= cost
+	_vesper_essence -= material_cost
 	_memento_ascensions[memento.id] = ascensions + 1
 	_apply_player_stats()
 	_sync_character_menu_mementos()
@@ -721,7 +771,7 @@ func _on_memento_ascend_requested(id: String) -> void:
 	_refresh_progress_hud()
 	_sync_combat_hud()
 	if is_instance_valid(hud):
-		hud.show_felled_note("%s  ASCENDED  ·  Lv. %d" % [memento.display_name, memento.effective_max_level(ascensions + 1)])
+		hud.show_felled_note("%s  ASCENDED  ·  Lv. %d/%d" % [memento.display_name, memento_level, memento.effective_max_level(ascensions + 1)])
 
 
 func _refresh_character_menu_record() -> void:
@@ -1093,9 +1143,11 @@ func _finish_harvest(target: Node3D) -> void:
 		reward = int(was_target.get_blood_reward())
 	was_target.mark_harvested()
 	_blood += reward
+	_vesper_essence += HARVEST_ESSENCE_REWARD
+	_sync_character_menu_mementos()
 	_refresh_progress_hud()
 	if is_instance_valid(hud):
-		hud.show_felled_note("BLOOD ABSORBED  ·  +%d" % reward)
+		hud.show_felled_note("BLOOD ABSORBED  ·  +%d   ·   %s +%d" % [reward, "VESPER ESSENCE", HARVEST_ESSENCE_REWARD])
 	if is_instance_valid(audio):
 		audio.play_ui_confirm()
 
@@ -1746,6 +1798,8 @@ func _build_save_snapshot() -> Dictionary:
 		"last_rest_site": _last_rest_site,
 		"equipped_memento": _equipped_memento,
 		"memento_ascensions": _memento_ascensions.duplicate(),
+		"memento_levels": _memento_levels.duplicate(),
+		"vesper_essence": _vesper_essence,
 	}
 
 
@@ -1851,10 +1905,13 @@ func _apply_save_snapshot(snapshot: Dictionary) -> void:
 	_level = maxi(1, int(snapshot.get("level", 1))) if desert_on else 1
 	_equipped_memento = ""
 	_memento_ascensions.clear()
+	_memento_levels.clear()
+	_vesper_essence = 0
 	if desert_on:
 		var saved_memento := str(snapshot.get("equipped_memento", ""))
 		if saved_memento != "" and CharacterMenu.find_memento(saved_memento) != null:
 			_equipped_memento = saved_memento
+		_vesper_essence = maxi(0, int(snapshot.get("vesper_essence", 0)))
 		var saved_ascensions: Variant = snapshot.get("memento_ascensions", {})
 		if saved_ascensions is Dictionary:
 			for raw_id in (saved_ascensions as Dictionary):
@@ -1864,6 +1921,16 @@ func _apply_save_snapshot(snapshot: Dictionary) -> void:
 				var asc_count := clampi(int((saved_ascensions as Dictionary)[raw_id]), 0, memento_res.max_ascensions)
 				if asc_count > 0:
 					_memento_ascensions[memento_res.id] = asc_count
+		var saved_levels: Variant = snapshot.get("memento_levels", {})
+		if saved_levels is Dictionary:
+			for raw_id in (saved_levels as Dictionary):
+				var memento_res := CharacterMenu.find_memento(str(raw_id))
+				if memento_res == null:
+					continue
+				var asc_for := clampi(int(_memento_ascensions.get(memento_res.id, memento_res.ascension)), 0, memento_res.max_ascensions)
+				var saved_level := clampi(int((saved_levels as Dictionary)[raw_id]), 1, memento_res.effective_max_level(asc_for))
+				if saved_level != memento_res.level:
+					_memento_levels[memento_res.id] = saved_level
 	_stats = _base_stats()
 	var saved_stats: Variant = snapshot.get("stats", null)
 	if desert_on and saved_stats is Dictionary:
@@ -1966,6 +2033,7 @@ func _apply_save_snapshot(snapshot: Dictionary) -> void:
 				hud.set_quest(DESERT_QUEST_TAG, "FIND THE RUIN", "Trail the wrecked ark across the dunes to the ruin at its foot.")
 	if is_instance_valid(audio):
 		audio.play_explore_music()
+	_sync_character_menu_mementos()
 	_sync_combat_hud()
 	_refresh_progress_hud()
 
@@ -2424,6 +2492,8 @@ func _enter_desert_world() -> void:
 	_stats = _base_stats()
 	_equipped_memento = ""
 	_memento_ascensions.clear()
+	_memento_levels.clear()
+	_vesper_essence = 0
 	_apply_player_stats()
 	_checkpoint_rested = false
 	_discovered_rest_sites.clear()
@@ -3043,8 +3113,9 @@ func _capture_ultimate_shots(dir: String) -> void:
 
 ## Screenshots of the character menu's four pages: 60_character, 61_mementos,
 ## 62_gear and 63_talents, each after its stage camera and stance settle, plus
-## 61b_mementos_switch (Switch Motive grid/card/details view) and
-## 61c_mementos_ascend (Amplify / Ascend preview), plus
+## 61b_mementos_switch (Switch Motive grid/card/details view),
+## 61c_mementos_ascend (Amplify level-up preview) and
+## 61e_mementos_ascend_max (max-level Ascend preview with Material Cost), plus
 ## 68_character_stat_sheet / 69_character_stat_sheet_tip with the Character
 ## stat sheet overlay open and its Break Efficiency explanation revealed by clicking
 ## the info circle,
@@ -3059,7 +3130,13 @@ func _capture_character_menu_shots(dir: String) -> void:
 	var saved_stats := _stats.duplicate()
 	var saved_hp := player.hp
 	var saved_memento := _equipped_memento
+	var saved_ascensions := _memento_ascensions.duplicate()
+	var saved_memento_levels := _memento_levels.duplicate()
+	var saved_essence := _vesper_essence
 	_equipped_memento = ""
+	_memento_ascensions.clear()
+	_memento_levels.clear()
+	_vesper_essence = 0
 	_level = 4
 	_blood = 118
 	_stats = {"str": 13, "erosion": 12, "con": 11}
@@ -3100,6 +3177,22 @@ func _capture_character_menu_shots(dir: String) -> void:
 			character_menu._on_memento_ascend_pressed()
 			await _wait_frames(2)
 			await _save_shot(dir, "61c_mementos_ascend")
+			# 61e: at the level cap the same view switches to Ascend and shows
+			# the Vesper Essence material requirement alongside blood.
+			var shot_info := CharacterMenu.find_memento("hollow_moon")
+			if shot_info != null:
+				_memento_levels[shot_info.id] = shot_info.effective_max_level(0)
+			_vesper_essence = 1
+			_blood = 400
+			_sync_character_menu_mementos()
+			character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency)
+			await _wait_frames(2)
+			await _save_shot(dir, "61e_mementos_ascend_max")
+			_memento_levels.clear()
+			_vesper_essence = 0
+			_blood = 118
+			_sync_character_menu_mementos()
+			character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency)
 			character_menu._on_memento_back_pressed()
 			await _wait_frames(1)
 			_on_memento_equip_requested("")
@@ -3137,7 +3230,11 @@ func _capture_character_menu_shots(dir: String) -> void:
 	_blood = saved_blood
 	_stats = saved_stats
 	_equipped_memento = saved_memento
+	_memento_ascensions = saved_ascensions
+	_memento_levels = saved_memento_levels
+	_vesper_essence = saved_essence
 	_apply_player_stats()
+	_sync_character_menu_mementos()
 	player.hp = saved_hp
 	_refresh_progress_hud()
 	await _wait_frames(2)
@@ -4760,8 +4857,8 @@ func _run_charactertest() -> void:
 				# Default detail view has Switch and Ascend at the bottom right.
 				if character_menu._memento_switch_btn == null or character_menu._memento_switch_btn.text != "Switch":
 					failures.append("Mementos Switch button starts as '%s' instead of Switch" % (character_menu._memento_switch_btn.text if character_menu._memento_switch_btn != null else "<null>"))
-				if character_menu._memento_ascend_btn == null or character_menu._memento_ascend_btn.text != "Ascend":
-					failures.append("Mementos Ascend button starts as '%s' instead of Ascend" % (character_menu._memento_ascend_btn.text if character_menu._memento_ascend_btn != null else "<null>"))
+				if character_menu._memento_ascend_btn == null or character_menu._memento_ascend_btn.text != "Amplify":
+					failures.append("Mementos action button starts as '%s' instead of Amplify below the level cap" % (character_menu._memento_ascend_btn.text if character_menu._memento_ascend_btn != null else "<null>"))
 				if character_menu._memento_switch_btn != null and character_menu._memento_ascend_btn != null:
 					var footer_bar := character_menu._memento_switch_btn.get_parent() as Control
 					var detail_rect: Rect2 = character_menu._memento_detail_root.get_global_rect()
@@ -5061,19 +5158,25 @@ func _run_charactertest() -> void:
 					failures.append("ENTER in Switch view did not return to the Mementos detail view (mode '%s')" % character_menu.get_memento_mode())
 				if character_menu._memento_index != 0 or character_menu._memento_title == null or character_menu._memento_title.text != m0.display_name or character_menu._memento_status_label == null or character_menu._memento_status_label.text != "In Use":
 					failures.append("detail view after ENTER-equipping from Switch does not show %s In Use" % m0_id)
-				# Ascend button opens the reference-style Amplify screen with the
-				# level cap, HP / ATK preview arrows, material cost, banked blood
-				# cost and the blood-gated Ascend action.
-				var asc_cost0 := m0.ascend_cost_at(0)
-				_blood = maxi(0, asc_cost0 - 1)
+				# Amplify button opens the reference-style Amplify screen. Below
+				# the level cap it spends banked blood only: the Material Cost
+				# panel is hidden and the action is Amplify; at the level cap the
+				# same screen flips to Ascend and requires Vesper Essence too.
+				var m0_cap0 := m0.effective_max_level(0)
+				var amp_cost0 := m0.amplify_cost_at(m0.level, 0)
+				_vesper_essence = 0
+				_memento_levels.clear()
+				_memento_ascensions.clear()
+				_blood = maxi(0, amp_cost0 - 1)
+				_sync_character_menu_mementos()
 				character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency)
 				if character_menu._memento_ascend_btn != null:
 					character_menu._memento_ascend_btn.pressed.emit()
 				await _wait_frames(2)
 				if character_menu.get_memento_mode() != "ascend":
-					failures.append("Ascend button did not open the Amplify view (mode '%s')" % character_menu.get_memento_mode())
+					failures.append("Amplify button did not open the Amplify view (mode '%s')" % character_menu.get_memento_mode())
 				if character_menu._memento_ascend_root == null or not character_menu._memento_ascend_root.visible or (character_menu._memento_detail_root != null and character_menu._memento_detail_root.visible):
-					failures.append("Ascend view did not replace the detail view")
+					failures.append("Amplify view did not replace the detail view")
 				var ascend_nav := character_menu._memento_ascend_root.find_child("MementoAscendNav", true, false) as Control
 				if ascend_nav == null or character_menu._memento_ascend_card == null or character_menu._memento_ascend_hp_now == null:
 					failures.append("Ascend view is missing its Amplify nav, card or preview panel")
@@ -5103,7 +5206,7 @@ func _run_charactertest() -> void:
 					if character_menu._memento_ascend_card_ornament == null or not character_menu._memento_ascend_card_ornament.frame_color.is_equal_approx(m0_rarity_color):
 						failures.append("Ascend view card ornament does not match %s's rarity" % m0_id)
 				if character_menu._memento_ascend_stars != null and character_menu._memento_ascend_card != null:
-					var asc_stars_rect := character_menu._memento_ascend_stars.get_global_rect()
+					var asc_stars_rect: Rect2 = character_menu._memento_ascend_stars.get_global_rect()
 					var asc_card_top := character_menu._memento_ascend_card.get_global_rect()
 					if asc_stars_rect.size.x <= 0.0 or asc_stars_rect.end.y > asc_card_top.position.y + 2.0:
 						failures.append("Ascend view rarity stars are not above the card image (stars %s, card %s)" % [str(asc_stars_rect), str(asc_card_top)])
@@ -5111,59 +5214,194 @@ func _run_charactertest() -> void:
 						failures.append("Ascend view rarity stars are not left-aligned with the card image (stars %s, card %s)" % [str(asc_stars_rect), str(asc_card_top)])
 					elif asc_card_top.position.y - asc_stars_rect.end.y > 14.0:
 						failures.append("Ascend view rarity stars sit too far above the card image (stars %s, card %s)" % [str(asc_stars_rect), str(asc_card_top)])
-				var exp_lvl_now := "Lv. %d/%d" % [m0.level, m0.effective_max_level(0)]
-				var exp_lvl_next := "Lv. %d/%d" % [m0.level, m0.effective_max_level(1)]
+				if character_menu._memento_ascend_header_title == null or character_menu._memento_ascend_header_title.text != "Amplify":
+					failures.append("Amplify view header reads '%s' instead of Amplify" % (character_menu._memento_ascend_header_title.text if character_menu._memento_ascend_header_title != null else "<null>"))
+				if character_menu._memento_ascend_header_sub == null or character_menu._memento_ascend_header_sub.text != "AMPLIFY MOTIVE":
+					failures.append("Amplify view subheader reads '%s' instead of AMPLIFY MOTIVE" % (character_menu._memento_ascend_header_sub.text if character_menu._memento_ascend_header_sub != null else "<null>"))
+				if character_menu._memento_ascend_material_bar == null or character_menu._memento_ascend_material_bar.visible or character_menu._memento_ascend_material_panel == null or character_menu._memento_ascend_material_panel.visible:
+					failures.append("Amplify view shows the Material Cost panel below the level cap")
+				var exp_lvl_now := "Lv. %d/%d" % [m0.level, m0_cap0]
+				var exp_lvl_next := "Lv. %d/%d" % [m0.level + 1, m0_cap0]
 				if character_menu._memento_ascend_level_now == null or character_menu._memento_ascend_level_now.text != exp_lvl_now or character_menu._memento_ascend_level_next == null or character_menu._memento_ascend_level_next.text != exp_lvl_next:
-					failures.append("Ascend level preview reads '%s' / '%s' instead of '%s' / '%s'" % [character_menu._memento_ascend_level_now.text if character_menu._memento_ascend_level_now != null else "<null>", character_menu._memento_ascend_level_next.text if character_menu._memento_ascend_level_next != null else "<null>", exp_lvl_now, exp_lvl_next])
-				var exp_hp_next := "+%d ▲" % roundi(m0.effective_hp(1))
-				var exp_atk_next := "+%d ▲" % roundi(m0.effective_atk(1))
+					failures.append("Amplify level preview reads '%s' / '%s' instead of '%s' / '%s'" % [character_menu._memento_ascend_level_now.text if character_menu._memento_ascend_level_now != null else "<null>", character_menu._memento_ascend_level_next.text if character_menu._memento_ascend_level_next != null else "<null>", exp_lvl_now, exp_lvl_next])
+				var exp_hp_next := "+%d ▲" % roundi(m0.effective_hp(0, m0.level + 1))
+				var exp_atk_next := "+%d ▲" % roundi(m0.effective_atk(0, m0.level + 1))
 				if character_menu._memento_ascend_hp_now == null or character_menu._memento_ascend_hp_now.text != "+%d" % roundi(m0_hp) or character_menu._memento_ascend_hp_next == null or character_menu._memento_ascend_hp_next.text != exp_hp_next:
-					failures.append("Ascend HP preview reads '%s' / '%s' instead of +%d / %s" % [character_menu._memento_ascend_hp_now.text if character_menu._memento_ascend_hp_now != null else "<null>", character_menu._memento_ascend_hp_next.text if character_menu._memento_ascend_hp_next != null else "<null>", roundi(m0_hp), exp_hp_next])
+					failures.append("Amplify HP preview reads '%s' / '%s' instead of +%d / %s" % [character_menu._memento_ascend_hp_now.text if character_menu._memento_ascend_hp_now != null else "<null>", character_menu._memento_ascend_hp_next.text if character_menu._memento_ascend_hp_next != null else "<null>", roundi(m0_hp), exp_hp_next])
 				if character_menu._memento_ascend_atk_now == null or character_menu._memento_ascend_atk_now.text != "+%d" % roundi(m0_atk) or character_menu._memento_ascend_atk_next == null or character_menu._memento_ascend_atk_next.text != exp_atk_next:
-					failures.append("Ascend ATK preview reads '%s' / '%s' instead of +%d / %s" % [character_menu._memento_ascend_atk_now.text if character_menu._memento_ascend_atk_now != null else "<null>", character_menu._memento_ascend_atk_next.text if character_menu._memento_ascend_atk_next != null else "<null>", roundi(m0_atk), exp_atk_next])
-				if character_menu._memento_ascend_cost_label == null or character_menu._memento_ascend_cost_label.text != str(asc_cost0):
-					failures.append("Ascend material cost reads '%s' instead of %d" % [character_menu._memento_ascend_cost_label.text if character_menu._memento_ascend_cost_label != null else "<null>", asc_cost0])
+					failures.append("Amplify ATK preview reads '%s' / '%s' instead of +%d / %s" % [character_menu._memento_ascend_atk_now.text if character_menu._memento_ascend_atk_now != null else "<null>", character_menu._memento_ascend_atk_next.text if character_menu._memento_ascend_atk_next != null else "<null>", roundi(m0_atk), exp_atk_next])
+				if character_menu._memento_ascend_cost_label == null or character_menu._memento_ascend_cost_label.text != str(amp_cost0):
+					failures.append("Amplify blood cost reads '%s' instead of %d" % [character_menu._memento_ascend_cost_label.text if character_menu._memento_ascend_cost_label != null else "<null>", amp_cost0])
 				if character_menu._memento_ascend_confirm_btn == null or not character_menu._memento_ascend_confirm_btn.disabled or character_menu._memento_ascend_confirm_btn.text != "Insufficient blood.":
-					failures.append("Ascend confirm should be disabled reading 'Insufficient blood.' when banked blood is short (disabled=%s text='%s')" % [str(character_menu._memento_ascend_confirm_btn.disabled if character_menu._memento_ascend_confirm_btn != null else "n/a"), character_menu._memento_ascend_confirm_btn.text if character_menu._memento_ascend_confirm_btn != null else "<null>"])
-				# With enough blood the button becomes active; ENTER ascends: blood
-				# is spent, ascension rises, the level cap / bonus grow and the
-				# hunter's base ATK / HP update immediately while m0 is in use.
+					failures.append("Amplify confirm should be disabled reading 'Insufficient blood.' when banked blood is short (disabled=%s text='%s')" % [str(character_menu._memento_ascend_confirm_btn.disabled if character_menu._memento_ascend_confirm_btn != null else "n/a"), character_menu._memento_ascend_confirm_btn.text if character_menu._memento_ascend_confirm_btn != null else "<null>"])
+				# Enough blood turns the confirm into an active Amplify button even
+				# with zero Vesper Essence; ENTER raises the level by one only.
+				_blood = amp_cost0 + 17
+				character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency)
+				if character_menu._memento_ascend_confirm_btn == null or character_menu._memento_ascend_confirm_btn.disabled or character_menu._memento_ascend_confirm_btn.text != "Amplify":
+					failures.append("Amplify confirm did not become an active Amplify button with enough blood")
+				await _send_key(KEY_ENTER)
+				if int(_memento_levels.get(m0_id, 0)) != m0.level + 1 or character_menu.get_memento_level(m0_id) != m0.level + 1:
+					failures.append("Amplify did not raise %s to level %d (main %d, menu %d)" % [m0_id, m0.level + 1, int(_memento_levels.get(m0_id, 0)), character_menu.get_memento_level(m0_id)])
+				if int(_memento_ascensions.get(m0_id, 0)) != 0:
+					failures.append("Amplify changed %s ascension to %d instead of 0" % [m0_id, int(_memento_ascensions.get(m0_id, 0))])
+				if _blood != 17:
+					failures.append("Amplify did not spend the %d blood cost (banked %d instead of 17)" % [amp_cost0, _blood])
+				if _vesper_essence != 0:
+					failures.append("Amplify consumed Vesper Essence (%d) below the level cap" % _vesper_essence)
+				var m0_lvl2 := m0.level + 1
+				var m0_hp2 := m0.effective_hp(0, m0_lvl2)
+				var m0_atk2 := m0.effective_atk(0, m0_lvl2)
+				if absf(player.stats.base_atk - (res_atk + m0_atk2)) > 0.001 or absf(player.stats.base_hp - (res_hp + m0_hp2)) > 0.001:
+					failures.append("Amplifying %s set base ATK/HP to %.2f / %.2f instead of %.2f / %.2f" % [m0_id, player.stats.base_atk, player.stats.base_hp, res_atk + m0_atk2, res_hp + m0_hp2])
+				var expect_amp_atk := res_atk + attr_atk_bonus + m0_atk2
+				var expect_amp_hp := res_hp + attr_hp_bonus + m0_hp2
+				if absf(player.stats.atk - expect_amp_atk) > 0.001 or absf(player.max_hp - expect_amp_hp) > 0.001:
+					failures.append("Amplifying equipped %s gave ATK %.2f / max HP %.2f instead of %.2f / %.2f" % [m0_id, player.stats.atk, player.max_hp, expect_amp_atk, expect_amp_hp])
+				if character_menu._memento_ascend_level_now == null or character_menu._memento_ascend_level_now.text != "Lv. %d/%d" % [m0_lvl2, m0_cap0] or character_menu._memento_ascend_level_next == null or character_menu._memento_ascend_level_next.text != "Lv. %d/%d" % [m0_lvl2 + 1, m0_cap0]:
+					failures.append("Amplified level preview did not advance to Lv. %d/%d -> Lv. %d/%d" % [m0_lvl2, m0_cap0, m0_lvl2 + 1, m0_cap0])
+				if character_menu._memento_ascend_hp_now == null or character_menu._memento_ascend_hp_now.text != "+%d" % roundi(m0_hp2) or character_menu._memento_ascend_hp_next == null or character_menu._memento_ascend_hp_next.text != "+%d ▲" % roundi(m0.effective_hp(0, m0_lvl2 + 1)):
+					failures.append("Amplified HP preview did not advance to the next level")
+				if character_menu._memento_ascend_atk_now == null or character_menu._memento_ascend_atk_now.text != "+%d" % roundi(m0_atk2) or character_menu._memento_ascend_atk_next == null or character_menu._memento_ascend_atk_next.text != "+%d ▲" % roundi(m0.effective_atk(0, m0_lvl2 + 1)):
+					failures.append("Amplified ATK preview did not advance to the next level")
+				if character_menu._memento_ascend_cost_label == null or character_menu._memento_ascend_cost_label.text != str(m0.amplify_cost_at(m0_lvl2, 0)):
+					failures.append("Amplified blood cost reads '%s' instead of %d" % [character_menu._memento_ascend_cost_label.text if character_menu._memento_ascend_cost_label != null else "<null>", m0.amplify_cost_at(m0_lvl2, 0)])
+				if character_menu._memento_ascend_confirm_btn == null or not character_menu._memento_ascend_confirm_btn.disabled or character_menu._memento_ascend_confirm_btn.text != "Insufficient blood.":
+					failures.append("Amplified confirm should read 'Insufficient blood.' with 17 banked blood")
+				if character_menu._memento_ascend_material_panel != null and character_menu._memento_ascend_material_panel.visible:
+					failures.append("Amplify view showed Material Cost after levelling up")
+				if character_menu._memento_ascend_btn == null or character_menu._memento_ascend_btn.text != "Amplify":
+					failures.append("Detail action below the level cap reads '%s' instead of Amplify" % (character_menu._memento_ascend_btn.text if character_menu._memento_ascend_btn != null else "<null>"))
+				if character_menu._memento_switch_ascend_btn == null or character_menu._memento_switch_ascend_btn.text != "Amplify":
+					failures.append("Switch action below the level cap reads '%s' instead of Amplify" % (character_menu._memento_switch_ascend_btn.text if character_menu._memento_switch_ascend_btn != null else "<null>"))
+				# Esc back to detail shows the amplified level / bonuses and the
+				# Amplify footer button while still below the cap.
+				await _send_key(KEY_ESCAPE)
+				if character_menu.get_memento_mode() != "detail" or not character_menu.is_open():
+					failures.append("Esc in Amplify view did not return to the detail view")
+				if character_menu._memento_level == null or character_menu._memento_level.text != "Lv. %d / Lv. %d" % [m0_lvl2, m0_cap0]:
+					failures.append("Detail level after Amplify reads '%s' instead of Lv. %d / Lv. %d" % [character_menu._memento_level.text if character_menu._memento_level != null else "<null>", m0_lvl2, m0_cap0])
+				if character_menu._memento_hp_value == null or character_menu._memento_hp_value.text != "+%d" % roundi(m0_hp2) or character_menu._memento_atk_value == null or character_menu._memento_atk_value.text != "+%d" % roundi(m0_atk2):
+					failures.append("Detail attributes after Amplify did not show +%d HP / +%d ATK" % [roundi(m0_hp2), roundi(m0_atk2)])
+				# Raise the memento to its level cap: the detail / Switch action
+				# flips to Ascend and the Amplify screen previews the ascension.
+				_memento_levels[m0_id] = m0_cap0
+				_sync_character_menu_mementos()
+				var asc_cost0 := m0.ascend_cost_at(0)
+				var asc_mat0 := m0.ascend_material_cost_at(0)
 				_blood = asc_cost0 + 17
 				character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency)
+				await _wait_frames(1)
+				if character_menu._memento_ascend_btn == null or character_menu._memento_ascend_btn.text != "Ascend":
+					failures.append("Detail action at the level cap reads '%s' instead of Ascend" % (character_menu._memento_ascend_btn.text if character_menu._memento_ascend_btn != null else "<null>"))
+				if character_menu._memento_switch_ascend_btn == null or character_menu._memento_switch_ascend_btn.text != "Ascend":
+					failures.append("Switch action at the level cap reads '%s' instead of Ascend" % (character_menu._memento_switch_ascend_btn.text if character_menu._memento_switch_ascend_btn != null else "<null>"))
+				if character_menu._memento_level == null or character_menu._memento_level.text != "Lv. %d / Lv. %d" % [m0_cap0, m0_cap0]:
+					failures.append("Detail level at the cap reads '%s' instead of Lv. %d / Lv. %d" % [character_menu._memento_level.text if character_menu._memento_level != null else "<null>", m0_cap0, m0_cap0])
+				var m0_hp_cap := m0.effective_hp(0, m0_cap0)
+				var m0_atk_cap := m0.effective_atk(0, m0_cap0)
+				if character_menu._memento_hp_value == null or character_menu._memento_hp_value.text != "+%d" % roundi(m0_hp_cap) or character_menu._memento_atk_value == null or character_menu._memento_atk_value.text != "+%d" % roundi(m0_atk_cap):
+					failures.append("Detail attributes at the cap did not show +%d HP / +%d ATK" % [roundi(m0_hp_cap), roundi(m0_atk_cap)])
+				if character_menu._memento_ascend_btn != null:
+					character_menu._memento_ascend_btn.pressed.emit()
+				await _wait_frames(2)
+				if character_menu.get_memento_mode() != "ascend":
+					failures.append("Ascend button at the level cap did not open the Ascend view (mode '%s')" % character_menu.get_memento_mode())
+				if character_menu._memento_ascend_header_title == null or character_menu._memento_ascend_header_title.text != "Ascend":
+					failures.append("Ascend view header reads '%s' instead of Ascend" % (character_menu._memento_ascend_header_title.text if character_menu._memento_ascend_header_title != null else "<null>"))
+				if character_menu._memento_ascend_header_sub == null or character_menu._memento_ascend_header_sub.text != "ASCEND MOTIVE":
+					failures.append("Ascend view subheader reads '%s' instead of ASCEND MOTIVE" % (character_menu._memento_ascend_header_sub.text if character_menu._memento_ascend_header_sub != null else "<null>"))
+				if character_menu._memento_ascend_material_bar == null or not character_menu._memento_ascend_material_bar.visible or character_menu._memento_ascend_material_panel == null or not character_menu._memento_ascend_material_panel.visible:
+					failures.append("Ascend view at the level cap does not show the Material Cost panel")
+				if character_menu._memento_ascend_material_name == null or character_menu._memento_ascend_material_name.text != m0.ascend_material_name:
+					failures.append("Ascend material name reads '%s' instead of %s" % [character_menu._memento_ascend_material_name.text if character_menu._memento_ascend_material_name != null else "<null>", m0.ascend_material_name])
+				if character_menu._memento_ascend_material_count == null or character_menu._memento_ascend_material_count.text != "x%d   ·   Owned %d" % [asc_mat0, _vesper_essence]:
+					failures.append("Ascend material count reads '%s' instead of x%d owned %d" % [character_menu._memento_ascend_material_count.text if character_menu._memento_ascend_material_count != null else "<null>", asc_mat0, _vesper_essence])
+				if character_menu._memento_ascend_level_now == null or character_menu._memento_ascend_level_now.text != "Lv. %d/%d" % [m0_cap0, m0_cap0]:
+					failures.append("Ascend level preview now reads '%s'" % (character_menu._memento_ascend_level_now.text if character_menu._memento_ascend_level_now != null else "<null>"))
+				if character_menu._memento_ascend_level_next == null or character_menu._memento_ascend_level_next.text != "Lv. %d/%d" % [m0_cap0, m0.effective_max_level(1)]:
+					failures.append("Ascend level preview next reads '%s' instead of Lv. %d/%d" % [character_menu._memento_ascend_level_next.text if character_menu._memento_ascend_level_next != null else "<null>", m0_cap0, m0.effective_max_level(1)])
+				exp_hp_next = "+%d ▲" % roundi(m0.effective_hp(1, m0_cap0))
+				exp_atk_next = "+%d ▲" % roundi(m0.effective_atk(1, m0_cap0))
+				if character_menu._memento_ascend_hp_now == null or character_menu._memento_ascend_hp_now.text != "+%d" % roundi(m0_hp_cap) or character_menu._memento_ascend_hp_next == null or character_menu._memento_ascend_hp_next.text != exp_hp_next:
+					failures.append("Ascend HP preview reads '%s' / '%s' instead of +%d / %s" % [character_menu._memento_ascend_hp_now.text if character_menu._memento_ascend_hp_now != null else "<null>", character_menu._memento_ascend_hp_next.text if character_menu._memento_ascend_hp_next != null else "<null>", roundi(m0_hp_cap), exp_hp_next])
+				if character_menu._memento_ascend_atk_now == null or character_menu._memento_ascend_atk_now.text != "+%d" % roundi(m0_atk_cap) or character_menu._memento_ascend_atk_next == null or character_menu._memento_ascend_atk_next.text != exp_atk_next:
+					failures.append("Ascend ATK preview reads '%s' / '%s' instead of +%d / %s" % [character_menu._memento_ascend_atk_now.text if character_menu._memento_ascend_atk_now != null else "<null>", character_menu._memento_ascend_atk_next.text if character_menu._memento_ascend_atk_next != null else "<null>", roundi(m0_atk_cap), exp_atk_next])
+				if character_menu._memento_ascend_cost_label == null or character_menu._memento_ascend_cost_label.text != str(asc_cost0):
+					failures.append("Ascend blood cost reads '%s' instead of %d" % [character_menu._memento_ascend_cost_label.text if character_menu._memento_ascend_cost_label != null else "<null>", asc_cost0])
+				# Without Vesper Essence (even with plenty of blood) Ascend is locked.
+				_vesper_essence = 0
+				_blood = asc_cost0 + 17
+				_sync_character_menu_mementos()
+				character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency)
+				if character_menu._memento_ascend_confirm_btn == null or not character_menu._memento_ascend_confirm_btn.disabled or character_menu._memento_ascend_confirm_btn.text != "Insufficient materials.":
+					failures.append("Ascend confirm should read 'Insufficient materials.' with no Vesper Essence (disabled=%s text='%s')" % [str(character_menu._memento_ascend_confirm_btn.disabled if character_menu._memento_ascend_confirm_btn != null else "n/a"), character_menu._memento_ascend_confirm_btn.text if character_menu._memento_ascend_confirm_btn != null else "<null>"])
+				# With materials but short blood, Ascend reports Insufficient blood.
+				_vesper_essence = asc_mat0
+				_blood = maxi(0, asc_cost0 - 1)
+				_sync_character_menu_mementos()
+				character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency)
+				if character_menu._memento_ascend_confirm_btn == null or not character_menu._memento_ascend_confirm_btn.disabled or character_menu._memento_ascend_confirm_btn.text != "Insufficient blood.":
+					failures.append("Ascend confirm should read 'Insufficient blood.' when materials are owned but blood is short")
+				# Both resources enough: active Ascend; ENTER spends blood +
+				# essence, raises ascension and expands the level cap.
+				_blood = asc_cost0 + 17
+				_sync_character_menu_mementos()
+				character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency)
+				if character_menu._memento_ascend_material_count == null or not character_menu._memento_ascend_material_count.text.contains("Owned %d" % asc_mat0):
+					failures.append("Ascend material count did not show the owned %d Vesper Essence" % asc_mat0)
 				if character_menu._memento_ascend_confirm_btn == null or character_menu._memento_ascend_confirm_btn.disabled or character_menu._memento_ascend_confirm_btn.text != "Ascend":
-					failures.append("Ascend confirm did not become an active Ascend button with enough blood")
+					failures.append("Ascend confirm did not become an active Ascend button with enough blood and materials")
 				await _send_key(KEY_ENTER)
 				if int(_memento_ascensions.get(m0_id, 0)) != 1 or character_menu.get_memento_ascension(m0_id) != 1:
 					failures.append("Ascend did not raise %s to ascension 1 (main %d, menu %d)" % [m0_id, int(_memento_ascensions.get(m0_id, 0)), character_menu.get_memento_ascension(m0_id)])
+				if int(_memento_levels.get(m0_id, m0_cap0)) != m0_cap0 or character_menu.get_memento_level(m0_id) != m0_cap0:
+					failures.append("Ascend changed %s level from %d to %d instead of leaving it at the cap" % [m0_id, m0_cap0, character_menu.get_memento_level(m0_id)])
 				if _blood != 17:
 					failures.append("Ascend did not spend the %d blood cost (banked %d instead of 17)" % [asc_cost0, _blood])
-				var m0_hp1 := m0.effective_hp(1)
-				var m0_atk1 := m0.effective_atk(1)
+				if _vesper_essence != 0:
+					failures.append("Ascend did not spend the %d Vesper Essence material cost (banked %d instead of 0)" % [asc_mat0, _vesper_essence])
+				var m0_hp1 := m0.effective_hp(1, m0_cap0)
+				var m0_atk1 := m0.effective_atk(1, m0_cap0)
 				if absf(player.stats.base_atk - (res_atk + m0_atk1)) > 0.001 or absf(player.stats.base_hp - (res_hp + m0_hp1)) > 0.001:
 					failures.append("Ascending %s set base ATK/HP to %.2f / %.2f instead of %.2f / %.2f" % [m0_id, player.stats.base_atk, player.stats.base_hp, res_atk + m0_atk1, res_hp + m0_hp1])
 				var expect_asc_atk := res_atk + attr_atk_bonus + m0_atk1
 				var expect_asc_hp := res_hp + attr_hp_bonus + m0_hp1
 				if absf(player.stats.atk - expect_asc_atk) > 0.001 or absf(player.max_hp - expect_asc_hp) > 0.001:
 					failures.append("Ascending equipped %s gave ATK %.2f / max HP %.2f instead of %.2f / %.2f" % [m0_id, player.stats.atk, player.max_hp, expect_asc_atk, expect_asc_hp])
-				if character_menu._memento_ascend_level_now == null or character_menu._memento_ascend_level_now.text != exp_lvl_next:
-					failures.append("Ascended level cap reads '%s' instead of '%s'" % [character_menu._memento_ascend_level_now.text if character_menu._memento_ascend_level_now != null else "<null>", exp_lvl_next])
-				if character_menu._memento_ascend_hp_now == null or character_menu._memento_ascend_hp_now.text != "+%d" % roundi(m0_hp1) or character_menu._memento_ascend_hp_next == null or character_menu._memento_ascend_hp_next.text != "+%d ▲" % roundi(m0.effective_hp(2)):
-					failures.append("Ascended HP preview did not advance to the next ascension")
-				if character_menu._memento_ascend_cost_label == null or character_menu._memento_ascend_cost_label.text != str(m0.ascend_cost_at(1)):
-					failures.append("Ascended material cost reads '%s' instead of %d" % [character_menu._memento_ascend_cost_label.text if character_menu._memento_ascend_cost_label != null else "<null>", m0.ascend_cost_at(1)])
+				if character_menu._memento_ascend_level_now == null or character_menu._memento_ascend_level_now.text != "Lv. %d/%d" % [m0_cap0, m0.effective_max_level(1)]:
+					failures.append("Ascended level cap reads '%s' instead of Lv. %d/%d" % [character_menu._memento_ascend_level_now.text if character_menu._memento_ascend_level_now != null else "<null>", m0_cap0, m0.effective_max_level(1)])
+				if character_menu._memento_ascend_level_next == null or character_menu._memento_ascend_level_next.text != "Lv. %d/%d" % [m0_cap0 + 1, m0.effective_max_level(1)]:
+					failures.append("Ascended level preview next reads '%s' instead of the next Amplify level" % (character_menu._memento_ascend_level_next.text if character_menu._memento_ascend_level_next != null else "<null>"))
+				# After ascending, the memento sits below its new cap again: the
+				# Material Cost panel hides, the action returns to Amplify and a
+				# missing material no longer blocks levelling up.
+				if (character_menu._memento_ascend_material_bar != null and character_menu._memento_ascend_material_bar.visible) or (character_menu._memento_ascend_material_panel != null and character_menu._memento_ascend_material_panel.visible):
+					failures.append("Ascend view kept the Material Cost panel visible after ascending below the new level cap")
+				if character_menu._memento_ascend_header_title == null or character_menu._memento_ascend_header_title.text != "Amplify":
+					failures.append("Ascend view header did not return to Amplify after ascending below the new cap (reads '%s')" % (character_menu._memento_ascend_header_title.text if character_menu._memento_ascend_header_title != null else "<null>"))
+				if character_menu._memento_ascend_confirm_btn == null or not character_menu._memento_ascend_confirm_btn.disabled or character_menu._memento_ascend_confirm_btn.text != "Insufficient blood.":
+					failures.append("After ascending below the new cap the confirm should read 'Insufficient blood.' rather than requiring materials (disabled=%s text='%s')" % [str(character_menu._memento_ascend_confirm_btn.disabled if character_menu._memento_ascend_confirm_btn != null else "n/a"), character_menu._memento_ascend_confirm_btn.text if character_menu._memento_ascend_confirm_btn != null else "<null>"])
+				if character_menu._memento_ascend_hp_now == null or character_menu._memento_ascend_hp_now.text != "+%d" % roundi(m0_hp1) or character_menu._memento_ascend_hp_next == null or character_menu._memento_ascend_hp_next.text != "+%d ▲" % roundi(m0.effective_hp(1, m0_cap0 + 1)):
+					failures.append("Ascended HP preview did not show the next Amplify level")
+				if character_menu._memento_ascend_cost_label == null or character_menu._memento_ascend_cost_label.text != str(m0.amplify_cost_at(m0_cap0, 1)):
+					failures.append("Ascended blood cost reads '%s' instead of the next Amplify cost %d" % [character_menu._memento_ascend_cost_label.text if character_menu._memento_ascend_cost_label != null else "<null>", m0.amplify_cost_at(m0_cap0, 1)])
 				if character_menu._memento_ascend_diamonds == null or character_menu._memento_ascend_diamonds.current_ascension != 1:
 					failures.append("Ascend ascension diamond row did not light one diamond after ascending (reads %d)" % (character_menu._memento_ascend_diamonds.current_ascension if character_menu._memento_ascend_diamonds != null else -1))
 				await _send_key(KEY_ESCAPE)
 				if character_menu.get_memento_mode() != "detail" or not character_menu.is_open():
 					failures.append("Esc in Ascend view did not return to the detail view")
-				if character_menu._memento_level == null or character_menu._memento_level.text != "Lv. %d / Lv. %d" % [m0.level, m0.effective_max_level(1)]:
+				if character_menu._memento_level == null or character_menu._memento_level.text != "Lv. %d / Lv. %d" % [m0_cap0, m0.effective_max_level(1)]:
 					failures.append("Detail level after Ascend reads '%s'" % (character_menu._memento_level.text if character_menu._memento_level != null else "<null>"))
 				if character_menu._memento_hp_value == null or character_menu._memento_hp_value.text != "+%d" % roundi(m0_hp1) or character_menu._memento_atk_value == null or character_menu._memento_atk_value.text != "+%d" % roundi(m0_atk1):
 					failures.append("Detail attributes after Ascend did not show +%d HP / +%d ATK" % [roundi(m0_hp1), roundi(m0_atk1)])
 				if character_menu._memento_diamonds == null or character_menu._memento_diamonds.current_ascension != 1:
 					failures.append("Detail ascension diamond row did not light one diamond after ascending (reads %d)" % (character_menu._memento_diamonds.current_ascension if character_menu._memento_diamonds != null else -1))
-				# Max ascensions: the button locks as Ascension Complete.
+				if character_menu._memento_ascend_btn == null or character_menu._memento_ascend_btn.text != "Amplify":
+					failures.append("Detail action after ascending a still-below-cap memento reads '%s' instead of Amplify" % (character_menu._memento_ascend_btn.text if character_menu._memento_ascend_btn != null else "<null>"))
+				# Max ascensions + max level: the button locks as Ascension Complete.
 				_memento_ascensions[m0_id] = m0.max_ascensions
+				_memento_levels[m0_id] = m0.effective_max_level(m0.max_ascensions)
 				_sync_character_menu_mementos()
 				if character_menu._memento_ascend_btn != null:
 					character_menu._memento_ascend_btn.pressed.emit()
@@ -5172,13 +5410,19 @@ func _run_charactertest() -> void:
 					failures.append("Maxed memento did not lock the Ascend button as Ascension Complete")
 				if character_menu._memento_ascend_diamonds == null or character_menu._memento_ascend_diamonds.current_ascension != m0.max_ascensions or character_menu._memento_ascend_diamonds.count != 6:
 					failures.append("Maxed ascension diamond row did not light all %d diamonds (reads %d/%d)" % [m0.max_ascensions, character_menu._memento_ascend_diamonds.current_ascension if character_menu._memento_ascend_diamonds != null else -1, character_menu._memento_ascend_diamonds.count if character_menu._memento_ascend_diamonds != null else -1])
+				if character_menu._memento_ascend_material_bar == null or not character_menu._memento_ascend_material_bar.visible:
+					failures.append("Maxed memento Ascend view does not show the Material Cost panel")
 				await _send_key(KEY_ESCAPE)
 				# Restore the pre-test state: clear ascensions, unequip with ENTER
 				# on the detail view and put banked blood back.
 				_memento_ascensions.clear()
+				_memento_levels.clear()
+				_vesper_essence = 0
 				_sync_character_menu_mementos()
 				if character_menu._memento_diamonds == null or character_menu._memento_diamonds.current_ascension != 0:
 					failures.append("ascension diamond row did not reset to 0 after clearing ascensions")
+				if character_menu._memento_ascend_btn == null or character_menu._memento_ascend_btn.text != "Amplify":
+					failures.append("detail action did not revert to Amplify after clearing ascensions and levels")
 				if _equipped_memento != m0_id:
 					failures.append("memento %s was no longer equipped before cleanup" % m0_id)
 				await _send_key(KEY_ENTER)
@@ -5507,7 +5751,7 @@ func _run_charactertest() -> void:
 	_restore_file_bytes(SaveSystem.SAVE_PATH, save_backup)
 	_restore_file_bytes(GameSettings.SETTINGS_PATH, settings_backup)
 	if failures.is_empty():
-		print("[charactertest] PASS - C opens the character menu over a paused world; Character shows live level, blood, offering cost, the HP / ATK / DEF / CRIT RATE / CRIT DMG stat strip and the three attributes (Strength / Erosion / Constitution) shown as full names + scores only, with simple hover explanations (Increases ATK / Increases CRIT Rate and Break Efficiency / Increases HP and DEF) and no modifiers or D&D subtitle, plus PlayerStats ATK/HP/DEF/CRIT totals; clicking the strip opens the stat sheet overlay with Base Stats (HP / ATK / DEF / CRIT Rate / CRIT DMG) and Advanced Stats (Break Efficiency only) with a circled i that toggles the break-meter explanation on click (never on hover), closed by Esc / close button / scrim; Mementos loads its cards from editable resource/mementos/*.tres MementoData resources (all level 1, current ascension 0, max ascension 6, level cap 20 at ascension 0 rising by 10 per ascension), shows the currently equipped memento on detail / return / tab re-entry, and with nothing equipped shows the reference empty slot (silver-framed blank card with central cross emblem and Silver palette script, faded Inactive emblem/caption on the right, bottom-right Use button that opens the Switch picker; ENTER / Use opens it too) instead of a memento card; when equipped it replaces the old weapon page with a full-screen illustrated, rarity-tinted framed picture card centre-left (3 blue / 4 purple / 5 yellow stars above the image, rarity-coloured outline) plus a right-side dark details panel (title, 6-diamond ascension row below the title with one gold diamond lit per ascension point, Lv. line showing 20 + 10 per ascension max level, Attributes HP / ATK base bonuses with resource preview, Motive Skill description, In Use status and bottom-right Switch / Ascend buttons; no rarity label or skill-name heading; no top arrows or bottom thumbnail list and W / S do not cycle the detail view, so switching happens only through the Switch button; the rarity stars sit left-aligned directly above each framed picture; left-clicking the card opens the Switch Motive view; a circular magnifying-glass Full Art button left of Switch opens a full-screen uncropped full-art lightbox with rarity-tinted frame, closed by click or Esc without changing the equipped memento), ENTER / Space equips or unequips, Switch opens the Switch Motive view (left 3-column card grid, centre card, right details, Equip / Switch / Unequip + Ascend; Equip / Switch / Unequip return to the Mementos detail view showing the newly equipped memento or the empty slot, Esc back), Ascend opens the Amplify view (Amplify / Attune nav, card, rarity stars, level cap and HP / ATK next-ascension preview, Material Cost and blood-cost Ascend button that locks as Insufficient blood. / Ascension Complete) and spends banked blood to raise the ascension count, level cap and flat base bonuses, folding the memento's bonuses into the hunter's BASE ATK / HP dynamically from resource/player.tres while refreshing the live character record and restoring the editable base on unequip; the stage mirrors the PS2Post PSX filter (shader, tuning, F2 live toggle) on its own viewport while the menu stays crisp; D / buttons / 1-4 / A / arrows switch tabs and the 3D stage changes stance, sword visibility and eases to a new camera rig; Talents clears the left column, centres the zoomed-out camera above the hunter and curves the four ornate talent medallions (Hunter's Strike / Basic Attack, E skill, Q ultimate, last-shot passive) beneath him, with the detail panel showing Lv. and opening only on click, swapping ABOUT / DETAILS (Basic Attack explains the five strikes and Ammunition rules and DETAILS lists only the five strike DMG percentages), collapsing on re-click or background click, and W / S moving only the highlight; the character menu plays character_menu.ogg and restores the previous score on close, talent medallions play talent_hover.ogg / talent_hit.ogg on dedicated voices, Esc and C close cleanly, and title and pause screens block it")
+		print("[charactertest] PASS - C opens the character menu over a paused world; Character shows live level, blood, offering cost, the HP / ATK / DEF / CRIT RATE / CRIT DMG stat strip and the three attributes (Strength / Erosion / Constitution) shown as full names + scores only, with simple hover explanations (Increases ATK / Increases CRIT Rate and Break Efficiency / Increases HP and DEF) and no modifiers or D&D subtitle, plus PlayerStats ATK/HP/DEF/CRIT totals; clicking the strip opens the stat sheet overlay with Base Stats (HP / ATK / DEF / CRIT Rate / CRIT DMG) and Advanced Stats (Break Efficiency only) with a circled i that toggles the break-meter explanation on click (never on hover), closed by Esc / close button / scrim; Mementos loads its cards from editable resource/mementos/*.tres MementoData resources (all level 1, current ascension 0, max ascension 6, level cap 20 at ascension 0 rising by 10 per ascension), shows the currently equipped memento on detail / return / tab re-entry, and with nothing equipped shows the reference empty slot (silver-framed blank card with central cross emblem and Silver palette script, faded Inactive emblem/caption on the right, bottom-right Use button that opens the Switch picker; ENTER / Use opens it too) instead of a memento card; when equipped it replaces the old weapon page with a full-screen illustrated, rarity-tinted framed picture card centre-left (3 blue / 4 purple / 5 yellow stars above the image, rarity-coloured outline) plus a right-side dark details panel (title, 6-diamond ascension row below the title with one gold diamond lit per ascension point, Lv. line showing 20 + 10 per ascension max level, Attributes HP / ATK base bonuses with resource preview, Motive Skill description, In Use status and bottom-right Switch / Amplify buttons (flipping to Ascend at the level cap); no rarity label or skill-name heading; no top arrows or bottom thumbnail list and W / S do not cycle the detail view, so switching happens only through the Switch button; the rarity stars sit left-aligned directly above each framed picture; left-clicking the card opens the Switch Motive view; a circular magnifying-glass Full Art button left of Switch opens a full-screen uncropped full-art lightbox with rarity-tinted frame, closed by click or Esc without changing the equipped memento), ENTER / Space equips or unequips, Switch opens the Switch Motive view (left 3-column card grid, centre card, right details, Equip / Switch / Unequip + Amplify / Ascend; Equip / Switch / Unequip return to the Mementos detail view showing the newly equipped memento or the empty slot, Esc back), Amplify / Ascend opens the progression view (Amplify / Attune nav, card, rarity stars, level cap and HP / ATK next previews; below the level cap Material Cost is hidden and the header / detail / Switch / confirm action reads Amplify, ENTER spends banked blood only to raise the level and flat base bonuses; at the level cap the view flips to Ascend with the Material Cost panel naming Vesper Essence and owned count, Insufficient materials. / Insufficient blood. locks and an Enter spends both blood and Vesper Essence to raise the ascension count, level cap and flat base bonuses, then returns to Amplify below the new cap; Ascension Complete lock at max ascension 6 + Lv. 80; zero Essence never blocks Amplify and short Essence blocks Ascend until owned; banks Vesper Essence from husk absorption and round-trips memento_levels / memento_ascensions / vesper_essence through saves), folding the memento's bonuses into the hunter's BASE ATK / HP dynamically from resource/player.tres while refreshing the live character record and restoring the editable base on unequip; the stage mirrors the PS2Post PSX filter (shader, tuning, F2 live toggle) on its own viewport while the menu stays crisp; D / buttons / 1-4 / A / arrows switch tabs and the 3D stage changes stance, sword visibility and eases to a new camera rig; Talents clears the left column, centres the zoomed-out camera above the hunter and curves the four ornate talent medallions (Hunter's Strike / Basic Attack, E skill, Q ultimate, last-shot passive) beneath him, with the detail panel showing Lv. and opening only on click, swapping ABOUT / DETAILS (Basic Attack explains the five strikes and Ammunition rules and DETAILS lists only the five strike DMG percentages), collapsing on re-click or background click, and W / S moving only the highlight; the character menu plays character_menu.ogg and restores the previous score on close, talent medallions play talent_hover.ogg / talent_hit.ogg on dedicated voices, Esc and C close cleanly, and title and pause screens block it")
 		await _quit_clean(0)
 	else:
 		for f in failures:
@@ -7975,6 +8219,8 @@ func _run_deserttest() -> void:
 		failures.append("could not equip memento %s before saving the desert run" % test_memento_id)
 	if test_memento != null:
 		_memento_ascensions[test_memento_id] = 1
+		_memento_levels[test_memento_id] = 5
+		_vesper_essence = 3
 		_apply_player_stats()
 	menu.gameplay_active = true
 	_on_menu_save_requested(0)
@@ -7989,6 +8235,11 @@ func _run_deserttest() -> void:
 		var snap_ascensions: Variant = desert_snap.get("memento_ascensions", null)
 		if test_memento != null and (not (snap_ascensions is Dictionary) or int((snap_ascensions as Dictionary).get(test_memento_id, 0)) != 1):
 			failures.append("desert save did not record the memento ascension count (%s)" % str(snap_ascensions))
+		var snap_levels: Variant = desert_snap.get("memento_levels", null)
+		if test_memento != null and (not (snap_levels is Dictionary) or int((snap_levels as Dictionary).get(test_memento_id, 0)) != 5):
+			failures.append("desert save did not record the memento Amplify level (%s)" % str(snap_levels))
+		if int(desert_snap.get("vesper_essence", -1)) != 3:
+			failures.append("desert save did not record banked Vesper Essence (%s)" % str(desert_snap.get("vesper_essence", null)))
 		if int(desert_snap.get("chapter", -1)) != CHAPTER_DESERT:
 			failures.append("desert save did not record chapter II")
 		if not bool(desert_snap.get("ruin_found", false)):
@@ -8050,6 +8301,10 @@ func _run_deserttest() -> void:
 		failures.append("cathedral load (saved before equipping a memento) restored '%s'" % _equipped_memento)
 	if not _memento_ascensions.is_empty():
 		failures.append("cathedral load (saved before any ascension) restored ascensions %s" % str(_memento_ascensions))
+	if not _memento_levels.is_empty():
+		failures.append("cathedral load (saved before any amplify level) restored memento levels %s" % str(_memento_levels))
+	if _vesper_essence != 0:
+		failures.append("cathedral load restored Vesper Essence %d instead of 0" % _vesper_essence)
 	var cathedral_base_ps := PlayerStats.load_base()
 	cathedral_base_ps.apply_attributes(_stats)
 	if absf(player.stats.base_atk - cathedral_base_ps.base_atk) > 0.001 or absf(player.stats.base_hp - cathedral_base_ps.base_hp) > 0.001 or absf(player.stats.atk - cathedral_base_ps.atk) > 0.001 or absf(player.max_hp - cathedral_base_ps.hp) > 0.001:
@@ -8083,10 +8338,14 @@ func _run_deserttest() -> void:
 		failures.append("desert load did not restore the equipped memento (got '%s', expected '%s')" % [_equipped_memento, test_memento_id])
 	if test_memento != null and int(_memento_ascensions.get(test_memento_id, 0)) != 1:
 		failures.append("desert load did not restore the memento ascension count (%s)" % str(_memento_ascensions))
+	if test_memento != null and int(_memento_levels.get(test_memento_id, 0)) != 5:
+		failures.append("desert load did not restore the memento Amplify level (%s)" % str(_memento_levels))
+	if _vesper_essence != 3:
+		failures.append("desert load did not restore Vesper Essence (got %d instead of 3)" % _vesper_essence)
 	var exp_desert_ps := PlayerStats.load_base()
 	exp_desert_ps.apply_attributes(_stats)
 	if test_memento != null:
-		exp_desert_ps.set_memento_bonus(test_memento.effective_atk(1), test_memento.effective_hp(1))
+		exp_desert_ps.set_memento_bonus(test_memento.effective_atk(1, 5), test_memento.effective_hp(1, 5))
 	else:
 		exp_desert_ps.set_memento_bonus(0.0, 0.0)
 	if absf(player.stats.base_atk - exp_desert_ps.base_atk) > 0.001 or absf(player.stats.base_hp - exp_desert_ps.base_hp) > 0.001 or absf(player.stats.atk - exp_desert_ps.atk) > 0.001 or absf(player.max_hp - exp_desert_ps.hp) > 0.001:
