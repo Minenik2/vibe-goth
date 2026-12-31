@@ -10,19 +10,23 @@ extends Resource
 ## memento spends banked blood to raise its level cap by `ascension_level_step`
 ## and adds `ascend_hp_gain` / `ascend_atk_gain` to those base bonuses.
 
+## Rarity tiers by star count: 3 = blue, 4 = purple, 5 = yellow.
+const RARITY_3_COLOR := Color(0.30, 0.58, 0.98)
+const RARITY_4_COLOR := Color(0.68, 0.40, 0.96)
+const RARITY_5_COLOR := Color(0.98, 0.82, 0.32)
+
 @export_category("Identity")
 ## Stable id used by saves, signals and the resource filename.
 @export var id := ""
 ## Display title shown on the card / details panel.
 @export var display_name := ""
-## Small rarity label above the rank diamonds (reference: Hero / Mythic).
-@export var rarity := "Hero"
+## Star rarity: 3 (blue), 4 (purple) or 5 (yellow). Drives the star row above the
+## illustration and the colour of the card outline / tile borders.
+@export_range(3, 5, 1) var rarity := 3
 ## Sort order across the gallery / switch grid (lowest first).
 @export_range(0, 999, 1) var order := 0
 
 @export_category("Progression")
-## Filled diamonds out of six.
-@export_range(0, 6, 1) var rank := 1
 ## Current level and the level cap before any ascension.
 @export var level := 1
 @export var max_level := 1
@@ -46,8 +50,25 @@ extends Resource
 @export_multiline var flavor := ""
 ## Illustration loaded directly from disk (avoids an import/uid dependency).
 @export_file("*.png") var image := ""
-## Accent tint used by the rank diamonds and selection highlights.
-@export var accent := Color(0.86, 0.70, 0.48)
+
+
+## Rarity colour for a star count (3 = blue, 4 = purple, 5 = yellow).
+static func color_for_rarity(stars: int) -> Color:
+	if stars <= 3:
+		return RARITY_3_COLOR
+	if stars == 4:
+		return RARITY_4_COLOR
+	return RARITY_5_COLOR
+
+
+## Rarity colour of this memento (3 = blue, 4 = purple, 5 = yellow).
+func rarity_color() -> Color:
+	return color_for_rarity(clampi(rarity, 3, 5))
+
+
+## Short rarity label, e.g. "3-Star".
+func rarity_label() -> String:
+	return "%d-Star" % clampi(rarity, 3, 5)
 
 
 ## Effective base HP bonus after `ascensions` ascensions.

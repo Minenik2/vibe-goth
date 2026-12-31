@@ -6,9 +6,8 @@
 script = ExtResource("1_memento")
 id = "hollow_moon"
 display_name = "The Hollow Moon"
-rarity = "Mythic"
+rarity = 5
 order = 0
-rank = 6
 level = 80
 max_level = 80
 ascension_level_step = 10
@@ -22,4 +21,3 @@ skill_name = "Moonlit Vigil"
 skill_desc = "While this memento is in use, Base HP increases by 30 and Base ATK increases by 12."
 flavor = "A blood moon caught in silver; it remembers everyone it ever watched die."
 image = "res://assets/mementos/moss_261228145941_00001_.png"
-accent = Color(0.92, 0.84, 0.8, 1)

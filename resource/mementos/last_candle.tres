@@ -6,9 +6,8 @@
 script = ExtResource("1_memento")
 id = "last_candle"
 display_name = "The Last Candle"
-rarity = "Fine"
+rarity = 3
 order = 3
-rank = 3
 level = 50
 max_level = 50
 ascension_level_step = 10
@@ -22,4 +21,3 @@ skill_name = "Unfailing Flame"
 skill_desc = "While this memento is in use, Base HP increases by 16 and Base ATK increases by 6."
 flavor = "It has burned through the night that took the abbey."
 image = "res://assets/mementos/moss_261228145115_00001_.png"
-accent = Color(0.96, 0.72, 0.42, 1)

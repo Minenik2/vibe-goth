@@ -171,30 +171,36 @@ like *Zenless Zone Zero*: the new page fades in with a brief gold flash, the sta
 - **MEMENTOS** — a full-screen illustrated card gallery with **no left-hand record column**
   (the column, brand block and readability shade hide; the top tab bar stays). Every memento is
   an editable **`MementoData`** resource in **`resource/mementos/*.tres`** (`scripts/memento_data.gd`:
-  id, display name, rarity, order, rank, level / max level, ascension step / limit / cost / HP / ATK
-  gains, HP / ATK base bonuses, Motive Skill copy, flavor line, illustration path and accent);
+  id, display name, rarity stars, order, level / max level, ascension step / limit / cost / HP / ATK
+  gains, HP / ATK base bonuses, Motive Skill copy, flavor line and illustration path);
   the menu loads and caches them from that directory, so retuning stats or swapping the
   `moss_*.png` art in `assets/mementos/` needs no code change. Five resources ship: **The Hollow
-  Moon** (Mythic, rank 6, Lv. 80), **The Gilded Reliquary** (Hero, rank 5, Lv. 70), **The Drowned
-  Bell** (Rare, rank 4, Lv. 60), **The Last Candle** (Fine, rank 3, Lv. 50) and **The Thorned
-  Crown** (Hero, rank 2, Lv. 40).
+  Moon** (5-star, Lv. 80), **The Gilded Reliquary** (5-star, Lv. 70), **The Drowned
+  Bell** (4-star, Lv. 60), **The Last Candle** (3-star, Lv. 50) and **The Thorned
+  Crown** (4-star, Lv. 40).
 
-  The default view shows an ornate silver-framed picture card centre-left beneath six **rank
-  diamonds** (filled to the memento's rank) with a thumbnail strip below, and a dark details
-  panel on the right: title, rarity, `Lv. x / Lv. x`, **Attributes** HP / ATK bonuses with a
-  preview of the resulting base values from `resource/player.tres`, **Motive Skill** name,
-  description and flavor quote, and an **In Use / Not in Use** indicator. Two buttons sit at
-  the **bottom right**: **Switch** and **Ascend**. **W** / **S**, the arrow buttons, thumbnail
-  clicks or the card choose a memento; **Enter** / **Space** or clicking the card equips or
-  unequips it.
+  Mementos have three rarity tiers: **3-star (blue)**, **4-star (purple)** and **5-star
+  (yellow)**. The number of stars is shown in the rarity colour in a star row above the
+  illustration, and the framed card's outline, ornament tint and glow follow the memento's
+  rarity colour; switch-grid tiles and thumbnail frames use the same rarity outline.
 
-  **Switch** opens the Switch Motive view: a scrollable 3-column grid of memento tiles (art,
-  rank badge, level) on the left, the framed card in the centre and the details panel on the
-  right, with the dynamic **Equip / Switch / Unequip** action and **Ascend** at the bottom
-  right; clicking a tile or **W** / **S** selects, **Enter** applies, **Esc** returns to the
-  detail view. **Ascend** opens the Amplify view: **Amplify** (active) / **Attune** nav on the
-  left, framed card, rank diamonds, level-cap preview (`Lv. x/max → Lv. x/max+10`), HP / ATK
-  rows showing the next ascension (gold `▲`), **Material Cost** (Vesper Essence), the **Cost**
+  The default view shows an ornate rarity-tinted picture card centre-left beneath its star row
+  with a thumbnail strip below, and a dark details panel on the right: title,
+  `Lv. x / Lv. x`, **Attributes** HP / ATK bonuses with a preview of the resulting base values
+  from `resource/player.tres`, **Motive Skill** description and flavor quote, and an **In Use /
+  Not in Use** indicator (no rarity text label, no rank diamonds and no skill-name heading).
+  Two buttons sit at the **bottom right**: **Switch** and **Ascend**. **W** / **S**, the arrow
+  buttons, thumbnail clicks or the card choose a memento; **Enter** / **Space** or clicking the
+  card equips or unequips it.
+
+  **Switch** opens the Switch Motive view: a scrollable 3-column grid of memento tiles (rarity
+  stars above the art, rarity-coloured outline, level) on the left, the framed card with its
+  star row in the centre and the details panel on the right, with the dynamic **Equip / Switch /
+  Unequip** action and **Ascend** at the bottom right; clicking a tile or **W** / **S** selects,
+  **Enter** applies, **Esc** returns to the detail view. **Ascend** opens the Amplify view:
+  **Amplify** (active) / **Attune** nav on the left, framed card with its star row, level-cap
+  preview (`Lv. x/max → Lv. x/max+10`), HP / ATK rows showing the next ascension (gold `▲`),
+  **Material Cost** (Vesper Essence), the **Cost**
   in banked blood and the **Ascend** button — locked red reading **Insufficient blood.** when
   short, locked as **Ascension Complete** at max ascensions, or active blue when affordable.
   Confirming spends the blood (`ascend_cost × (ascension + 1)`), raises that memento's ascension
@@ -745,17 +751,20 @@ Combat constants live at the top of their scripts:
   `_apply_showcase`: `character`, `weapon` (the drawn-guard pose behind the Mementos overlay),
   `gear`, `talents`; `""` returns to normal play
   animation). The Mementos overlay (`_mementos_overlay`, `_memento_detail_root`,
-  `_memento_switch_root`, `_memento_ascend_root`, `_memento_card`, `RankDiamonds`,
-  `MementoCardOrnament`, `_memento_switch_btn`, `_memento_ascend_btn`, `_memento_switch_action_btn`,
-  `_memento_ascend_confirm_btn`, `set_equipped_memento`, `set_memento_ascensions`,
-  `memento_equip_requested`, `memento_ascend_requested`) is built in the same script; its
-  illustrations live in `assets/mementos/`.
+  `_memento_switch_root`, `_memento_ascend_root`, `_memento_card`, `RarityStars`
+  (`_memento_stars`, `_memento_switch_stars`, `_memento_ascend_stars`, `_memento_grid_stars`),
+  `MementoCardOrnament` with its rarity `frame_color`, `_memento_switch_btn`, `_memento_ascend_btn`,
+  `_memento_switch_action_btn`, `_memento_ascend_confirm_btn`, `set_equipped_memento`,
+  `set_memento_ascensions`, `memento_equip_requested`, `memento_ascend_requested`) is built in the
+  same script; its illustrations live in `assets/mementos/`.
 - `scripts/memento_data.gd` — `MementoData` resource (`class_name`): exported identity (`id`,
-  `display_name`, `rarity`, `order`), progression (`rank`, `level`, `max_level`,
+  `display_name`, `rarity` as 3 / 4 / 5 stars, `order`), progression (`level`, `max_level`,
   `ascension_level_step`, `max_ascensions`, `ascend_cost`, `ascend_hp_gain`, `ascend_atk_gain`),
-  base bonuses (`hp`, `atk`), copy and `image` / `accent`, plus `effective_hp(asc)`,
-  `effective_atk(asc)`, `effective_max_level(asc)`, `ascend_cost_at(asc)` and `can_ascend(asc)`.
-  The five editable instances live in `resource/mementos/*.tres`.
+  base bonuses (`hp`, `atk`), copy (`skill_name`, `skill_desc`, `flavor`) and `image`, plus
+  `color_for_rarity(stars)` / `rarity_color()` (3 = blue, 4 = purple, 5 = yellow),
+  `rarity_label()`, `effective_hp(asc)`, `effective_atk(asc)`, `effective_max_level(asc)`,
+  `ascend_cost_at(asc)` and `can_ascend(asc)`. The five editable instances live in
+  `resource/mementos/*.tres`.
 - `scripts/talent_arc.gd` – `TalentArc` full-screen procedural constellation for the Talents
   page: four circular medallions in spiked rings on a crescent fan (`MAIN_ANGLES_DEG`, ivory
   faces, silver rims, ink blade / revolver / wrath-burst / last-round emblems), drawn as a pair
@@ -1051,12 +1060,13 @@ scripts/
                        showcase poses, the clickable HP / ATK / DEF / CRIT RATE / CRIT DMG
                        stat strip opening the Base Stats / Advanced Stats sheet overlay,
                        D&D attribute stats fed by resource/player.tres, the Mementos overlay
-                       loaded from resource/mementos/*.tres (detail: illustrated silver-framed
-                       card + rank diamonds + thumbnails left, right details panel with HP / ATK
-                       base bonuses, Motive Skill, In Use status and bottom-right Switch / Ascend;
-                       Switch: 3-column grid + card + details + Equip / Switch / Unequip + Ascend;
-                       Ascend: Amplify nav, card, level-cap and HP / ATK previews, Material Cost,
-                       blood cost and blood-gated Ascend button), attire and
+                       loaded from resource/mementos/*.tres (detail: illustrated rarity-tinted
+                       card + star row above the image + thumbnails left, right details panel with
+                       HP / ATK base bonuses, Motive Skill description, In Use status and
+                       bottom-right Switch / Ascend; Switch: 3-column star-rated grid + card +
+                       details + Equip / Switch / Unequip + Ascend; Ascend: Amplify nav, card,
+                       star row, level-cap and HP / ATK previews, Material Cost, blood cost and
+                       blood-gated Ascend button), attire and
                        the Talents overlay (full-screen arc + on-click slide-in detail panel)
   player_stats.gd      PlayerStats: hunter combat resource - soul level, base / bonus ATK,
                        HP, DEF, CRIT Rate, CRIT DMG and Break Efficiency, fed by STR / Erosion /
@@ -1273,14 +1283,16 @@ godot.exe --headless --path . -- --startuptest
 # only full names + scores and simple hover explanations,
 # PlayerStats level 3 and ATK/HP/DEF/CRIT/Break Efficiency totals, ATK-scaled strike damage,
 # Basic Attack ABOUT copy / header, Mementos resource-driven full-screen gallery loaded from
-# resource/mementos/*.tres MementoData files (framed picture card, rank diamonds, right-side
-# details panel with title / Lv. line / Attributes HP+ATK base bonuses / Motive Skill / In Use
-# status / bottom-right Switch + Ascend), W/S card selection, ENTER equip / unequip folding flat
+# resource/mementos/*.tres MementoData files (3 blue / 4 purple / 5 yellow rarity stars above a
+# rarity-tinted framed picture card, right-side details panel with title / Lv. line / Attributes
+# HP+ATK base bonuses / Motive Skill description / In Use status / bottom-right Switch + Ascend,
+# and no rarity label, rank diamonds or skill-name heading), W/S card selection, ENTER equip / unequip folding flat
 # bonuses into BASE ATK and BASE HP dynamically from resource/player.tres and refreshing the
 # Character stat strip, Switch view (3-column card grid + centre card + details, Equip / Switch /
 # Unequip, Esc back), Ascend / Amplify view (Amplify + Attune nav, level cap and HP / ATK next
 # previews, Material Cost, Insufficient blood. lock, ENTER spends banked blood to raise the
-# ascension count / level cap / base bonus and updates live stats, Ascension Complete lock),
+# ascension count / level cap / base bonus and updates live stats, Ascension Complete lock,
+# rarity stars above the card and rarity-tinted card outlines in every view),
 # unlocked
 # Cleaver's Might, locked Quickened Step 11 / 12), that the stage PSX pass uses shaders/ps2.gdshader
 # with the PS2Post tuning, mirrors the filter setting, follows an F2 toggle live
@@ -1431,7 +1443,7 @@ at impact) and 73_ult_cooldown (cooldown seconds on the gauge in the normal foll
 runs before the ending chapter switch and before the character-menu set.
 The `character_menu` set captures 60_character (relaxed stance, HP / ATK / DEF / CRIT RATE /
 CRIT DMG stat strip and three-attribute panel Strength / Erosion / Constitution), 61_mementos (resource-backed full-screen memento gallery with
-The Hollow Moon equipped on the right-side Attributes / Motive Skill panel and Switch / Ascend buttons), 61b_mementos_switch (Switch Motive view: 3-column card grid, centre card, details panel), 61c_mementos_ascend (Amplify view with level cap and HP / ATK next-ascension previews, Material Cost and blood-cost Ascend button), 62_gear (attire turn, panoply list), 63_talents (clean full-screen
+The Hollow Moon (5 yellow stars, yellow card outline) equipped on the right-side Attributes / Motive Skill panel and Switch / Ascend buttons), 61b_mementos_switch (Switch Motive view: 3-column rarity-starred card grid with blue / purple / yellow outlines, centre card, details panel), 61c_mementos_ascend (Amplify view with star row, level cap and HP / ATK next-ascension previews, Material Cost and blood-cost Ascend button), 62_gear (attire turn, panoply list), 63_talents (clean full-screen
 view with the hunter top-centre above the ornate curved four-medallion constellation),
 64_talents_detail (Last Shot medallion clicked: arc slid left, detail panel expanded on ABOUT),
 65_talents_details (the same panel on its DETAILS rank-effects tab), 66_talents_strike_about

@@ -4523,10 +4523,14 @@ func _run_charactertest() -> void:
 			if mementos.is_empty():
 				failures.append("resource/mementos yielded no MementoData resources")
 			else:
+				var seen_rarities := {}
 				for mi in range(mementos.size()):
 					var minfo: MementoData = mementos[mi]
 					if minfo.id == "" or minfo.display_name == "" or minfo.skill_desc == "":
 						failures.append("memento resource %d is missing its id, name or skill description" % mi)
+					if minfo.rarity < 3 or minfo.rarity > 5:
+						failures.append("memento %s rarity %d is outside the 3-5 star tiers" % [minfo.id, minfo.rarity])
+					seen_rarities[minfo.rarity] = true
 					if minfo.image == "" or not FileAccess.file_exists(minfo.image):
 						failures.append("memento %s illustration is missing (%s)" % [minfo.id, minfo.image])
 					elif not minfo.image.begins_with("res://assets/mementos/"):
@@ -4535,6 +4539,19 @@ func _run_charactertest() -> void:
 						failures.append("memento %s has no editable resource/mementos/%s.tres file" % [minfo.id, minfo.id])
 					if CharacterMenu.find_memento(minfo.id) != minfo:
 						failures.append("CharacterMenu.find_memento('%s') did not return its resource" % minfo.id)
+				if not (seen_rarities.has(3) and seen_rarities.has(4) and seen_rarities.has(5)):
+					failures.append("resource/mementos do not cover all three star rarities 3 / 4 / 5 (%s)" % str(seen_rarities.keys()))
+				var c3 := MementoData.color_for_rarity(3)
+				var c4 := MementoData.color_for_rarity(4)
+				var c5 := MementoData.color_for_rarity(5)
+				if c3.is_equal_approx(c4) or c4.is_equal_approx(c5) or c3.is_equal_approx(c5):
+					failures.append("3 / 4 / 5 star rarities do not have distinct outline colours")
+				if not (c3.b > c3.r and c3.b > c3.g):
+					failures.append("3-star rarity colour is not blue (%s)" % str(c3))
+				if not (c4.b > c4.g and c4.r > c4.g):
+					failures.append("4-star rarity colour is not purple (%s)" % str(c4))
+				if not (c5.r > c5.b and c5.g > c5.b):
+					failures.append("5-star rarity colour is not yellow (%s)" % str(c5))
 				var m0: MementoData = mementos[0]
 				var m0_id := m0.id
 				var m0_hp := m0.effective_hp(0)
@@ -4550,8 +4567,56 @@ func _run_charactertest() -> void:
 					failures.append("Mementos Attributes HP reads '%s' instead of +%d" % [character_menu._memento_hp_value.text if character_menu._memento_hp_value != null else "<null>", roundi(m0_hp)])
 				if character_menu._memento_atk_value == null or character_menu._memento_atk_value.text != "+%d" % roundi(m0_atk):
 					failures.append("Mementos Attributes ATK reads '%s' instead of +%d" % [character_menu._memento_atk_value.text if character_menu._memento_atk_value != null else "<null>", roundi(m0_atk)])
-				if character_menu._memento_skill_name == null or character_menu._memento_skill_name.text != m0.skill_name or character_menu._memento_skill_desc == null or character_menu._memento_skill_desc.text != m0.skill_desc:
-					failures.append("Mementos Motive Skill panel does not show %s's resource skill" % m0_id)
+				if character_menu._memento_skill_desc == null or character_menu._memento_skill_desc.text != m0.skill_desc:
+					failures.append("Mementos Motive Skill panel does not show %s's resource description" % m0_id)
+				# The highlighted reference elements are removed: no rarity label,
+				# no rank diamonds and no skill-name heading under Motive Skill.
+				if character_menu._memento_detail_root.find_child("MementoDiamonds", true, false) != null:
+					failures.append("Mementos detail view still shows rank diamonds")
+				if character_menu._memento_detail_panel != null:
+					for lbl_node in character_menu._memento_detail_panel.find_children("*", "Label", true, false):
+						var detail_lbl := lbl_node as Label
+						if detail_lbl == null:
+							continue
+						if detail_lbl.text == m0.skill_name and detail_lbl.text != "":
+							failures.append("Mementos details panel still shows the Motive Skill name heading")
+						if detail_lbl.text == "Mythic" or detail_lbl.text == "Hero" or detail_lbl.text == "Rare" or detail_lbl.text == "Fine":
+							failures.append("Mementos details panel still shows a rarity label ('%s')" % detail_lbl.text)
+				# 3 blue / 4 purple / 5 yellow stars sit above the framed image and
+				# tint the card outline to the memento's rarity.
+				var m0_rarity_color := m0.rarity_color()
+				if character_menu._memento_stars == null or character_menu._memento_stars.count != m0.rarity or not character_menu._memento_stars.color.is_equal_approx(m0_rarity_color):
+					failures.append("Mementos detail star row does not show %d %s stars" % [m0.rarity, m0.rarity_label()])
+				if character_menu._memento_card != null:
+					var m0_sb := character_menu._memento_card.get_theme_stylebox("panel") as StyleBoxFlat
+					if m0_sb == null or not m0_sb.border_color.is_equal_approx(m0_rarity_color.lightened(0.18)):
+						failures.append("Mementos card outline colour does not match %s's rarity" % m0_id)
+					if character_menu._memento_card_ornament == null or not character_menu._memento_card_ornament.frame_color.is_equal_approx(m0_rarity_color):
+						failures.append("Mementos card ornament tint does not match %s's rarity" % m0_id)
+				if character_menu._memento_stars != null and character_menu._memento_card != null:
+					var detail_stars_rect := character_menu._memento_stars.get_global_rect()
+					var detail_card_rect := character_menu._memento_card.get_global_rect()
+					if detail_stars_rect.size.x <= 0.0 or detail_stars_rect.end.y > detail_card_rect.position.y + 2.0:
+						failures.append("Mementos rarity stars are not above the card image (stars %s, card %s)" % [str(detail_stars_rect), str(detail_card_rect)])
+				# Every resource shows its own star count + rarity outline colour.
+				var seen_outlines := {}
+				for mi in range(mementos.size()):
+					character_menu._select_memento(mi, true)
+					var loop_info: MementoData = mementos[mi]
+					if character_menu._memento_stars == null or character_menu._memento_stars.count != loop_info.rarity or not character_menu._memento_stars.color.is_equal_approx(loop_info.rarity_color()):
+						failures.append("memento %s does not show its %d rarity stars" % [loop_info.id, loop_info.rarity])
+					if character_menu._memento_card != null:
+						var loop_sb := character_menu._memento_card.get_theme_stylebox("panel") as StyleBoxFlat
+						if loop_sb == null or not loop_sb.border_color.is_equal_approx(loop_info.rarity_color().lightened(0.18)):
+							failures.append("memento %s card outline is not tinted to its rarity colour" % loop_info.id)
+						elif character_menu._memento_card_ornament == null or not character_menu._memento_card_ornament.frame_color.is_equal_approx(loop_info.rarity_color()):
+							failures.append("memento %s card ornament is not tinted to its rarity colour" % loop_info.id)
+						else:
+							seen_outlines[loop_sb.border_color] = true
+				if seen_outlines.size() < 3:
+					failures.append("memento card outlines do not cover three distinct rarity colours (got %d)" % seen_outlines.size())
+				character_menu._select_memento(0, true)
+				await _wait_frames(1)
 				var expect_note := "Base HP %d → %d" % [roundi(res_hp), roundi(res_hp + m0_hp)]
 				if character_menu._memento_base_note == null or not character_menu._memento_base_note.text.contains(expect_note):
 					failures.append("Mementos base preview reads '%s' instead of containing '%s'" % [character_menu._memento_base_note.text if character_menu._memento_base_note != null else "<null>", expect_note])
@@ -4595,6 +4660,12 @@ func _run_charactertest() -> void:
 				var m1_atk := m1.effective_atk(0)
 				if character_menu._memento_title == null or character_menu._memento_title.text != m1.display_name:
 					failures.append("Mementos selection did not update the details title to '%s'" % m1.display_name)
+				if character_menu._memento_stars == null or character_menu._memento_stars.count != m1.rarity or not character_menu._memento_stars.color.is_equal_approx(m1.rarity_color()):
+					failures.append("Mementos selection did not update the rarity stars to %d for %s" % [m1.rarity, m1_id])
+				if character_menu._memento_card != null:
+					var m1_sb := character_menu._memento_card.get_theme_stylebox("panel") as StyleBoxFlat
+					if m1_sb == null or not m1_sb.border_color.is_equal_approx(m1.rarity_color().lightened(0.18)):
+						failures.append("Mementos selection did not re-tint the card outline for %s" % m1_id)
 				await _send_key(KEY_W)
 				if character_menu._memento_index != 0:
 					failures.append("W on Mementos did not return to the first card (index %d)" % character_menu._memento_index)
@@ -4645,6 +4716,40 @@ func _run_charactertest() -> void:
 					failures.append("Switch card or details panel was not built")
 				if character_menu._memento_switch_title == null or character_menu._memento_switch_title.text != m0.display_name:
 					failures.append("Switch details title does not match the selected memento")
+				if character_menu._memento_switch_stars == null or character_menu._memento_switch_stars.count != m0.rarity or not character_menu._memento_switch_stars.color.is_equal_approx(m0_rarity_color):
+					failures.append("Switch view star row does not show %s's %d rarity stars" % [m0_id, m0.rarity])
+				if character_menu._memento_switch_card != null:
+					var sw_sb := character_menu._memento_switch_card.get_theme_stylebox("panel") as StyleBoxFlat
+					if sw_sb == null or not sw_sb.border_color.is_equal_approx(m0_rarity_color.lightened(0.18)):
+						failures.append("Switch view card outline does not match %s's rarity" % m0_id)
+					if character_menu._memento_switch_card_ornament == null or not character_menu._memento_switch_card_ornament.frame_color.is_equal_approx(m0_rarity_color):
+						failures.append("Switch view card ornament does not match %s's rarity" % m0_id)
+				if character_menu._memento_switch_stars != null and character_menu._memento_switch_card != null:
+					var sw_stars_rect := character_menu._memento_switch_stars.get_global_rect()
+					var sw_card_top := character_menu._memento_switch_card.get_global_rect()
+					if sw_stars_rect.size.x <= 0.0 or sw_stars_rect.end.y > sw_card_top.position.y + 2.0:
+						failures.append("Switch view rarity stars are not above the card image (stars %s, card %s)" % [str(sw_stars_rect), str(sw_card_top)])
+				if character_menu._memento_switch_root.find_child("MementoSwitchDiamonds", true, false) != null or character_menu._memento_switch_root.find_child("RankBadge", true, false) != null:
+					failures.append("Switch view still shows rank diamonds or rank badges")
+				if character_menu._memento_grid_stars.size() != mementos.size():
+					failures.append("Switch grid tiles are missing rarity stars (%d of %d)" % [character_menu._memento_grid_stars.size(), mementos.size()])
+				else:
+					for gi in range(mementos.size()):
+						var ginfo: MementoData = mementos[gi]
+						if character_menu._memento_grid_stars[gi].count != ginfo.rarity or not character_menu._memento_grid_stars[gi].color.is_equal_approx(ginfo.rarity_color()):
+							failures.append("Switch grid tile %s does not show its %d rarity stars" % [ginfo.id, ginfo.rarity])
+						var gtile: Button = character_menu._memento_grid_buttons[gi]
+						var gsb := gtile.get_theme_stylebox("normal") as StyleBoxFlat
+						var gcolor := ginfo.rarity_color()
+						var gexp := gcolor.lightened(0.25) if gi == character_menu._memento_index else Color(gcolor.r, gcolor.g, gcolor.b, 0.78)
+						if gsb == null or not gsb.border_color.is_equal_approx(gexp):
+							failures.append("Switch grid tile %s outline is not tinted to its rarity colour" % ginfo.id)
+						var gpic := gtile.find_child("Picture", true, false) as Control
+						if gpic != null:
+							var gstars_rect := character_menu._memento_grid_stars[gi].get_global_rect()
+							var gpic_rect := gpic.get_global_rect()
+							if gstars_rect.size.x <= 0.0 or gstars_rect.end.y > gpic_rect.position.y + 2.0:
+								failures.append("Switch grid tile %s rarity stars are not above its image" % ginfo.id)
 				if character_menu._memento_switch_action_btn == null or character_menu._memento_switch_action_btn.text != "Unequip":
 					failures.append("Switch action reads '%s' on the equipped memento instead of Unequip" % (character_menu._memento_switch_action_btn.text if character_menu._memento_switch_action_btn != null else "<null>"))
 				# Switch: select the second card and press the action button; its
@@ -4654,6 +4759,12 @@ func _run_charactertest() -> void:
 					failures.append("S in Switch view did not select the next memento (index %d)" % character_menu._memento_index)
 				if character_menu._memento_switch_title == null or character_menu._memento_switch_title.text != m1.display_name:
 					failures.append("Switch selection did not update the details title to '%s'" % m1.display_name)
+				if character_menu._memento_switch_stars == null or character_menu._memento_switch_stars.count != m1.rarity or not character_menu._memento_switch_stars.color.is_equal_approx(m1.rarity_color()):
+					failures.append("Switch selection did not update the rarity stars to %d for %s" % [m1.rarity, m1_id])
+				if character_menu._memento_switch_card != null:
+					var sw1_sb := character_menu._memento_switch_card.get_theme_stylebox("panel") as StyleBoxFlat
+					if sw1_sb == null or not sw1_sb.border_color.is_equal_approx(m1.rarity_color().lightened(0.18)):
+						failures.append("Switch selection did not re-tint the card outline for %s" % m1_id)
 				if character_menu._memento_switch_action_btn == null or character_menu._memento_switch_action_btn.text != "Switch":
 					failures.append("Switch action button reads '%s' on a non-equipped card while another is in use" % (character_menu._memento_switch_action_btn.text if character_menu._memento_switch_action_btn != null else "<null>"))
 				if character_menu._memento_switch_action_btn != null:
@@ -4714,6 +4825,21 @@ func _run_charactertest() -> void:
 						failures.append("Ascend view does not place the nav left of the card (nav %s, card %s)" % [str(nav_rect), str(asc_card_rect)])
 				if character_menu._memento_ascend_title == null or character_menu._memento_ascend_title.text != m0.display_name:
 					failures.append("Ascend title does not show the selected memento '%s'" % m0.display_name)
+				if character_menu._memento_ascend_stars == null or character_menu._memento_ascend_stars.count != m0.rarity or not character_menu._memento_ascend_stars.color.is_equal_approx(m0_rarity_color):
+					failures.append("Ascend view star row does not show %s's %d rarity stars" % [m0_id, m0.rarity])
+				if character_menu._memento_ascend_root.find_child("MementoAscendDiamonds", true, false) != null:
+					failures.append("Ascend view still shows rank diamonds")
+				if character_menu._memento_ascend_card != null:
+					var asc_sb := character_menu._memento_ascend_card.get_theme_stylebox("panel") as StyleBoxFlat
+					if asc_sb == null or not asc_sb.border_color.is_equal_approx(m0_rarity_color.lightened(0.18)):
+						failures.append("Ascend view card outline does not match %s's rarity" % m0_id)
+					if character_menu._memento_ascend_card_ornament == null or not character_menu._memento_ascend_card_ornament.frame_color.is_equal_approx(m0_rarity_color):
+						failures.append("Ascend view card ornament does not match %s's rarity" % m0_id)
+				if character_menu._memento_ascend_stars != null and character_menu._memento_ascend_card != null:
+					var asc_stars_rect := character_menu._memento_ascend_stars.get_global_rect()
+					var asc_card_top := character_menu._memento_ascend_card.get_global_rect()
+					if asc_stars_rect.size.x <= 0.0 or asc_stars_rect.end.y > asc_card_top.position.y + 2.0:
+						failures.append("Ascend view rarity stars are not above the card image (stars %s, card %s)" % [str(asc_stars_rect), str(asc_card_top)])
 				var exp_lvl_now := "Lv. %d/%d" % [m0.level, m0.effective_max_level(0)]
 				var exp_lvl_next := "Lv. %d/%d" % [m0.level, m0.effective_max_level(1)]
 				if character_menu._memento_ascend_level_now == null or character_menu._memento_ascend_level_now.text != exp_lvl_now or character_menu._memento_ascend_level_next == null or character_menu._memento_ascend_level_next.text != exp_lvl_next:
@@ -5086,7 +5212,7 @@ func _run_charactertest() -> void:
 	_restore_file_bytes(SaveSystem.SAVE_PATH, save_backup)
 	_restore_file_bytes(GameSettings.SETTINGS_PATH, settings_backup)
 	if failures.is_empty():
-		print("[charactertest] PASS - C opens the character menu over a paused world; Character shows live level, blood, offering cost, the HP / ATK / DEF / CRIT RATE / CRIT DMG stat strip and the three attributes (Strength / Erosion / Constitution) shown as full names + scores only, with simple hover explanations (Increases ATK / Increases CRIT Rate and Break Efficiency / Increases HP and DEF) and no modifiers or D&D subtitle, plus PlayerStats ATK/HP/DEF/CRIT totals; clicking the strip opens the stat sheet overlay with Base Stats (HP / ATK / DEF / CRIT Rate / CRIT DMG) and Advanced Stats (Break Efficiency only) with a circled i that toggles the break-meter explanation on click (never on hover), closed by Esc / close button / scrim; Mementos loads its cards from editable resource/mementos/*.tres MementoData resources and replaces the old weapon page with a full-screen illustrated, silver-framed picture card centre-left plus a right-side dark details panel (title, Lv. line, Attributes HP / ATK base bonuses with resource preview, Motive Skill, In Use status and bottom-right Switch / Ascend buttons), W / S select cards, ENTER / click equips, unequips or opens Ascend, Switch opens the Switch Motive view (left 3-column card grid, centre card, right details, Equip / Switch / Unequip + Ascend, Esc back), Ascend opens the Amplify view (Amplify / Attune nav, card, rank diamonds, level cap and HP / ATK next-ascension preview, Material Cost and blood-cost Ascend button that locks as Insufficient blood. / Ascension Complete) and spends banked blood to raise the ascension count, level cap and flat base bonuses, folding the memento's bonuses into the hunter's BASE ATK / HP dynamically from resource/player.tres while refreshing the live character record and restoring the editable base on unequip; the stage mirrors the PS2Post PSX filter (shader, tuning, F2 live toggle) on its own viewport while the menu stays crisp; D / buttons / 1-4 / A / arrows switch tabs and the 3D stage changes stance, sword visibility and eases to a new camera rig; Talents clears the left column, centres the zoomed-out camera above the hunter and curves the four ornate talent medallions (Hunter's Strike / Basic Attack, E skill, Q ultimate, last-shot passive) beneath him, with the detail panel showing Lv. and opening only on click, swapping ABOUT / DETAILS (Basic Attack explains the five strikes and Ammunition rules and DETAILS lists only the five strike DMG percentages), collapsing on re-click or background click, and W / S moving only the highlight; the character menu plays character_menu.ogg and restores the previous score on close, talent medallions play talent_hover.ogg / talent_hit.ogg on dedicated voices, Esc and C close cleanly, and title and pause screens block it")
+		print("[charactertest] PASS - C opens the character menu over a paused world; Character shows live level, blood, offering cost, the HP / ATK / DEF / CRIT RATE / CRIT DMG stat strip and the three attributes (Strength / Erosion / Constitution) shown as full names + scores only, with simple hover explanations (Increases ATK / Increases CRIT Rate and Break Efficiency / Increases HP and DEF) and no modifiers or D&D subtitle, plus PlayerStats ATK/HP/DEF/CRIT totals; clicking the strip opens the stat sheet overlay with Base Stats (HP / ATK / DEF / CRIT Rate / CRIT DMG) and Advanced Stats (Break Efficiency only) with a circled i that toggles the break-meter explanation on click (never on hover), closed by Esc / close button / scrim; Mementos loads its cards from editable resource/mementos/*.tres MementoData resources and replaces the old weapon page with a full-screen illustrated, rarity-tinted framed picture card centre-left (3 blue / 4 purple / 5 yellow stars above the image, rarity-coloured outline) plus a right-side dark details panel (title, Lv. line, Attributes HP / ATK base bonuses with resource preview, Motive Skill description, In Use status and bottom-right Switch / Ascend buttons; no rarity label, rank diamonds or skill-name heading), W / S select cards, ENTER / click equips, unequips or opens Ascend, Switch opens the Switch Motive view (left 3-column card grid, centre card, right details, Equip / Switch / Unequip + Ascend, Esc back), Ascend opens the Amplify view (Amplify / Attune nav, card, rarity stars, level cap and HP / ATK next-ascension preview, Material Cost and blood-cost Ascend button that locks as Insufficient blood. / Ascension Complete) and spends banked blood to raise the ascension count, level cap and flat base bonuses, folding the memento's bonuses into the hunter's BASE ATK / HP dynamically from resource/player.tres while refreshing the live character record and restoring the editable base on unequip; the stage mirrors the PS2Post PSX filter (shader, tuning, F2 live toggle) on its own viewport while the menu stays crisp; D / buttons / 1-4 / A / arrows switch tabs and the 3D stage changes stance, sword visibility and eases to a new camera rig; Talents clears the left column, centres the zoomed-out camera above the hunter and curves the four ornate talent medallions (Hunter's Strike / Basic Attack, E skill, Q ultimate, last-shot passive) beneath him, with the detail panel showing Lv. and opening only on click, swapping ABOUT / DETAILS (Basic Attack explains the five strikes and Ammunition rules and DETAILS lists only the five strike DMG percentages), collapsing on re-click or background click, and W / S moving only the highlight; the character menu plays character_menu.ogg and restores the previous score on close, talent medallions play talent_hover.ogg / talent_hit.ogg on dedicated voices, Esc and C close cleanly, and title and pause screens block it")
 		await _quit_clean(0)
 	else:
 		for f in failures:

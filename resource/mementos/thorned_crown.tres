@@ -6,9 +6,8 @@
 script = ExtResource("1_memento")
 id = "thorned_crown"
 display_name = "The Thorned Crown"
-rarity = "Hero"
+rarity = 4
 order = 4
-rank = 2
 level = 40
 max_level = 40
 ascension_level_step = 10
@@ -22,4 +21,3 @@ skill_name = "Crown of Thorns"
 skill_desc = "While this memento is in use, Base HP increases by 20 and Base ATK increases by 14."
 flavor = "Every rose opens on a wound that never healed."
 image = "res://assets/mementos/moss_26122815354_00001_.png"
-accent = Color(0.9, 0.46, 0.48, 1)

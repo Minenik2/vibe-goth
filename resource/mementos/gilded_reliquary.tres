@@ -6,9 +6,8 @@
 script = ExtResource("1_memento")
 id = "gilded_reliquary"
 display_name = "The Gilded Reliquary"
-rarity = "Hero"
+rarity = 5
 order = 1
-rank = 5
 level = 70
 max_level = 70
 ascension_level_step = 10
@@ -22,4 +21,3 @@ skill_name = "Enshrined Blood"
 skill_desc = "While this memento is in use, Base HP increases by 40 and Base ATK increases by 8."
 flavor = "Gold poured over a relic that should have stayed buried."
 image = "res://assets/mementos/moss_261228151145_00001_.png"
-accent = Color(0.92, 0.74, 0.44, 1)

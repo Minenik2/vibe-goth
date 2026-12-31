@@ -123,61 +123,77 @@ class StatIcon:
 				draw_line(c + Vector2(2.2, 0.0), c + Vector2(-2.4, 3.0), col, 1.5, true)
 				draw_line(c + Vector2(-2.4, 3.0), c + Vector2(2.0, 7.5), col, 1.5, true)
 
-## Custom-drawn row of six silver rank diamonds for a memento card.
-class RankDiamonds:
+## Custom-drawn rarity star row (3 blue / 4 purple / 5 yellow stars).
+class RarityStars:
 	extends Control
 
-	var filled := 6
-	var total := 6
-	var accent := Color(0.86, 0.70, 0.48)
+	var count := 3
+	var color := Color(0.30, 0.58, 0.98)
+	## When true the control stretches to its anchor rect and spreads the stars
+	## across the available width (used on small switch-grid tiles).
+	var fill_width := false
 
-	func _init(p_filled: int = 6, p_total: int = 6, p_accent: Color = Color(0.86, 0.70, 0.48)) -> void:
-		total = maxi(1, p_total)
-		filled = clampi(p_filled, 0, total)
-		accent = p_accent
-		custom_minimum_size = Vector2(26.0 * total + 8.0, 24.0)
+	func _init(p_count: int = 3, p_color: Color = Color(0.30, 0.58, 0.98), p_fill_width: bool = false) -> void:
+		fill_width = p_fill_width
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		resized.connect(queue_redraw)
+		set_stars(p_count, p_color)
 
-	func set_rank(p_filled: int, p_accent: Color) -> void:
-		filled = clampi(p_filled, 0, total)
-		accent = p_accent
+	func set_stars(p_count: int, p_color: Color) -> void:
+		count = clampi(p_count, 1, 5)
+		color = p_color
+		if fill_width:
+			custom_minimum_size = Vector2(0, 0)
+		else:
+			custom_minimum_size = Vector2(24.0 * count + 6.0, 24.0)
 		queue_redraw()
 
 	func _draw() -> void:
-		var step := 26.0
-		var x0 := maxf(12.0, (size.x - (total - 1) * step) * 0.5)
-		for i in range(total):
-			var c := Vector2(x0 + i * step, size.y * 0.5)
-			var pts := PackedVector2Array([c + Vector2(0, -9), c + Vector2(8, 0), c + Vector2(0, 9), c + Vector2(-8, 0)])
-			var outline := PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]])
-			if i < filled:
-				draw_colored_polygon(pts, accent)
-				draw_polyline(outline, Color(1, 1, 1, 0.6), 1.2, true)
-				draw_colored_polygon(PackedVector2Array([c + Vector2(-3, -4), c + Vector2(2, -1), c + Vector2(0, 4), c + Vector2(-4, 0)]), Color(1, 1, 1, 0.26))
-			else:
-				draw_polyline(outline, Color(0.55, 0.54, 0.60, 0.55), 1.5, true)
+		if size.x <= 0.0 or size.y <= 0.0:
+			return
+		var slot_w := size.x / float(count)
+		var outer := minf(minf(size.y * 0.44, slot_w * 0.42), 10.5)
+		var inner := outer * 0.46
+		for i in range(count):
+			var c := Vector2(slot_w * (float(i) + 0.5), size.y * 0.5)
+			var pts := PackedVector2Array()
+			for k in range(10):
+				var ang := -PI * 0.5 + float(k) * PI / 5.0
+				var rad := outer if k % 2 == 0 else inner
+				pts.append(c + Vector2(cos(ang), sin(ang)) * rad)
+			var outline := PackedVector2Array(pts)
+			outline.append(pts[0])
+			draw_colored_polygon(pts, color)
+			draw_polyline(outline, Color(1.0, 1.0, 1.0, 0.72), 1.1, true)
 
 
-## Ornate silver frame overlay drawn on top of a memento's illustration card:
+## Ornate frame overlay drawn on top of a memento's illustration card:
 ## double border, corner diamonds, sparkle stars and a small script signature.
+## The frame tint follows the memento's rarity colour (blue / purple / yellow).
 class MementoCardOrnament:
 	extends Control
 
 	var script_font: Font
+	var frame_color := Color(0.88, 0.90, 0.96)
 
 	func _init(font: Font) -> void:
 		script_font = font
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
+	func set_frame_color(p_color: Color) -> void:
+		frame_color = p_color
+		queue_redraw()
+
 	func _draw() -> void:
+		var bright := frame_color.lightened(0.28)
+		var mid := frame_color.lerp(Color(0.55, 0.55, 0.62), 0.35)
 		var full := Rect2(Vector2(1, 1), size - Vector2(2, 2))
-		draw_rect(full, Color(0.88, 0.90, 0.96, 0.92), false, 2.0)
-		draw_rect(full.grow(-7.0), Color(0.62, 0.64, 0.74, 0.78), false, 1.0)
+		draw_rect(full, Color(bright.r, bright.g, bright.b, 0.95), false, 2.0)
+		draw_rect(full.grow(-7.0), Color(mid.r, mid.g, mid.b, 0.80), false, 1.0)
 		for c in [Vector2(16, 16), Vector2(size.x - 16, 16), Vector2(16, size.y - 16), Vector2(size.x - 16, size.y - 16)]:
 			var d := PackedVector2Array([c + Vector2(0, -8), c + Vector2(8, 0), c + Vector2(0, 8), c + Vector2(-8, 0)])
-			draw_colored_polygon(d, Color(0.92, 0.94, 0.98, 0.92))
-			draw_colored_polygon(PackedVector2Array([c + Vector2(0, -4), c + Vector2(4, 0), c + Vector2(0, 4), c + Vector2(-4, 0)]), Color(0.18, 0.16, 0.24, 0.88))
+			draw_colored_polygon(d, Color(bright.r, bright.g, bright.b, 0.96))
+			draw_colored_polygon(PackedVector2Array([c + Vector2(0, -4), c + Vector2(4, 0), c + Vector2(0, 4), c + Vector2(-4, 0)]), Color(0.16, 0.14, 0.22, 0.90))
 		for i in range(4):
 			var p := Vector2(40.0 + i * 17.0, 32.0 - i * 2.0)
 			var r := 5.0 if i == 0 else 3.2
@@ -188,16 +204,16 @@ class MementoCardOrnament:
 				p + Vector2(-r * 1.7, 0), p + Vector2(-r * 0.42, -r * 0.42),
 			])
 			draw_colored_polygon(star, Color(1, 1, 1, 0.9))
-		draw_arc(Vector2(32, size.y - 32), 16.0, PI, PI * 1.5, 12, Color(0.86, 0.88, 0.94, 0.5), 1.2, true)
-		draw_arc(Vector2(size.x - 32, size.y - 32), 16.0, PI * 1.5, TAU, 12, Color(0.86, 0.88, 0.94, 0.5), 1.2, true)
-		draw_arc(Vector2(32, 32), 16.0, PI * 0.5, PI, 12, Color(0.86, 0.88, 0.94, 0.42), 1.2, true)
-		draw_arc(Vector2(size.x - 32, 32), 16.0, 0.0, PI * 0.5, 12, Color(0.86, 0.88, 0.94, 0.42), 1.2, true)
+		draw_arc(Vector2(32, size.y - 32), 16.0, PI, PI * 1.5, 12, Color(bright.r, bright.g, bright.b, 0.55), 1.2, true)
+		draw_arc(Vector2(size.x - 32, size.y - 32), 16.0, PI * 1.5, TAU, 12, Color(bright.r, bright.g, bright.b, 0.55), 1.2, true)
+		draw_arc(Vector2(32, 32), 16.0, PI * 0.5, PI, 12, Color(bright.r, bright.g, bright.b, 0.46), 1.2, true)
+		draw_arc(Vector2(size.x - 32, 32), 16.0, PI, PI * 0.5, 12, Color(bright.r, bright.g, bright.b, 0.46), 1.2, true)
 		if script_font != null:
 			draw_string(script_font, Vector2(size.x - 176.0, size.y - 22.0), "Crimson Vesper", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.92, 0.93, 0.98, 0.78))
 
 
 ## Directory holding the editable memento resources. Each `.tres` is a
-## MementoData resource (identity, rank, level, base HP / ATK bonuses, ascension
+## MementoData resource (identity, rarity stars, level, base HP / ATK bonuses, ascension
 ## tuning, Motive Skill copy and illustration path).
 const MEMENTO_DIR := "res://resource/mementos"
 static var _memento_resource_cache: Array[MementoData] = []
@@ -372,13 +388,13 @@ var _memento_detail_root: Control
 var _memento_detail_panel: PanelContainer
 var _memento_card: Control
 var _memento_picture: TextureRect
-var _memento_diamonds
+var _memento_card_ornament: MementoCardOrnament
+var _memento_stars: RarityStars
 var _memento_title: Label
 var _memento_level: Label
 var _memento_hp_value: Label
 var _memento_atk_value: Label
 var _memento_base_note: Label
-var _memento_skill_name: Label
 var _memento_skill_desc: Label
 var _memento_flavor: Label
 var _memento_status_label: Label
@@ -393,26 +409,27 @@ var _memento_switch_root: Control
 var _memento_switch_panel: PanelContainer
 var _memento_switch_card: Control
 var _memento_switch_picture: TextureRect
-var _memento_switch_diamonds
+var _memento_switch_card_ornament: MementoCardOrnament
+var _memento_switch_stars: RarityStars
 var _memento_switch_title: Label
-var _memento_switch_rarity: Label
 var _memento_switch_level: Label
 var _memento_switch_hp_value: Label
 var _memento_switch_atk_value: Label
 var _memento_switch_base_note: Label
-var _memento_switch_skill_name: Label
 var _memento_switch_skill_desc: Label
 var _memento_switch_flavor: Label
 var _memento_switch_status_label: Label
 var _memento_switch_action_btn: Button
 var _memento_switch_ascend_btn: Button
 var _memento_grid_buttons: Array[Button] = []
+var _memento_grid_stars: Array[RarityStars] = []
 var _memento_back_switch_btn: Button
 
 var _memento_ascend_root: Control
 var _memento_ascend_card: Control
 var _memento_ascend_picture: TextureRect
-var _memento_ascend_diamonds
+var _memento_ascend_card_ornament: MementoCardOrnament
+var _memento_ascend_stars: RarityStars
 var _memento_ascend_title: Label
 var _memento_ascend_level_now: Label
 var _memento_ascend_level_next: Label
@@ -1928,8 +1945,8 @@ func _build_stat_sheet_row(key: String, row_label: String, icon_kind: String, ha
 #   - "switch": Switch Motive screen with a scrollable 3-column card grid on the
 #     left, the framed card in the centre and the details panel on the right,
 #     plus Equip/Switch/Unequip and Ascend at the bottom right.
-#   - "ascend": Amplify screen with left Amplify/Attune nav, framed card, rank
-#     diamonds, level cap and HP / ATK preview arrows, Material Cost and the
+#   - "ascend": Amplify screen with left Amplify/Attune nav, framed card, rarity
+#     stars, level cap and HP / ATK preview arrows, Material Cost and the
 #     Ascend action (blood cost).
 # The tab-root page stays empty so the tab state machine keeps its
 # one-page-per-tab layout.
@@ -1989,10 +2006,10 @@ func _build_memento_framed_card(prefix: String, clickable: bool) -> Dictionary:
 	var ornament := MementoCardOrnament.new(f_body_i)
 	ornament.name = prefix + "Ornament"
 	card.add_child(ornament)
-	return {"holder": ratio, "card": card, "picture": picture}
+	return {"holder": ratio, "card": card, "picture": picture, "ornament": ornament}
 
 
-func _build_memento_details_body(panel: PanelContainer, eyebrow_text: String, with_diamonds: bool) -> Dictionary:
+func _build_memento_details_body(panel: PanelContainer, eyebrow_text: String) -> Dictionary:
 	var v := VBoxContainer.new()
 	v.name = "MementoDetailsBody"
 	v.add_theme_constant_override("separation", 8)
@@ -2006,15 +2023,6 @@ func _build_memento_details_body(panel: PanelContainer, eyebrow_text: String, wi
 	title.add_theme_color_override("font_shadow_color", Color(0.35, 0.05, 0.08, 0.55))
 	title.add_theme_constant_override("shadow_offset_y", 2)
 	v.add_child(title)
-	var rarity := _label("", f_caps_med, 11, C_GOLD, 3)
-	v.add_child(rarity)
-	var diamonds = null
-	if with_diamonds:
-		diamonds = RankDiamonds.new(6, 6, C_GOLD)
-		diamonds.name = "MementoSwitchDiamonds"
-		diamonds.custom_minimum_size = Vector2(184, 26)
-		diamonds.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-		v.add_child(diamonds)
 	var level := _label("", f_caps_med, 12, Color(0.74, 0.76, 0.86, 0.9), 3)
 	v.add_child(level)
 
@@ -2070,9 +2078,6 @@ func _build_memento_details_body(panel: PanelContainer, eyebrow_text: String, wi
 	v.add_child(gap1)
 
 	v.add_child(_memento_section_bar("MOTIVE SKILL", C_SECTION_BLUE))
-	var skill_name := _label("", f_title, 21, C_IVORY, 4)
-	skill_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v.add_child(skill_name)
 	var skill_desc := _label("", f_body, 18, Color(0.90, 0.88, 0.84, 0.96), 3)
 	skill_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	skill_desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2101,9 +2106,9 @@ func _build_memento_details_body(panel: PanelContainer, eyebrow_text: String, wi
 	status_row.add_child(status_label)
 
 	return {
-		"title": title, "rarity": rarity, "diamonds": diamonds, "level": level,
+		"title": title, "level": level,
 		"hp_value": hp_value, "atk_value": atk_value, "base_note": base_note,
-		"skill_name": skill_name, "skill_desc": skill_desc, "flavor": flavor,
+		"skill_desc": skill_desc, "flavor": flavor,
 		"status_label": status_label,
 	}
 
@@ -2117,6 +2122,20 @@ func _build_memento_panel(node_name: String) -> PanelContainer:
 	panel_sb.shadow_size = 20
 	panel.add_theme_stylebox_override("panel", panel_sb)
 	return panel
+
+
+## Re-tints a framed memento card (border, glow and ornament lines) to the
+## memento's rarity colour.
+func _style_memento_card_frame(card: Control, ornament: Variant, color: Color) -> void:
+	if card != null:
+		var bright := color.lightened(0.18)
+		var sb := _flat(Color(0.050, 0.054, 0.075, 0.98), bright, 4, 2, 7, 7)
+		sb.shadow_color = Color(color.r, color.g, color.b, 0.36)
+		sb.shadow_size = 18
+		sb.shadow_offset = Vector2(0, 6)
+		card.add_theme_stylebox_override("panel", sb)
+	if ornament is MementoCardOrnament:
+		(ornament as MementoCardOrnament).set_frame_color(color)
 
 
 func _memento_footer_button(label_text: String, gold: bool = false) -> Button:
@@ -2199,11 +2218,10 @@ func _build_memento_detail_view() -> void:
 	_memento_prev_btn = _memento_arrow_button("MementoPrev", "‹")
 	_memento_prev_btn.pressed.connect(_on_memento_prev_pressed)
 	rank_row.add_child(_memento_prev_btn)
-	_memento_diamonds = RankDiamonds.new(6, 6, C_GOLD)
-	_memento_diamonds.name = "MementoDiamonds"
-	_memento_diamonds.custom_minimum_size = Vector2(184, 26)
-	_memento_diamonds.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	rank_row.add_child(_memento_diamonds)
+	_memento_stars = RarityStars.new(3, MementoData.color_for_rarity(3))
+	_memento_stars.name = "MementoStars"
+	_memento_stars.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	rank_row.add_child(_memento_stars)
 	_memento_next_btn = _memento_arrow_button("MementoNext", "›")
 	_memento_next_btn.pressed.connect(_on_memento_next_pressed)
 	rank_row.add_child(_memento_next_btn)
@@ -2211,6 +2229,7 @@ func _build_memento_detail_view() -> void:
 	var card := _build_memento_framed_card("Memento", true)
 	_memento_card = card["card"]
 	_memento_picture = card["picture"]
+	_memento_card_ornament = card["ornament"] as MementoCardOrnament
 	var holder: AspectRatioContainer = card["holder"]
 	holder.anchor_left = 0.065
 	holder.anchor_top = 0.112
@@ -2254,7 +2273,7 @@ func _build_memento_detail_view() -> void:
 	_memento_detail_panel.anchor_right = 0.962
 	_memento_detail_panel.anchor_bottom = 0.865
 	_memento_detail_root.add_child(_memento_detail_panel)
-	var body := _build_memento_details_body(_memento_detail_panel, "MEMENTO", false)
+	var body := _build_memento_details_body(_memento_detail_panel, "MEMENTO")
 	_memento_title = body["title"]
 	_memento_title.name = "MementoTitle"
 	_memento_level = body["level"]
@@ -2265,8 +2284,6 @@ func _build_memento_detail_view() -> void:
 	_memento_atk_value.name = "MementoATK"
 	_memento_base_note = body["base_note"]
 	_memento_base_note.name = "MementoBaseNote"
-	_memento_skill_name = body["skill_name"]
-	_memento_skill_name.name = "MementoSkillName"
 	_memento_skill_desc = body["skill_desc"]
 	_memento_skill_desc.name = "MementoSkillDesc"
 	_memento_flavor = body["flavor"]
@@ -2347,7 +2364,7 @@ func _build_memento_switch_view() -> void:
 		tile.name = "MementoGrid_%s" % info.id
 		tile.focus_mode = Control.FOCUS_NONE
 		tile.clip_contents = true
-		tile.custom_minimum_size = Vector2(104, 118)
+		tile.custom_minimum_size = Vector2(104, 122)
 		tile.tooltip_text = info.display_name
 		tile.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		tile.pressed.connect(_on_memento_grid_pressed.bind(i))
@@ -2360,24 +2377,26 @@ func _build_memento_switch_view() -> void:
 		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		pic.texture = _load_memento_texture(info.image)
 		pic.anchor_left = 0.0
-		pic.anchor_top = 0.0
+		pic.anchor_top = 0.165
 		pic.anchor_right = 1.0
 		pic.anchor_bottom = 0.79
 		pic.offset_left = 4.0
-		pic.offset_top = 4.0
+		pic.offset_top = 2.0
 		pic.offset_right = -4.0
 		pic.offset_bottom = -2.0
 		tile.add_child(pic)
-		var badge := _label("◆%d" % info.rank, f_caps_small, 10, Color(0.98, 0.86, 0.56), 3)
-		badge.name = "RankBadge"
-		badge.anchor_left = 0.0
-		badge.anchor_top = 0.0
-		badge.anchor_right = 0.5
-		badge.anchor_bottom = 0.24
-		badge.offset_left = 6.0
-		badge.offset_top = 4.0
-		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		tile.add_child(badge)
+		var stars := RarityStars.new(info.rarity, info.rarity_color(), true)
+		stars.name = "RarityStars"
+		stars.anchor_left = 0.0
+		stars.anchor_top = 0.0
+		stars.anchor_right = 0.62
+		stars.anchor_bottom = 0.165
+		stars.offset_left = 7.0
+		stars.offset_top = 3.0
+		stars.offset_right = -2.0
+		stars.offset_bottom = -1.0
+		tile.add_child(stars)
+		_memento_grid_stars.append(stars)
 		var lvl := _label("Lv. %d" % info.effective_max_level(get_memento_ascension(info.id)), f_caps_med, 11, C_IVORY, 3, HORIZONTAL_ALIGNMENT_CENTER)
 		lvl.name = "LevelLabel"
 		lvl.anchor_left = 0.0
@@ -2391,6 +2410,7 @@ func _build_memento_switch_view() -> void:
 	var card := _build_memento_framed_card("MementoSwitch", false)
 	_memento_switch_card = card["card"]
 	_memento_switch_picture = card["picture"]
+	_memento_switch_card_ornament = card["ornament"] as MementoCardOrnament
 	var holder: AspectRatioContainer = card["holder"]
 	holder.anchor_left = 0.325
 	holder.anchor_top = 0.155
@@ -2398,21 +2418,32 @@ func _build_memento_switch_view() -> void:
 	holder.anchor_bottom = 0.825
 	_memento_switch_root.add_child(holder)
 
+	var switch_stars_row := HBoxContainer.new()
+	switch_stars_row.name = "MementoSwitchStarsRow"
+	switch_stars_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	switch_stars_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	switch_stars_row.anchor_left = 0.325
+	switch_stars_row.anchor_top = 0.106
+	switch_stars_row.anchor_right = 0.615
+	switch_stars_row.anchor_bottom = 0.150
+	_memento_switch_root.add_child(switch_stars_row)
+	_memento_switch_stars = RarityStars.new(3, MementoData.color_for_rarity(3))
+	_memento_switch_stars.name = "MementoSwitchStars"
+	_memento_switch_stars.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	switch_stars_row.add_child(_memento_switch_stars)
+
 	_memento_switch_panel = _build_memento_panel("MementoSwitchDetailsPanel")
 	_memento_switch_panel.anchor_left = 0.635
 	_memento_switch_panel.anchor_top = 0.035
 	_memento_switch_panel.anchor_right = 0.962
 	_memento_switch_panel.anchor_bottom = 0.865
 	_memento_switch_root.add_child(_memento_switch_panel)
-	var body := _build_memento_details_body(_memento_switch_panel, "SWITCH MOTIVE", true)
+	var body := _build_memento_details_body(_memento_switch_panel, "SWITCH MOTIVE")
 	_memento_switch_title = body["title"]
-	_memento_switch_rarity = body["rarity"]
-	_memento_switch_diamonds = body["diamonds"]
 	_memento_switch_level = body["level"]
 	_memento_switch_hp_value = body["hp_value"]
 	_memento_switch_atk_value = body["atk_value"]
 	_memento_switch_base_note = body["base_note"]
-	_memento_switch_skill_name = body["skill_name"]
 	_memento_switch_skill_desc = body["skill_desc"]
 	_memento_switch_flavor = body["flavor"]
 	_memento_switch_status_label = body["status_label"]
@@ -2477,12 +2508,27 @@ func _build_memento_ascend_view() -> void:
 	var card := _build_memento_framed_card("MementoAscend", false)
 	_memento_ascend_card = card["card"]
 	_memento_ascend_picture = card["picture"]
+	_memento_ascend_card_ornament = card["ornament"] as MementoCardOrnament
 	var holder: AspectRatioContainer = card["holder"]
 	holder.anchor_left = 0.175
 	holder.anchor_top = 0.165
 	holder.anchor_right = 0.585
 	holder.anchor_bottom = 0.820
 	_memento_ascend_root.add_child(holder)
+
+	var ascend_stars_row := HBoxContainer.new()
+	ascend_stars_row.name = "MementoAscendStarsRow"
+	ascend_stars_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	ascend_stars_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ascend_stars_row.anchor_left = 0.175
+	ascend_stars_row.anchor_top = 0.118
+	ascend_stars_row.anchor_right = 0.585
+	ascend_stars_row.anchor_bottom = 0.160
+	_memento_ascend_root.add_child(ascend_stars_row)
+	_memento_ascend_stars = RarityStars.new(3, MementoData.color_for_rarity(3))
+	_memento_ascend_stars.name = "MementoAscendStars"
+	_memento_ascend_stars.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ascend_stars_row.add_child(_memento_ascend_stars)
 
 	var panel := _build_memento_panel("MementoAscendPanel")
 	panel.anchor_left = 0.63
@@ -2502,11 +2548,6 @@ func _build_memento_ascend_view() -> void:
 	_memento_ascend_title.add_theme_color_override("font_shadow_color", Color(0.35, 0.05, 0.08, 0.55))
 	_memento_ascend_title.add_theme_constant_override("shadow_offset_y", 2)
 	v.add_child(_memento_ascend_title)
-	_memento_ascend_diamonds = RankDiamonds.new(6, 6, C_GOLD)
-	_memento_ascend_diamonds.name = "MementoAscendDiamonds"
-	_memento_ascend_diamonds.custom_minimum_size = Vector2(184, 30)
-	_memento_ascend_diamonds.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	v.add_child(_memento_ascend_diamonds)
 	var rule := ColorRect.new()
 	rule.color = Color(0.80, 0.82, 0.92, 0.22)
 	rule.custom_minimum_size = Vector2(0, 1)
@@ -2713,7 +2754,7 @@ func _refresh_memento_views() -> void:
 	var ascensions := get_memento_ascension(id)
 	var hp_bonus := info.effective_hp(ascensions)
 	var atk_bonus := info.effective_atk(ascensions)
-	var accent: Color = info.accent
+	var rarity_color: Color = info.rarity_color()
 	var tex := _load_memento_texture(info.image)
 	var is_equipped := id == _equipped_memento
 	var status_text := "In Use" if is_equipped else "Not in Use"
@@ -2727,8 +2768,9 @@ func _refresh_memento_views() -> void:
 	# --- Detail view ---
 	if _memento_picture != null:
 		_memento_picture.texture = tex
-	if _memento_diamonds != null:
-		_memento_diamonds.set_rank(info.rank, accent)
+	_style_memento_card_frame(_memento_card, _memento_card_ornament, rarity_color)
+	if _memento_stars != null:
+		_memento_stars.set_stars(info.rarity, rarity_color)
 	if _memento_title != null:
 		_memento_title.text = info.display_name
 	if _memento_level != null:
@@ -2739,8 +2781,6 @@ func _refresh_memento_views() -> void:
 		_memento_atk_value.text = "+%d" % roundi(atk_bonus)
 	if _memento_base_note != null:
 		_memento_base_note.text = base_note
-	if _memento_skill_name != null:
-		_memento_skill_name.text = info.skill_name
 	if _memento_skill_desc != null:
 		_memento_skill_desc.text = info.skill_desc
 	if _memento_flavor != null:
@@ -2753,11 +2793,12 @@ func _refresh_memento_views() -> void:
 		var thumb_id := _mementos[i].id
 		var selected := i == _memento_index
 		var equipped := thumb_id == _equipped_memento
-		var border := Color(0.80, 0.82, 0.92, 0.62) if selected else Color(0.42, 0.44, 0.54, 0.42)
+		var thumb_color := _mementos[i].rarity_color()
+		var border := Color(thumb_color.r, thumb_color.g, thumb_color.b, 0.95) if selected else Color(thumb_color.r, thumb_color.g, thumb_color.b, 0.55)
 		var bg := Color(0.10, 0.11, 0.16, 0.92) if selected else Color(0.045, 0.045, 0.065, 0.82)
 		var sb := _flat(bg, border, 2 if selected else 1, 2, 3, 3)
 		if equipped:
-			sb.border_color = C_GOLD if selected else Color(0.86, 0.70, 0.48, 0.72)
+			sb.border_color = thumb_color.lightened(0.25)
 		frame.add_theme_stylebox_override("panel", sb)
 		if i < _memento_thumb_buttons.size():
 			_memento_thumb_buttons[i].modulate = Color(1, 1, 1, 1) if selected else Color(0.72, 0.72, 0.78, 0.86)
@@ -2765,12 +2806,11 @@ func _refresh_memento_views() -> void:
 	# --- Switch view ---
 	if _memento_switch_picture != null:
 		_memento_switch_picture.texture = tex
-	if _memento_switch_diamonds != null:
-		_memento_switch_diamonds.set_rank(info.rank, accent)
+	_style_memento_card_frame(_memento_switch_card, _memento_switch_card_ornament, rarity_color)
+	if _memento_switch_stars != null:
+		_memento_switch_stars.set_stars(info.rarity, rarity_color)
 	if _memento_switch_title != null:
 		_memento_switch_title.text = info.display_name
-	if _memento_switch_rarity != null:
-		_memento_switch_rarity.text = info.rarity
 	if _memento_switch_level != null:
 		_memento_switch_level.text = level_text
 	if _memento_switch_hp_value != null:
@@ -2779,8 +2819,6 @@ func _refresh_memento_views() -> void:
 		_memento_switch_atk_value.text = "+%d" % roundi(atk_bonus)
 	if _memento_switch_base_note != null:
 		_memento_switch_base_note.text = base_note
-	if _memento_switch_skill_name != null:
-		_memento_switch_skill_name.text = info.skill_name
 	if _memento_switch_skill_desc != null:
 		_memento_switch_skill_desc.text = info.skill_desc
 	if _memento_switch_flavor != null:
@@ -2800,23 +2838,23 @@ func _refresh_memento_views() -> void:
 		var tile_id := _mementos[i].id
 		var selected := i == _memento_index
 		var equipped := tile_id == _equipped_memento
-		var border := Color(0.86, 0.88, 0.96, 0.86) if selected else Color(0.50, 0.52, 0.64, 0.48)
-		if selected and equipped:
-			border = C_GOLD
+		var tile_color := _mementos[i].rarity_color()
+		var border := tile_color.lightened(0.25) if selected else Color(tile_color.r, tile_color.g, tile_color.b, 0.78)
 		var bg := Color(0.11, 0.12, 0.18, 0.96) if selected else Color(0.045, 0.045, 0.070, 0.88)
-		var tile_sb := _flat(bg, border, 2 if selected else 1, 3, 4, 4)
-		if equipped:
-			tile_sb.border_color = C_GOLD if selected else Color(0.86, 0.70, 0.48, 0.72)
+		var tile_sb := _flat(bg, border, 2 if (selected or equipped) else 1, 3, 4, 4)
 		tile.add_theme_stylebox_override("normal", tile_sb)
-		tile.add_theme_stylebox_override("hover", _flat(Color(0.14, 0.13, 0.19, 0.98), Color(0.96, 0.84, 0.62, 0.95), 2 if selected else 1, 3, 4, 4))
+		tile.add_theme_stylebox_override("hover", _flat(Color(0.14, 0.13, 0.19, 0.98), tile_color.lightened(0.40), 2 if selected else 1, 3, 4, 4))
 		tile.add_theme_stylebox_override("pressed", _flat(Color(0.18, 0.16, 0.22, 1.0), Color(1, 1, 1, 1.0), 2, 3, 4, 4))
-		tile.modulate = Color(1, 1, 1, 1) if selected else Color(0.86, 0.86, 0.92, 0.92)
+		tile.modulate = Color(1, 1, 1, 1) if selected else Color(0.90, 0.90, 0.95, 0.94)
+		if i < _memento_grid_stars.size():
+			_memento_grid_stars[i].set_stars(_mementos[i].rarity, tile_color)
 
 	# --- Ascend (Amplify) view ---
 	if _memento_ascend_picture != null:
 		_memento_ascend_picture.texture = tex
-	if _memento_ascend_diamonds != null:
-		_memento_ascend_diamonds.set_rank(info.rank, accent)
+	_style_memento_card_frame(_memento_ascend_card, _memento_ascend_card_ornament, rarity_color)
+	if _memento_ascend_stars != null:
+		_memento_ascend_stars.set_stars(info.rarity, rarity_color)
 	if _memento_ascend_title != null:
 		_memento_ascend_title.text = info.display_name
 	var can_ascend := info.can_ascend(ascensions)
