@@ -187,6 +187,118 @@ class MagnifierIcon:
 		draw_arc(lens, radius * 0.55, PI * 1.05, PI * 1.55, 10, Color(tint.r, tint.g, tint.b, 0.55), 1.1, true)
 
 
+## Empty memento-card interior shown when no memento is equipped: a dark
+## reliquary backdrop with a small silver cross emblem in the centre (as in
+## the reference empty slot).
+class EmptyMementoArt:
+	extends Control
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		resized.connect(queue_redraw)
+
+	func _draw() -> void:
+		if size.x <= 0.0 or size.y <= 0.0:
+			return
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.028, 0.029, 0.040, 0.99), true)
+		# Soft vertical silver haze behind the emblem.
+		var cx := size.x * 0.5
+		for i in range(9):
+			var t := float(i) / 8.0
+			var w := lerpf(size.x * 0.62, size.x * 0.08, t)
+			var a := lerpf(0.010, 0.070, t)
+			draw_rect(Rect2(cx - w * 0.5, size.y * 0.05, w, size.y * 0.90), Color(0.40, 0.44, 0.58, a), true)
+		var inner := Rect2(Vector2(8, 8), size - Vector2(16, 16))
+		draw_rect(inner, Color(0.68, 0.72, 0.84, 0.20), false, 1.0)
+		var c := Vector2(cx, size.y * 0.48)
+		var silver := Color(0.82, 0.85, 0.94, 0.88)
+		var dim := Color(0.64, 0.68, 0.80, 0.52)
+		var sc := clampf(size.y / 450.0, 0.65, 1.2)
+		# Four-armed silver cross with flared diamond tips.
+		draw_line(c + Vector2(-24, 0) * sc, c + Vector2(24, 0) * sc, silver, 2.0 * sc, true)
+		draw_line(c + Vector2(0, -34) * sc, c + Vector2(0, 34) * sc, silver, 2.0 * sc, true)
+		for dir in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]:
+			var tip: Vector2 = c + dir * 34.0 * sc
+			var side := Vector2(-dir.y, dir.x)
+			var d := PackedVector2Array([
+				tip + dir * 10.0 * sc, tip + side * 4.2 * sc,
+				tip - dir * 2.6 * sc, tip - side * 4.2 * sc,
+			])
+			draw_colored_polygon(d, silver)
+			var notch: Vector2 = c + dir * 21.0 * sc
+			draw_line(notch, notch + (dir + side) * 6.0 * sc, dim, 1.5 * sc, true)
+			draw_line(notch, notch + (dir - side) * 6.0 * sc, dim, 1.5 * sc, true)
+		# Centre diamond cut-out.
+		var cd := 7.5 * sc
+		var centre_d := PackedVector2Array([c + Vector2(0, -cd), c + Vector2(cd, 0), c + Vector2(0, cd), c + Vector2(-cd, 0)])
+		draw_colored_polygon(centre_d, Color(0.10, 0.10, 0.15, 0.96))
+		draw_polyline(PackedVector2Array([centre_d[0], centre_d[1], centre_d[2], centre_d[3], centre_d[0]]), silver, 1.5 * sc, true)
+		# Faint diagonal glints.
+		draw_line(c + Vector2(-64, -18) * sc, c + Vector2(-46, -36) * sc, dim, 1.2 * sc, true)
+		draw_line(c + Vector2(46, 36) * sc, c + Vector2(64, 18) * sc, dim, 1.2 * sc, true)
+
+
+## Faded sunburst-over-altar icon above the "Inactive" caption on the empty
+## memento slot (matches the reference's dim inactive state).
+class InactiveEmblem:
+	extends Control
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		custom_minimum_size = Vector2(176, 146)
+		resized.connect(queue_redraw)
+
+	func _draw() -> void:
+		if size.x <= 0.0 or size.y <= 0.0:
+			return
+		var ink := Color(0.72, 0.75, 0.84, 0.62)
+		var faint := Color(0.62, 0.66, 0.78, 0.38)
+		var cx := size.x * 0.5
+		var sun := Vector2(cx, size.y * 0.33)
+		var r := minf(size.x, size.y) * 0.082
+		draw_arc(sun, r, 0.0, TAU, 32, ink, 2.0, true)
+		for i in range(16):
+			var ang := TAU * float(i) / 16.0
+			var dir := Vector2(cos(ang), sin(ang))
+			if i % 2 == 0:
+				draw_line(sun + dir * (r + 5.0), sun + dir * (r + 17.0), ink, 1.8, true)
+			else:
+				draw_circle(sun + dir * (r + 11.0), 1.7, ink)
+		draw_colored_polygon(PackedVector2Array([
+			sun + Vector2(0, -r * 0.62), sun + Vector2(r * 0.42, 0),
+			sun + Vector2(0, r * 0.62), sun + Vector2(-r * 0.42, 0),
+		]), faint)
+		draw_line(sun + Vector2(0, r + 20.0), Vector2(cx, size.y * 0.64), faint, 1.5, true)
+		var by := size.y * 0.62
+		draw_polyline(PackedVector2Array([
+			Vector2(cx - 50, by), Vector2(cx - 44, by + 26),
+			Vector2(cx - 4, by + 38), Vector2(cx, by + 32),
+		]), ink, 2.0, true)
+		draw_polyline(PackedVector2Array([
+			Vector2(cx + 50, by), Vector2(cx + 44, by + 26),
+			Vector2(cx + 4, by + 38), Vector2(cx, by + 32),
+		]), ink, 2.0, true)
+		draw_line(Vector2(cx, by + 4), Vector2(cx, by + 38), ink, 1.8, true)
+		draw_line(Vector2(cx - 36, by + 12), Vector2(cx - 12, by + 22), faint, 1.3, true)
+		draw_line(Vector2(cx + 36, by + 12), Vector2(cx + 12, by + 22), faint, 1.3, true)
+		draw_circle(Vector2(cx - 66, by + 8), 2.0, faint)
+		draw_circle(Vector2(cx + 66, by + 8), 2.0, faint)
+
+
+## Small red notification dot on the corner of the empty-slot Use button.
+class NotificationDot:
+	extends Control
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		custom_minimum_size = Vector2(12, 12)
+		resized.connect(queue_redraw)
+
+	func _draw() -> void:
+		draw_circle(size * 0.5, 4.5, Color(0.86, 0.28, 0.16, 0.96))
+		draw_arc(size * 0.5, 4.5, 0.0, TAU, 20, Color(0.98, 0.78, 0.62, 0.65), 1.0, true)
+
+
 ## Ornate frame overlay drawn on top of a memento's illustration card:
 ## double border, corner diamonds, sparkle stars and a small script signature.
 ## The frame tint follows the memento's rarity colour (blue / purple / yellow).
@@ -195,6 +307,7 @@ class MementoCardOrnament:
 
 	var script_font: Font
 	var frame_color := Color(0.88, 0.90, 0.96)
+	var signature_text := "Crimson Vesper"
 
 	func _init(font: Font) -> void:
 		script_font = font
@@ -229,7 +342,7 @@ class MementoCardOrnament:
 		draw_arc(Vector2(32, 32), 16.0, PI * 0.5, PI, 12, Color(bright.r, bright.g, bright.b, 0.46), 1.2, true)
 		draw_arc(Vector2(size.x - 32, 32), 16.0, PI, PI * 0.5, 12, Color(bright.r, bright.g, bright.b, 0.46), 1.2, true)
 		if script_font != null:
-			draw_string(script_font, Vector2(size.x - 176.0, size.y - 22.0), "Crimson Vesper", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.92, 0.93, 0.98, 0.78))
+			draw_string(script_font, Vector2(size.x - 252.0, size.y - 22.0), signature_text, HORIZONTAL_ALIGNMENT_RIGHT, 220.0, 16, Color(0.92, 0.93, 0.98, 0.78))
 
 
 ## Directory holding the editable memento resources. Each `.tres` is a
@@ -399,10 +512,12 @@ var _detail_cost_level: Label
 var _detail_blood_line: Label
 var _detail_require_button: Button
 
-# Mementos page: full-screen illustrated card gallery with three reference-style
-# views toggled by _memento_mode: "detail" (card + right panel + Switch / Ascend),
-# "switch" (Switch Motive grid + card + details), "ascend" (Amplify preview) and
-# "art" (full-art lightbox opened by left-clicking the detail card).
+# Mementos page: full-screen illustrated card gallery with views toggled by
+# _memento_mode: "detail" (currently equipped memento card + right panel +
+# Full Art / Switch / Ascend, or the empty "Silver palette / Inactive / Use"
+# slot when nothing is equipped), "switch" (Switch Motive grid + card +
+# details; also opened by left-clicking the detail card), "ascend" (Amplify
+# preview) and "art" (full-art lightbox opened by the circular Full Art button).
 var _mementos: Array[MementoData] = []
 var _mementos_overlay: Control
 var _memento_detail_root: Control
@@ -422,6 +537,16 @@ var _memento_status_label: Label
 var _memento_switch_btn: Button
 var _memento_ascend_btn: Button
 var _memento_art_btn: Button
+var _memento_detail_stage: Control
+var _memento_detail_footer: Control
+
+var _memento_empty_root: Control
+var _memento_empty_card: Control
+var _memento_empty_picture: EmptyMementoArt
+var _memento_empty_card_ornament: MementoCardOrnament
+var _memento_empty_inactive: Control
+var _memento_empty_inactive_label: Label
+var _memento_use_btn: Button
 
 var _memento_art_root: Control
 var _memento_art_card: PanelContainer
@@ -563,7 +688,12 @@ func set_equipped_memento(id: String) -> void:
 	if next_id != "" and find_memento(next_id) == null:
 		next_id = ""
 	_equipped_memento = next_id
+	if next_id != "":
+		var equipped_idx := _equipped_memento_index()
+		if equipped_idx >= 0:
+			_memento_index = equipped_idx
 	_refresh_memento_views()
+	_refresh_hint()
 
 
 func get_equipped_memento_id() -> String:
@@ -758,6 +888,8 @@ func _refresh_hint() -> void:
 			_hint_label.text = "W / S  ·  SELECT MEMENTO        ENTER  ·  EQUIP / SWITCH / UNEQUIP        ESC  ·  BACK"
 		elif _memento_mode == "ascend":
 			_hint_label.text = "ENTER  ·  ASCEND        ESC  ·  BACK"
+		elif _equipped_memento == "":
+			_hint_label.text = "A / D  ·  SWITCH TAB        ENTER  ·  USE        ESC / %s  ·  CLOSE" % close_key
 		else:
 			_hint_label.text = "A / D  ·  SWITCH TAB        ENTER  ·  EQUIP        ESC / %s  ·  CLOSE" % close_key
 	else:
@@ -776,6 +908,7 @@ func select_tab(index: int, immediate: bool = false) -> void:
 	_active_tab = index
 	if index == 1 and previous_tab != 1:
 		_memento_mode = "detail"
+		_sync_memento_selection_to_equipped()
 	_close_stat_sheet(true)
 	if _level_chip_label != null:
 		_level_chip_label.text = "Lv. %d" % _level
@@ -2278,6 +2411,7 @@ func _build_memento_detail_view() -> void:
 	stage.anchor_right = 0.578
 	stage.anchor_bottom = 0.820
 	_memento_detail_root.add_child(stage)
+	_memento_detail_stage = stage
 	stage.add_child(star_row)
 	_memento_stars = RarityStars.new(3, MementoData.color_for_rarity(3))
 	_memento_stars.name = "MementoStars"
@@ -2326,6 +2460,105 @@ func _build_memento_detail_view() -> void:
 	_memento_ascend_btn = detail_buttons[1]
 	_memento_ascend_btn.name = "MementoAscendButton"
 	_memento_ascend_btn.pressed.connect(_on_memento_ascend_pressed)
+	_memento_detail_footer = _memento_switch_btn.get_parent() as Control
+	_build_memento_empty_view()
+
+
+## Empty-slot state shown on the Mementos detail view when no memento is
+## equipped: a silver-framed blank card with a central cross and "Silver
+## palette" script, a faded Inactive emblem on the right and a Use button at
+## the bottom right that opens the Switch Motive picker.
+func _build_memento_empty_view() -> void:
+	_memento_empty_root = Control.new()
+	_memento_empty_root.name = "MementoEmptyState"
+	_memento_empty_root.visible = false
+	_memento_empty_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_memento_empty_root.anchor_left = 0.0
+	_memento_empty_root.anchor_top = 0.0
+	_memento_empty_root.anchor_right = 1.0
+	_memento_empty_root.anchor_bottom = 1.0
+	_memento_detail_root.add_child(_memento_empty_root)
+
+	var ratio := AspectRatioContainer.new()
+	ratio.name = "MementoEmptyCardRatio"
+	ratio.ratio = 1.75
+	ratio.stretch_mode = AspectRatioContainer.STRETCH_FIT
+	ratio.alignment_horizontal = AspectRatioContainer.ALIGNMENT_BEGIN
+	ratio.alignment_vertical = AspectRatioContainer.ALIGNMENT_CENTER
+	ratio.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ratio.anchor_left = 0.065
+	ratio.anchor_top = 0.128
+	ratio.anchor_right = 0.578
+	ratio.anchor_bottom = 0.820
+	_memento_empty_root.add_child(ratio)
+
+	var card := PanelContainer.new()
+	card.name = "MementoEmptyCard"
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	card.tooltip_text = "Switch Motive"
+	card.gui_input.connect(_on_memento_card_input)
+	ratio.add_child(card)
+	_memento_empty_card = card
+
+	var art := EmptyMementoArt.new()
+	art.name = "EmptyMementoArt"
+	art.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	art.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	card.add_child(art)
+	_memento_empty_picture = art
+
+	var ornament := MementoCardOrnament.new(f_body_i)
+	ornament.name = "MementoEmptyOrnament"
+	ornament.signature_text = "Silver palette"
+	card.add_child(ornament)
+	_memento_empty_card_ornament = ornament
+	_style_memento_card_frame(card, ornament, Color(0.82, 0.85, 0.94))
+
+	var inactive := VBoxContainer.new()
+	inactive.name = "MementoEmptyInactive"
+	inactive.alignment = BoxContainer.ALIGNMENT_CENTER
+	inactive.add_theme_constant_override("separation", 10)
+	inactive.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	inactive.anchor_left = 0.635
+	inactive.anchor_top = 0.20
+	inactive.anchor_right = 0.962
+	inactive.anchor_bottom = 0.64
+	_memento_empty_root.add_child(inactive)
+	_memento_empty_inactive = inactive
+	var emblem := InactiveEmblem.new()
+	emblem.name = "InactiveEmblem"
+	emblem.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	inactive.add_child(emblem)
+	var inactive_lbl := _label("Inactive", f_body_i, 22, Color(0.66, 0.69, 0.78, 0.62), 0, HORIZONTAL_ALIGNMENT_CENTER)
+	inactive_lbl.name = "InactiveLabel"
+	inactive.add_child(inactive_lbl)
+	_memento_empty_inactive_label = inactive_lbl
+
+	_memento_use_btn = _memento_footer_button("Use", true)
+	_memento_use_btn.name = "MementoUseButton"
+	_memento_use_btn.pressed.connect(_on_memento_use_pressed)
+	var dot := NotificationDot.new()
+	dot.name = "UseBadge"
+	dot.anchor_left = 1.0
+	dot.anchor_top = 0.0
+	dot.anchor_right = 1.0
+	dot.anchor_bottom = 0.0
+	dot.offset_left = -7.0
+	dot.offset_top = -7.0
+	dot.offset_right = 7.0
+	dot.offset_bottom = 7.0
+	_memento_use_btn.add_child(dot)
+	var bar := HBoxContainer.new()
+	bar.name = "MementoEmptyFooter"
+	bar.alignment = BoxContainer.ALIGNMENT_END
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.anchor_left = 0.56
+	bar.anchor_top = 0.885
+	bar.anchor_right = 0.966
+	bar.anchor_bottom = 0.975
+	_memento_empty_root.add_child(bar)
+	bar.add_child(_memento_use_btn)
 
 
 func _build_memento_switch_view() -> void:
@@ -2793,6 +3026,10 @@ func _apply_memento_mode_visibility() -> void:
 func _set_memento_mode(mode: String) -> void:
 	if mode != "detail" and mode != "switch" and mode != "ascend" and mode != "art":
 		mode = "detail"
+	if mode == "detail":
+		# The detail view always reflects the currently equipped memento (or
+		# the empty slot), not a card merely browsed in the Switch view.
+		_sync_memento_selection_to_equipped()
 	_memento_mode = mode
 	_apply_memento_mode_visibility()
 	_refresh_memento_views()
@@ -2808,6 +3045,13 @@ func _equipped_memento_index() -> int:
 	return -1
 
 
+func _sync_memento_selection_to_equipped() -> void:
+	if _mementos.is_empty():
+		return
+	var equipped_idx := _equipped_memento_index()
+	_memento_index = equipped_idx if equipped_idx >= 0 else 0
+
+
 func _memento_status_color(equipped: bool) -> Color:
 	return C_GOLD if equipped else Color(0.62, 0.64, 0.74, 0.9)
 
@@ -2816,6 +3060,15 @@ func _refresh_memento_views() -> void:
 	if _mementos_overlay == null or _memento_title == null or _mementos.is_empty():
 		return
 	_memento_index = clampi(_memento_index, 0, _mementos.size() - 1)
+	var slot_empty := _equipped_memento == ""
+	if _memento_empty_root != null:
+		_memento_empty_root.visible = slot_empty
+	if _memento_detail_stage != null:
+		_memento_detail_stage.visible = not slot_empty
+	if _memento_detail_panel != null:
+		_memento_detail_panel.visible = not slot_empty
+	if _memento_detail_footer != null:
+		_memento_detail_footer.visible = not slot_empty
 	var info: MementoData = _mementos[_memento_index]
 	var id := info.id
 	var ascensions := get_memento_ascension(id)
@@ -2999,6 +3252,13 @@ func _on_memento_switch_pressed() -> void:
 	_set_memento_mode("switch")
 
 
+## Empty-slot Use button: opens the Switch Motive picker to choose a memento.
+func _on_memento_use_pressed() -> void:
+	if not _open or _active_tab != 1 or _memento_mode != "detail" or _equipped_memento != "":
+		return
+	_on_memento_switch_pressed()
+
+
 func _on_memento_ascend_pressed() -> void:
 	if not _open or _active_tab != 1:
 		return
@@ -3025,13 +3285,13 @@ func _on_memento_card_input(event: InputEvent) -> void:
 ## Full Art button (circular magnifying-glass icon left of Switch): opens the
 ## complete, uncropped illustration lightbox.
 func _on_memento_fullart_pressed() -> void:
-	if not _open or _active_tab != 1 or _memento_mode != "detail":
+	if not _open or _active_tab != 1 or _memento_mode != "detail" or _equipped_memento == "":
 		return
 	_open_memento_fullart()
 
 
 func _open_memento_fullart() -> void:
-	if not _open or _active_tab != 1 or _memento_mode != "detail" or _mementos.is_empty():
+	if not _open or _active_tab != 1 or _memento_mode != "detail" or _mementos.is_empty() or _equipped_memento == "":
 		return
 	_play_ui("play_ui_confirm")
 	_set_memento_mode("art")
@@ -3051,6 +3311,10 @@ func _on_memento_art_input(event: InputEvent) -> void:
 ## the selected card is already in use).
 func _on_memento_action_pressed() -> void:
 	if not _open or _active_tab != 1 or _mementos.is_empty() or _memento_mode == "ascend" or _memento_mode == "art":
+		return
+	if _memento_mode == "detail" and _equipped_memento == "":
+		# ENTER / Space on the empty slot uses the slot, opening the picker.
+		_on_memento_use_pressed()
 		return
 	var id := get_selected_memento_id()
 	if id == "":

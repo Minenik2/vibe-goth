@@ -185,19 +185,26 @@ like *Zenless Zone Zero*: the new page fades in with a brief gold flash, the sta
   outline, ornament tint and glow follow the memento's rarity colour; switch-grid tiles use
   the same rarity outline.
 
-  The default view shows a single ornate rarity-tinted picture card centre-left beneath its
-  star row (no top prev / next arrows and no bottom thumbnail list), and a dark details panel on
-  the right: title, `Lv. x / Lv. x`, **Attributes** HP / ATK bonuses with a preview of the
-  resulting base values from `resource/player.tres`, **Motive Skill** description and flavor
-  quote, and an **In Use / Not in Use** indicator (no rarity text label, no rank diamonds and no
-  skill-name heading). At the **bottom right** sit a circular **Full Art** button with a
-  magnifying-glass icon (left of Switch), **Switch** and **Ascend**.
-  **Enter** / **Space** equips or unequips it. **Left-clicking** the card opens the Switch
+  The default view always shows the **currently equipped memento** (also on tab re-entry and
+  after closing the Switch or Full Art views). When nothing is equipped it instead shows the
+  reference **empty slot**: a silver-framed dark card centre-left with a central cross emblem
+  and the script signature **Silver palette**, a faded emblem and **Inactive** caption on the
+  right, and an ornate **Use** button at the **bottom right**; **Use**, **Enter**, **Space** or
+  clicking the empty card opens the Switch Motive picker. With a memento equipped the default
+  view shows an ornate rarity-tinted picture card centre-left beneath its star row (no top
+  prev / next arrows and no bottom thumbnail list), and a dark details panel on the right:
+  title, `Lv. x / Lv. x`, **Attributes** HP / ATK bonuses with a preview of the resulting base
+  values from `resource/player.tres`, **Motive Skill** description and flavor quote, and an
+  **In Use / Not in Use** indicator (no rarity text label, no rank diamonds and no skill-name
+  heading). At the **bottom right** sit a circular **Full Art** button with a magnifying-glass
+  icon (left of Switch), **Switch** and **Ascend**. **Enter** / **Space** equips or unequips
+  it; unequipping returns to the empty slot. **Left-clicking** the card opens the Switch
   Motive view. The circular **Full Art** button opens a full-overlay **full-art lightbox**
   showing the complete, uncropped illustration (inside a rarity-tinted frame); clicking
   anywhere or **Esc** closes it back to the detail view. The detail view does not
   cycle mementos with **W** / **S**; changing mementos happens only through the **Switch**
-  button's Switch Motive view.
+  button's Switch Motive view, and leaving Switch without choosing a new memento returns to
+  the currently equipped card.
 
   **Switch** opens the Switch Motive view: a scrollable 3-column grid of memento tiles (rarity
   stars above the art, rarity-coloured outline, level) on the left, the framed card with its
@@ -760,8 +767,13 @@ Combat constants live at the top of their scripts:
   `_memento_switch_root`, `_memento_ascend_root`, `_memento_art_root` with `_memento_art_card` /
   `_memento_art_picture` full-art lightbox, `_memento_card`, `RarityStars`
   (`_memento_stars`, `_memento_switch_stars`, `_memento_ascend_stars`, `_memento_grid_stars`),
-  `MagnifierIcon`, `MementoCardOrnament` with its rarity `frame_color`, `_memento_art_btn`,
-  `_memento_switch_btn`, `_memento_ascend_btn`,
+  `MagnifierIcon`, `MementoCardOrnament` with its rarity `frame_color` / `signature_text`,
+  `EmptyMementoArt` / `InactiveEmblem` / `NotificationDot` (empty slot drawing), the empty-slot
+  controls `_memento_empty_root`, `_memento_empty_card`, `_memento_empty_picture`,
+  `_memento_empty_card_ornament`, `_memento_empty_inactive`, `_memento_empty_inactive_label`,
+  `_memento_use_btn` (shown when `_equipped_memento == ""`, hiding `_memento_detail_stage`,
+  `_memento_detail_panel` and `_memento_detail_footer`), `_sync_memento_selection_to_equipped`,
+  `_memento_art_btn`, `_memento_switch_btn`, `_memento_ascend_btn`,
   `_memento_switch_action_btn`, `_memento_ascend_confirm_btn`, `set_equipped_memento`,
   `set_memento_ascensions`, `memento_equip_requested`, `memento_ascend_requested`) is built in the
   same script; its illustrations live in `assets/mementos/`.
@@ -1291,14 +1303,21 @@ godot.exe --headless --path . -- --startuptest
 # only full names + scores and simple hover explanations,
 # PlayerStats level 3 and ATK/HP/DEF/CRIT/Break Efficiency totals, ATK-scaled strike damage,
 # Basic Attack ABOUT copy / header, Mementos resource-driven full-screen gallery loaded from
-# resource/mementos/*.tres MementoData files (3 blue / 4 purple / 5 yellow rarity stars above a
-# rarity-tinted framed picture card, right-side details panel with title / Lv. line / Attributes
-# HP+ATK base bonuses / Motive Skill description / In Use status / bottom-right Switch + Ascend,
-# no rarity label, rank diamonds, skill-name heading, top arrows or bottom thumbnail list, and
-# W/S do not cycle the detail view so memento switching happens only through the Switch button;
-# rarity stars sit left-aligned directly above each framed picture; left-clicking the detail
-# card opens the Switch Motive view; the circular magnifying-glass Full Art button left of
-# Switch opens the uncropped full-art lightbox (click / Esc closes it)), ENTER equip / unequip
+# resource/mementos/*.tres MementoData files: with nothing equipped it shows the reference
+# empty slot (silver-framed dark card with central cross and Silver palette script, faded
+# Inactive emblem / caption on the right, bottom-right Use button that opens the Switch picker,
+# Enter / Space / card click opens it too) and hides the equipped card / details / footer; the
+# detail view always shows the currently equipped memento on return and tab re-entry, and
+# unequipping returns to the empty slot (when equipped: 3 blue / 4 purple / 5 yellow rarity
+# stars above a rarity-tinted framed picture card, right-side details panel with title / Lv.
+# line / Attributes HP+ATK base bonuses / Motive Skill description / In Use status /
+# bottom-right Full Art + Switch + Ascend, no rarity label, rank diamonds, skill-name heading,
+# top arrows or bottom thumbnail list, and W/S do not cycle the detail view so memento switching
+# happens only through the Switch button; rarity stars sit left-aligned directly above each
+# framed picture; left-clicking the detail card opens the Switch Motive view; the circular
+# magnifying-glass Full Art button left of Switch opens the uncropped full-art lightbox
+# (click / Esc closes it); Esc from Switch browsing another card returns to the equipped one),
+# ENTER equip / unequip
 # folding flat
 # bonuses into BASE ATK and BASE HP dynamically from resource/player.tres and refreshing the
 # Character stat strip, Switch view (3-column card grid + centre card + details, Equip / Switch /
@@ -1395,7 +1414,8 @@ godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=lock
 godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=startup
 
 # Character menu shots: each page after its camera rig and stance settle –
-# 60_character, 61_mementos, 61b_mementos_switch (Switch Motive grid/card/details),
+# 60_character, 61a_mementos_empty (reference empty slot before equipping), 61_mementos,
+# 61b_mementos_switch (Switch Motive grid/card/details),
 # 61c_mementos_ascend (Amplify / Ascend preview), 62_gear and 63_talents, plus 64_talents_detail
 # (passive medallion clicked, detail panel expanded on ABOUT) and
 # 65_talents_details (panel switched to DETAILS), then 66_talents_strike_about
@@ -1455,7 +1475,7 @@ dedicated camera in front of the coiled hunter), 72_ult_strike (the crimson-gold
 at impact) and 73_ult_cooldown (cooldown seconds on the gauge in the normal follow camera); it
 runs before the ending chapter switch and before the character-menu set.
 The `character_menu` set captures 60_character (relaxed stance, HP / ATK / DEF / CRIT RATE /
-CRIT DMG stat strip and three-attribute panel Strength / Erosion / Constitution), 61_mementos (resource-backed full-screen memento gallery with
+CRIT DMG stat strip and three-attribute panel Strength / Erosion / Constitution), 61a_mementos_empty (the reference empty memento slot with nothing equipped: silver-framed dark card with central cross emblem and Silver palette script, faded Inactive emblem and caption on the right, bottom-right Use button), 61_mementos (resource-backed full-screen memento gallery with
 The Hollow Moon (5 yellow stars left-aligned above the card, yellow card outline) equipped on the right-side Attributes / Motive Skill panel with the circular magnifying-glass Full Art button, Switch and Ascend buttons), 61d_mementos_fullart (full-art lightbox opened by the Full Art button: complete uncropped illustration in a yellow rarity frame above the dimmed backdrop), 61b_mementos_switch (Switch Motive view: 3-column rarity-starred card grid with blue / purple / yellow outlines, centre card, details panel), 61c_mementos_ascend (Amplify view with star row, level cap and HP / ATK next-ascension previews, Material Cost and blood-cost Ascend button), 62_gear (attire turn, panoply list), 63_talents (clean full-screen
 view with the hunter top-centre above the ornate curved four-medallion constellation),
 64_talents_detail (Last Shot medallion clicked: arc slid left, detail panel expanded on ABOUT),

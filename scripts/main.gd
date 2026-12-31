@@ -3073,8 +3073,9 @@ func _capture_character_menu_shots(dir: String) -> void:
 		# _process (PROCESS_MODE_ALWAYS) eases the camera and stance.
 		await get_tree().create_timer(1.25).timeout
 		if tab_index == 1:
-			# Show the reference's in-use state on the first memento, then
-			# return to the unequipped record for the remaining pages.
+			# Capture the reference empty slot first (nothing equipped), then
+			# show the in-use state on the first memento for the other views.
+			await _save_shot(dir, "61a_mementos_empty")
 			_on_memento_equip_requested("hollow_moon")
 			await get_tree().create_timer(0.35).timeout
 		await _save_shot(dir, str(plan[i][0]))
@@ -4564,6 +4565,81 @@ func _run_charactertest() -> void:
 				var m0_hp := m0.effective_hp(0)
 				var m0_atk := m0.effective_atk(0)
 				await _wait_frames(2)
+				# With no memento equipped the Mementos tab shows the reference
+				# empty slot (silver frame, cross emblem, Silver palette script,
+				# faded Inactive emblem, bottom-right Use button) instead of a
+				# memento card.
+				if _equipped_memento != "":
+					failures.append("character test expected no equipped memento before the Mementos checks (got '%s')" % _equipped_memento)
+				if character_menu._memento_empty_root == null or not character_menu._memento_empty_root.visible:
+					failures.append("Mementos tab did not show the empty memento slot when nothing is equipped")
+				if character_menu._memento_detail_stage == null or character_menu._memento_detail_stage.visible:
+					failures.append("Mementos tab showed a memento card while nothing is equipped")
+				if character_menu._memento_detail_panel == null or character_menu._memento_detail_panel.visible:
+					failures.append("Mementos tab showed the details panel while nothing is equipped")
+				if character_menu._memento_detail_footer == null or character_menu._memento_detail_footer.visible:
+					failures.append("Mementos tab showed the Full Art / Switch / Ascend footer while nothing is equipped")
+				if character_menu._memento_empty_card == null or not character_menu._memento_empty_card.is_visible_in_tree():
+					failures.append("empty memento slot has no visible silver-framed card")
+				if character_menu._memento_empty_picture == null:
+					failures.append("empty memento slot card has no cross-emblem placeholder art")
+				if character_menu._memento_empty_card_ornament == null or character_menu._memento_empty_card_ornament.signature_text != "Silver palette":
+					failures.append("empty memento slot is missing its 'Silver palette' script signature")
+				if character_menu._memento_empty_inactive == null or not character_menu._memento_empty_inactive.is_visible_in_tree() or character_menu._memento_empty_inactive_label == null or character_menu._memento_empty_inactive_label.text != "Inactive":
+					failures.append("empty memento slot is missing its Inactive caption / emblem")
+				if character_menu._memento_empty_inactive != null and character_menu._memento_empty_inactive.find_child("InactiveEmblem", true, false) == null:
+					failures.append("empty memento slot Inactive caption has no emblem")
+				if character_menu._memento_use_btn == null or not character_menu._memento_use_btn.is_visible_in_tree() or character_menu._memento_use_btn.text != "Use":
+					failures.append("empty memento slot is missing its Use button")
+				if character_menu._memento_use_btn != null:
+					var use_rect := character_menu._memento_use_btn.get_global_rect()
+					var detail_empty_rect := character_menu._memento_detail_root.get_global_rect()
+					if use_rect.position.x < detail_empty_rect.position.x + detail_empty_rect.size.x * 0.5 or use_rect.position.y < detail_empty_rect.position.y + detail_empty_rect.size.y * 0.75:
+						failures.append("empty memento Use button is not at the bottom right (button %s, root %s)" % [str(use_rect), str(detail_empty_rect)])
+				if character_menu._hint_label == null or not character_menu._hint_label.text.contains("USE"):
+					failures.append("empty memento slot hint does not mention USE (reads '%s')" % (character_menu._hint_label.text if character_menu._hint_label != null else "<null>"))
+				# Use opens the Switch Motive picker; ENTER equips m0 and Esc
+				# returns to the detail view showing the equipped memento.
+				if character_menu._memento_use_btn != null:
+					character_menu._memento_use_btn.pressed.emit()
+				await _wait_frames(1)
+				if character_menu.get_memento_mode() != "switch":
+					failures.append("empty memento Use button did not open the Switch Motive view (mode '%s')" % character_menu.get_memento_mode())
+				if character_menu._memento_switch_action_btn == null or character_menu._memento_switch_action_btn.text != "Equip":
+					failures.append("Switch action on the empty slot reads '%s' instead of Equip" % (character_menu._memento_switch_action_btn.text if character_menu._memento_switch_action_btn != null else "<null>"))
+				await _send_key(KEY_ENTER)
+				if _equipped_memento != m0_id:
+					failures.append("ENTER in Switch after Use did not equip %s (equipped '%s')" % [m0_id, _equipped_memento])
+				if character_menu.get_equipped_memento_id() != m0_id:
+					failures.append("character menu did not receive the equipped memento id (got '%s')" % character_menu.get_equipped_memento_id())
+				var expect_total_atk := res_atk + attr_atk_bonus + m0_atk
+				var expect_total_hp := res_hp + attr_hp_bonus + m0_hp
+				if absf(player.stats.base_atk - (res_atk + m0_atk)) > 0.001 or absf(player.stats.base_hp - (res_hp + m0_hp)) > 0.001:
+					failures.append("equipping %s set base ATK/HP to %.2f / %.2f instead of %.2f / %.2f" % [m0_id, player.stats.base_atk, player.stats.base_hp, res_atk + m0_atk, res_hp + m0_hp])
+				if absf(player.stats.atk - expect_total_atk) > 0.001 or absf(player.max_hp - expect_total_hp) > 0.001:
+					failures.append("equipping %s gave ATK %.2f / max HP %.2f instead of %.2f / %.2f" % [m0_id, player.stats.atk, player.max_hp, expect_total_atk, expect_total_hp])
+				if character_menu._stat_strip_labels.has("atk") and (character_menu._stat_strip_labels["atk"] as Label).text != "%d" % roundi(expect_total_atk):
+					failures.append("equipping %s did not refresh the Character stat strip ATK to %d (reads %s)" % [m0_id, roundi(expect_total_atk), (character_menu._stat_strip_labels["atk"] as Label).text])
+				if character_menu._stat_strip_labels.has("hp") and (character_menu._stat_strip_labels["hp"] as Label).text != "%d" % roundi(expect_total_hp):
+					failures.append("equipping %s did not refresh the Character stat strip HP to %d (reads %s)" % [m0_id, roundi(expect_total_hp), (character_menu._stat_strip_labels["hp"] as Label).text])
+				await _send_key(KEY_ESCAPE)
+				if character_menu.get_memento_mode() != "detail" or not character_menu.is_open():
+					failures.append("Esc after equipping from Switch did not return to the Mementos detail view (mode '%s')" % character_menu.get_memento_mode())
+				if character_menu._memento_empty_root == null or character_menu._memento_empty_root.visible:
+					failures.append("Mementos detail view kept the empty slot visible after equipping %s" % m0_id)
+				if character_menu._memento_detail_stage == null or not character_menu._memento_detail_stage.visible or character_menu._memento_detail_panel == null or not character_menu._memento_detail_panel.visible or character_menu._memento_detail_footer == null or not character_menu._memento_detail_footer.visible:
+					failures.append("Mementos detail view did not show the equipped memento card / details / footer after equipping %s" % m0_id)
+				if character_menu._memento_index != 0 or character_menu._memento_title == null or character_menu._memento_title.text != m0.display_name:
+					failures.append("Mementos detail view did not show the equipped memento %s on return" % m0_id)
+				if character_menu._memento_status_label == null or character_menu._memento_status_label.text != "In Use":
+					failures.append("equipped memento does not show In Use on the detail view")
+				# Leaving and re-entering the Mementos tab keeps showing the
+				# currently equipped memento.
+				character_menu.select_tab(2, true)
+				character_menu.select_tab(1, true)
+				await _wait_frames(1)
+				if character_menu.get_memento_mode() != "detail" or character_menu._memento_index != 0 or character_menu._memento_title == null or character_menu._memento_title.text != m0.display_name or character_menu._memento_empty_root == null or character_menu._memento_empty_root.visible:
+					failures.append("re-entering Mementos did not show the currently equipped memento %s" % m0_id)
 				if character_menu._memento_picture == null or character_menu._memento_picture.texture == null:
 					failures.append("Mementos card has no illustration texture")
 				if character_menu._memento_title == null or character_menu._memento_title.text != m0.display_name:
@@ -4631,8 +4707,8 @@ func _run_charactertest() -> void:
 				var expect_note := "Base HP %d → %d" % [roundi(res_hp), roundi(res_hp + m0_hp)]
 				if character_menu._memento_base_note == null or not character_menu._memento_base_note.text.contains(expect_note):
 					failures.append("Mementos base preview reads '%s' instead of containing '%s'" % [character_menu._memento_base_note.text if character_menu._memento_base_note != null else "<null>", expect_note])
-				if character_menu._memento_status_label == null or character_menu._memento_status_label.text != "Not in Use":
-					failures.append("Mementos status starts as '%s' instead of Not in Use" % (character_menu._memento_status_label.text if character_menu._memento_status_label != null else "<null>"))
+				if character_menu._memento_status_label == null or character_menu._memento_status_label.text != "In Use":
+					failures.append("Mementos status shows '%s' instead of In Use on the equipped memento" % (character_menu._memento_status_label.text if character_menu._memento_status_label != null else "<null>"))
 				# The detail view has no top arrows and no bottom memento list:
 				# switching between mementos happens only through the Switch button.
 				for removed_node_name in ["MementoPrev", "MementoNext", "MementoThumbs", "MementoRankRow"]:
@@ -4688,13 +4764,13 @@ func _run_charactertest() -> void:
 					failures.append("left-clicking the Mementos card did not open the Switch Motive view (mode '%s')" % character_menu.get_memento_mode())
 				if character_menu._memento_switch_root == null or not character_menu._memento_switch_root.visible or (character_menu._memento_detail_root != null and character_menu._memento_detail_root.visible):
 					failures.append("left-clicking the Mementos card did not replace the detail view with the Switch view")
-				if _equipped_memento != "":
-					failures.append("left-clicking the Mementos card equipped '%s' instead of opening the Switch view" % _equipped_memento)
+				if _equipped_memento != m0_id:
+					failures.append("left-clicking the Mementos card changed the equipped memento to '%s' instead of only opening the Switch view" % _equipped_memento)
 				await _send_key(KEY_ESCAPE)
 				if character_menu.get_memento_mode() != "detail" or not character_menu.is_open():
 					failures.append("Esc in the Switch view did not return to the Mementos detail view")
-				if _equipped_memento != "":
-					failures.append("Esc from the Switch view equipped '%s'" % _equipped_memento)
+				if _equipped_memento != m0_id:
+					failures.append("Esc from the Switch view changed the equipped memento to '%s'" % _equipped_memento)
 				# The circular magnifying-glass Full Art button sits left of Switch
 				# and opens the full-screen uncropped illustration lightbox.
 				if character_menu._memento_art_btn == null:
@@ -4716,7 +4792,7 @@ func _run_charactertest() -> void:
 					await _wait_frames(1)
 				if character_menu.get_memento_mode() != "art":
 					failures.append("Full Art button did not open the full-art view (mode '%s')" % character_menu.get_memento_mode())
-				if _equipped_memento != "":
+				if _equipped_memento != m0_id:
 					failures.append("Full Art button changed the equipped memento to '%s'" % _equipped_memento)
 				if character_menu._memento_art_root == null or not character_menu._memento_art_root.visible or (character_menu._memento_detail_root != null and character_menu._memento_detail_root.visible):
 					failures.append("full-art view did not replace the Mementos detail view")
@@ -4746,8 +4822,8 @@ func _run_charactertest() -> void:
 					failures.append("full-art view hint does not explain click / Esc closes it (reads '%s')" % (character_menu._hint_label.text if character_menu._hint_label != null else "<null>"))
 				# ENTER in the lightbox is swallowed and never equips the memento.
 				await _send_key(KEY_ENTER)
-				if character_menu.get_memento_mode() != "art" or _equipped_memento != "":
-					failures.append("ENTER in the full-art view equipped '%s' or left the full-art view" % _equipped_memento)
+				if character_menu.get_memento_mode() != "art" or _equipped_memento != m0_id:
+					failures.append("ENTER in the full-art view changed the equipped memento to '%s' or left the full-art view" % _equipped_memento)
 				# Clicking the artwork closes the lightbox back to the detail view.
 				var art_close_click := InputEventMouseButton.new()
 				art_close_click.button_index = MOUSE_BUTTON_LEFT
@@ -4756,7 +4832,7 @@ func _run_charactertest() -> void:
 				await _wait_frames(1)
 				if character_menu.get_memento_mode() != "detail" or not character_menu.is_open() or (character_menu._memento_art_root != null and character_menu._memento_art_root.visible):
 					failures.append("clicking the full-art view did not return to the Mementos detail view (mode '%s')" % character_menu.get_memento_mode())
-				if _equipped_memento != "":
+				if _equipped_memento != m0_id:
 					failures.append("closing the full-art view changed the equipped memento to '%s'" % _equipped_memento)
 				# Esc closes the full-art lightbox too (without closing the menu).
 				if character_menu._memento_art_btn != null:
@@ -4767,32 +4843,12 @@ func _run_charactertest() -> void:
 				await _send_key(KEY_ESCAPE)
 				if character_menu.get_memento_mode() != "detail" or not character_menu.is_open():
 					failures.append("Esc in the full-art view did not return to the Mementos detail view")
-				if _equipped_memento != "":
-					failures.append("Esc from the full-art view equipped '%s'" % _equipped_memento)
+				if _equipped_memento != m0_id:
+					failures.append("Esc from the full-art view changed the equipped memento to '%s'" % _equipped_memento)
 				var m1: MementoData = mementos[1]
 				var m1_id := m1.id
 				var m1_hp := m1.effective_hp(0)
 				var m1_atk := m1.effective_atk(0)
-				# ENTER equips the selected memento: its flat bonuses raise BASE
-				# ATK and BASE HP on top of resource/player.tres (not the total or
-				# the attribute bonuses, which stay in their own pool).
-				await _send_key(KEY_ENTER)
-				if _equipped_memento != m0_id:
-					failures.append("ENTER on Mementos did not equip %s (equipped '%s')" % [m0_id, _equipped_memento])
-				if character_menu.get_equipped_memento_id() != m0_id:
-					failures.append("character menu did not receive the equipped memento id (got '%s')" % character_menu.get_equipped_memento_id())
-				var expect_total_atk := res_atk + attr_atk_bonus + m0_atk
-				var expect_total_hp := res_hp + attr_hp_bonus + m0_hp
-				if absf(player.stats.base_atk - (res_atk + m0_atk)) > 0.001 or absf(player.stats.base_hp - (res_hp + m0_hp)) > 0.001:
-					failures.append("equipping %s set base ATK/HP to %.2f / %.2f instead of %.2f / %.2f" % [m0_id, player.stats.base_atk, player.stats.base_hp, res_atk + m0_atk, res_hp + m0_hp])
-				if absf(player.stats.atk - expect_total_atk) > 0.001 or absf(player.max_hp - expect_total_hp) > 0.001:
-					failures.append("equipping %s gave ATK %.2f / max HP %.2f instead of %.2f / %.2f" % [m0_id, player.stats.atk, player.max_hp, expect_total_atk, expect_total_hp])
-				if character_menu._memento_status_label == null or character_menu._memento_status_label.text != "In Use":
-					failures.append("equipped memento does not show In Use")
-				if character_menu._stat_strip_labels.has("atk") and (character_menu._stat_strip_labels["atk"] as Label).text != "%d" % roundi(expect_total_atk):
-					failures.append("equipping %s did not refresh the Character stat strip ATK to %d (reads %s)" % [m0_id, roundi(expect_total_atk), (character_menu._stat_strip_labels["atk"] as Label).text])
-				if character_menu._stat_strip_labels.has("hp") and (character_menu._stat_strip_labels["hp"] as Label).text != "%d" % roundi(expect_total_hp):
-					failures.append("equipping %s did not refresh the Character stat strip HP to %d (reads %s)" % [m0_id, roundi(expect_total_hp), (character_menu._stat_strip_labels["hp"] as Label).text])
 				# Left-clicking the now-equipped card opens Switch Motive without unequipping it.
 				character_menu._memento_card.gui_input.emit(card_click)
 				await _wait_frames(1)
@@ -4883,6 +4939,22 @@ func _run_charactertest() -> void:
 						failures.append("Switch selection did not re-tint the card outline for %s" % m1_id)
 				if character_menu._memento_switch_action_btn == null or character_menu._memento_switch_action_btn.text != "Switch":
 					failures.append("Switch action button reads '%s' on a non-equipped card while another is in use" % (character_menu._memento_switch_action_btn.text if character_menu._memento_switch_action_btn != null else "<null>"))
+				# Esc from Switch while merely browsing m1 returns to the detail
+				# view showing the currently equipped memento (m0), not m1.
+				await _send_key(KEY_ESCAPE)
+				if character_menu.get_memento_mode() != "detail" or character_menu._memento_index != 0 or _equipped_memento != m0_id:
+					failures.append("Esc from Switch browsing m1 did not return to equipped %s (mode '%s', index %d, equipped '%s')" % [m0_id, character_menu.get_memento_mode(), character_menu._memento_index, _equipped_memento])
+				if character_menu._memento_title == null or character_menu._memento_title.text != m0.display_name:
+					failures.append("detail view after browsing m1 shows '%s' instead of the equipped %s" % [(character_menu._memento_title.text if character_menu._memento_title != null else "<null>"), m0.display_name])
+				# Reopening Switch resumes on the equipped memento.
+				if character_menu._memento_switch_btn != null:
+					character_menu._memento_switch_btn.pressed.emit()
+				await _wait_frames(2)
+				if character_menu.get_memento_mode() != "switch" or character_menu._memento_index != 0 or character_menu._memento_switch_action_btn == null or character_menu._memento_switch_action_btn.text != "Unequip":
+					failures.append("reopening Switch did not resume on the equipped memento %s (mode '%s', index %d)" % [m0_id, character_menu.get_memento_mode(), character_menu._memento_index])
+				await _send_key(KEY_S)
+				if character_menu._memento_index != 1 or character_menu._memento_switch_action_btn == null or character_menu._memento_switch_action_btn.text != "Switch":
+					failures.append("Switch selection did not return to %s with a Switch action" % m1_id)
 				if character_menu._memento_switch_action_btn != null:
 					character_menu._memento_switch_action_btn.pressed.emit()
 				if _equipped_memento != m1_id:
@@ -5029,6 +5101,22 @@ func _run_charactertest() -> void:
 					failures.append("final unequip did not restore resource base ATK/HP and totals")
 				if character_menu._memento_status_label == null or character_menu._memento_status_label.text != "Not in Use":
 					failures.append("detail view did not return to Not in Use after unequip")
+				# Unequipping on the detail view returns to the reference empty
+				# slot; ENTER / Use opens the picker and Esc returns to it empty.
+				if character_menu._memento_empty_root == null or not character_menu._memento_empty_root.visible:
+					failures.append("detail view did not show the empty memento slot after unequipping")
+				if character_menu._memento_detail_stage == null or character_menu._memento_detail_stage.visible or character_menu._memento_detail_panel == null or character_menu._memento_detail_panel.visible or character_menu._memento_detail_footer == null or character_menu._memento_detail_footer.visible:
+					failures.append("detail view kept equipped memento widgets visible in the empty slot")
+				if character_menu._memento_use_btn == null or not character_menu._memento_use_btn.is_visible_in_tree():
+					failures.append("empty memento slot Use button is not visible after unequipping")
+				if character_menu._hint_label == null or not character_menu._hint_label.text.contains("USE"):
+					failures.append("empty memento slot hint does not mention USE after unequipping (reads '%s')" % (character_menu._hint_label.text if character_menu._hint_label != null else "<null>"))
+				await _send_key(KEY_ENTER)
+				if character_menu.get_memento_mode() != "switch" or _equipped_memento != "":
+					failures.append("ENTER on the empty memento slot did not open the Switch picker without equipping (mode '%s')" % character_menu.get_memento_mode())
+				await _send_key(KEY_ESCAPE)
+				if character_menu.get_memento_mode() != "detail" or not character_menu.is_open() or character_menu._memento_empty_root == null or not character_menu._memento_empty_root.visible:
+					failures.append("Esc from Switch after unequip did not return to the empty memento slot")
 				_blood = blood_before_memento_test
 				character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency)
 				await _wait_frames(1)
@@ -5332,7 +5420,7 @@ func _run_charactertest() -> void:
 	_restore_file_bytes(SaveSystem.SAVE_PATH, save_backup)
 	_restore_file_bytes(GameSettings.SETTINGS_PATH, settings_backup)
 	if failures.is_empty():
-		print("[charactertest] PASS - C opens the character menu over a paused world; Character shows live level, blood, offering cost, the HP / ATK / DEF / CRIT RATE / CRIT DMG stat strip and the three attributes (Strength / Erosion / Constitution) shown as full names + scores only, with simple hover explanations (Increases ATK / Increases CRIT Rate and Break Efficiency / Increases HP and DEF) and no modifiers or D&D subtitle, plus PlayerStats ATK/HP/DEF/CRIT totals; clicking the strip opens the stat sheet overlay with Base Stats (HP / ATK / DEF / CRIT Rate / CRIT DMG) and Advanced Stats (Break Efficiency only) with a circled i that toggles the break-meter explanation on click (never on hover), closed by Esc / close button / scrim; Mementos loads its cards from editable resource/mementos/*.tres MementoData resources and replaces the old weapon page with a full-screen illustrated, rarity-tinted framed picture card centre-left (3 blue / 4 purple / 5 yellow stars above the image, rarity-coloured outline) plus a right-side dark details panel (title, Lv. line, Attributes HP / ATK base bonuses with resource preview, Motive Skill description, In Use status and bottom-right Switch / Ascend buttons; no rarity label, rank diamonds or skill-name heading; no top arrows or bottom thumbnail list and W / S do not cycle the detail view, so switching happens only through the Switch button; the rarity stars sit left-aligned directly above each framed picture; left-clicking the card opens the Switch Motive view; a circular magnifying-glass Full Art button left of Switch opens a full-screen uncropped full-art lightbox with rarity-tinted frame, closed by click or Esc without changing the equipped memento), ENTER / Space equips or unequips, Switch opens the Switch Motive view (left 3-column card grid, centre card, right details, Equip / Switch / Unequip + Ascend, Esc back), Ascend opens the Amplify view (Amplify / Attune nav, card, rarity stars, level cap and HP / ATK next-ascension preview, Material Cost and blood-cost Ascend button that locks as Insufficient blood. / Ascension Complete) and spends banked blood to raise the ascension count, level cap and flat base bonuses, folding the memento's bonuses into the hunter's BASE ATK / HP dynamically from resource/player.tres while refreshing the live character record and restoring the editable base on unequip; the stage mirrors the PS2Post PSX filter (shader, tuning, F2 live toggle) on its own viewport while the menu stays crisp; D / buttons / 1-4 / A / arrows switch tabs and the 3D stage changes stance, sword visibility and eases to a new camera rig; Talents clears the left column, centres the zoomed-out camera above the hunter and curves the four ornate talent medallions (Hunter's Strike / Basic Attack, E skill, Q ultimate, last-shot passive) beneath him, with the detail panel showing Lv. and opening only on click, swapping ABOUT / DETAILS (Basic Attack explains the five strikes and Ammunition rules and DETAILS lists only the five strike DMG percentages), collapsing on re-click or background click, and W / S moving only the highlight; the character menu plays character_menu.ogg and restores the previous score on close, talent medallions play talent_hover.ogg / talent_hit.ogg on dedicated voices, Esc and C close cleanly, and title and pause screens block it")
+		print("[charactertest] PASS - C opens the character menu over a paused world; Character shows live level, blood, offering cost, the HP / ATK / DEF / CRIT RATE / CRIT DMG stat strip and the three attributes (Strength / Erosion / Constitution) shown as full names + scores only, with simple hover explanations (Increases ATK / Increases CRIT Rate and Break Efficiency / Increases HP and DEF) and no modifiers or D&D subtitle, plus PlayerStats ATK/HP/DEF/CRIT totals; clicking the strip opens the stat sheet overlay with Base Stats (HP / ATK / DEF / CRIT Rate / CRIT DMG) and Advanced Stats (Break Efficiency only) with a circled i that toggles the break-meter explanation on click (never on hover), closed by Esc / close button / scrim; Mementos loads its cards from editable resource/mementos/*.tres MementoData resources, shows the currently equipped memento on detail / return / tab re-entry, and with nothing equipped shows the reference empty slot (silver-framed blank card with central cross emblem and Silver palette script, faded Inactive emblem/caption on the right, bottom-right Use button that opens the Switch picker; ENTER / Use opens it too) instead of a memento card; when equipped it replaces the old weapon page with a full-screen illustrated, rarity-tinted framed picture card centre-left (3 blue / 4 purple / 5 yellow stars above the image, rarity-coloured outline) plus a right-side dark details panel (title, Lv. line, Attributes HP / ATK base bonuses with resource preview, Motive Skill description, In Use status and bottom-right Switch / Ascend buttons; no rarity label, rank diamonds or skill-name heading; no top arrows or bottom thumbnail list and W / S do not cycle the detail view, so switching happens only through the Switch button; the rarity stars sit left-aligned directly above each framed picture; left-clicking the card opens the Switch Motive view; a circular magnifying-glass Full Art button left of Switch opens a full-screen uncropped full-art lightbox with rarity-tinted frame, closed by click or Esc without changing the equipped memento), ENTER / Space equips or unequips, Switch opens the Switch Motive view (left 3-column card grid, centre card, right details, Equip / Switch / Unequip + Ascend, Esc back), Ascend opens the Amplify view (Amplify / Attune nav, card, rarity stars, level cap and HP / ATK next-ascension preview, Material Cost and blood-cost Ascend button that locks as Insufficient blood. / Ascension Complete) and spends banked blood to raise the ascension count, level cap and flat base bonuses, folding the memento's bonuses into the hunter's BASE ATK / HP dynamically from resource/player.tres while refreshing the live character record and restoring the editable base on unequip; the stage mirrors the PS2Post PSX filter (shader, tuning, F2 live toggle) on its own viewport while the menu stays crisp; D / buttons / 1-4 / A / arrows switch tabs and the 3D stage changes stance, sword visibility and eases to a new camera rig; Talents clears the left column, centres the zoomed-out camera above the hunter and curves the four ornate talent medallions (Hunter's Strike / Basic Attack, E skill, Q ultimate, last-shot passive) beneath him, with the detail panel showing Lv. and opening only on click, swapping ABOUT / DETAILS (Basic Attack explains the five strikes and Ammunition rules and DETAILS lists only the five strike DMG percentages), collapsing on re-click or background click, and W / S moving only the highlight; the character menu plays character_menu.ogg and restores the previous score on close, talent medallions play talent_hover.ogg / talent_hit.ogg on dedicated voices, Esc and C close cleanly, and title and pause screens block it")
 		await _quit_clean(0)
 	else:
 		for f in failures:
