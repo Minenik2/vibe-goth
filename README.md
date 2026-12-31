@@ -210,7 +210,9 @@ like *Zenless Zone Zero*: the new page fades in with a brief gold flash, the sta
   stars above the art, rarity-coloured outline, level) on the left, the framed card with its
   star row in the centre and the details panel on the right, with the dynamic **Equip / Switch /
   Unequip** action and **Ascend** at the bottom right; clicking a tile or **W** / **S** selects,
-  **Enter** applies, **Esc** returns to the detail view. **Ascend** opens the Amplify view:
+  **Enter** or the action button applies Equip / Switch / Unequip and takes the player back to
+  the Mementos detail view (showing the newly equipped memento, or the empty slot after
+  unequipping), while **Esc** returns without changing the equipped memento. **Ascend** opens the Amplify view:
   **Amplify** (active) / **Attune** nav on the left, framed card with its star row, level-cap
   preview (`Lv. x/max → Lv. x/max+10`), HP / ATK rows showing the next ascension (gold `▲`),
   **Material Cost** (Vesper Essence), the **Cost**
@@ -1316,7 +1318,9 @@ godot.exe --headless --path . -- --startuptest
 # happens only through the Switch button; rarity stars sit left-aligned directly above each
 # framed picture; left-clicking the detail card opens the Switch Motive view; the circular
 # magnifying-glass Full Art button left of Switch opens the uncropped full-art lightbox
-# (click / Esc closes it); Esc from Switch browsing another card returns to the equipped one),
+# (click / Esc closes it); Esc from Switch browsing another card returns to the equipped one;
+# Equip / Switch / Unequip from Switch returns to the detail view showing the newly equipped
+# memento or the empty slot after unequipping),
 # ENTER equip / unequip
 # folding flat
 # bonuses into BASE ATK and BASE HP dynamically from resource/player.tres and refreshing the

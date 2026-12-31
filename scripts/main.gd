@@ -4622,9 +4622,10 @@ func _run_charactertest() -> void:
 					failures.append("equipping %s did not refresh the Character stat strip ATK to %d (reads %s)" % [m0_id, roundi(expect_total_atk), (character_menu._stat_strip_labels["atk"] as Label).text])
 				if character_menu._stat_strip_labels.has("hp") and (character_menu._stat_strip_labels["hp"] as Label).text != "%d" % roundi(expect_total_hp):
 					failures.append("equipping %s did not refresh the Character stat strip HP to %d (reads %s)" % [m0_id, roundi(expect_total_hp), (character_menu._stat_strip_labels["hp"] as Label).text])
-				await _send_key(KEY_ESCAPE)
 				if character_menu.get_memento_mode() != "detail" or not character_menu.is_open():
-					failures.append("Esc after equipping from Switch did not return to the Mementos detail view (mode '%s')" % character_menu.get_memento_mode())
+					failures.append("equipping from Switch with ENTER did not return to the Mementos detail view (mode '%s')" % character_menu.get_memento_mode())
+				if character_menu._memento_switch_root != null and character_menu._memento_switch_root.visible:
+					failures.append("Switch view stayed visible after equipping with ENTER")
 				if character_menu._memento_empty_root == null or character_menu._memento_empty_root.visible:
 					failures.append("Mementos detail view kept the empty slot visible after equipping %s" % m0_id)
 				if character_menu._memento_detail_stage == null or not character_menu._memento_detail_stage.visible or character_menu._memento_detail_panel == null or not character_menu._memento_detail_panel.visible or character_menu._memento_detail_footer == null or not character_menu._memento_detail_footer.visible:
@@ -4961,35 +4962,57 @@ func _run_charactertest() -> void:
 					failures.append("Switch action did not equip %s (equipped '%s')" % [m1_id, _equipped_memento])
 				if absf(player.stats.base_atk - (res_atk + m1_atk)) > 0.001 or absf(player.stats.base_hp - (res_hp + m1_hp)) > 0.001:
 					failures.append("switching to %s produced base ATK/HP %.2f / %.2f instead of %.2f / %.2f" % [m1_id, player.stats.base_atk, player.stats.base_hp, res_atk + m1_atk, res_hp + m1_hp])
-				if character_menu.get_equipped_memento_id() != m1_id or character_menu._memento_switch_status_label == null or character_menu._memento_switch_status_label.text != "In Use":
-					failures.append("switching did not update the Switch view's equipped memento state")
-				if character_menu._memento_switch_action_btn == null or character_menu._memento_switch_action_btn.text != "Unequip":
-					failures.append("Switch action did not flip to Unequip for the newly equipped memento")
-				# Unequip: pressing action again clears the slot and restores the
-				# editable resource base values exactly.
+				# Switch takes the player back to the Mementos detail view, now
+				# showing the newly equipped memento.
+				if character_menu.get_memento_mode() != "detail" or not character_menu.is_open():
+					failures.append("Switch action did not return to the Mementos detail view (mode '%s')" % character_menu.get_memento_mode())
+				if character_menu._memento_switch_root != null and character_menu._memento_switch_root.visible:
+					failures.append("Switch view stayed visible after the Switch action")
+				if character_menu.get_equipped_memento_id() != m1_id or character_menu._memento_index != 1 or character_menu._memento_title == null or character_menu._memento_title.text != m1.display_name or character_menu._memento_status_label == null or character_menu._memento_status_label.text != "In Use":
+					failures.append("detail view after Switch action does not show the newly equipped memento %s" % m1_id)
+				if character_menu._memento_empty_root != null and character_menu._memento_empty_root.visible:
+					failures.append("detail view showed the empty slot after switching to %s" % m1_id)
+				# Unequip: reopening Switch, pressing Unequip clears the slot,
+				# restores the editable resource base values exactly and returns
+				# to the detail view's empty slot.
+				if character_menu._memento_switch_btn != null:
+					character_menu._memento_switch_btn.pressed.emit()
+				await _wait_frames(2)
+				if character_menu.get_memento_mode() != "switch" or character_menu._memento_index != 1 or character_menu._memento_switch_action_btn == null or character_menu._memento_switch_action_btn.text != "Unequip" or character_menu._memento_switch_status_label == null or character_menu._memento_switch_status_label.text != "In Use":
+					failures.append("reopening Switch after switching did not show %s as In Use with an Unequip action" % m1_id)
 				if character_menu._memento_switch_action_btn != null:
 					character_menu._memento_switch_action_btn.pressed.emit()
 				if _equipped_memento != "":
 					failures.append("Unequip did not clear the equipped memento (got '%s')" % _equipped_memento)
 				if absf(player.stats.base_atk - res_atk) > 0.001 or absf(player.stats.base_hp - res_hp) > 0.001 or absf(player.stats.atk - expect_atk_now) > 0.001 or absf(player.max_hp - (res_hp + attr_hp_bonus)) > 0.001:
 					failures.append("unequipping did not restore base ATK/HP and totals (base %.2f / %.2f, ATK %.2f, max HP %.2f)" % [player.stats.base_atk, player.stats.base_hp, player.stats.atk, player.max_hp])
-				if character_menu._memento_switch_action_btn == null or character_menu._memento_switch_action_btn.text != "Equip" or character_menu._memento_switch_status_label == null or character_menu._memento_switch_status_label.text != "Not in Use":
-					failures.append("unequipped memento did not return the Switch action to Equip / Not in Use")
+				if character_menu.get_memento_mode() != "detail" or not character_menu.is_open():
+					failures.append("Unequip action did not return to the Mementos detail view (mode '%s')" % character_menu.get_memento_mode())
+				if character_menu._memento_switch_root != null and character_menu._memento_switch_root.visible:
+					failures.append("Switch view stayed visible after the Unequip action")
+				if character_menu._memento_empty_root == null or not character_menu._memento_empty_root.visible or character_menu._memento_detail_stage == null or character_menu._memento_detail_stage.visible or character_menu._memento_detail_panel == null or character_menu._memento_detail_panel.visible or character_menu._memento_detail_footer == null or character_menu._memento_detail_footer.visible:
+					failures.append("detail view after Unequip action did not show the empty memento slot")
+				if character_menu._hint_label == null or not character_menu._hint_label.text.contains("USE"):
+					failures.append("empty memento slot hint does not mention USE after Switch Unequip (reads '%s')" % (character_menu._hint_label.text if character_menu._hint_label != null else "<null>"))
 				if character_menu._stat_strip_labels.has("atk") and (character_menu._stat_strip_labels["atk"] as Label).text != "%d" % roundi(expect_atk_now):
 					failures.append("unequipping did not restore the Character stat strip ATK to %d" % roundi(expect_atk_now))
-				# Back to the first card, equip via ENTER in Switch view, then Esc
-				# returns to the detail view (not closing the menu).
+				# Back to the first card through the empty slot's picker: ENTER
+				# opens Switch, S then W browses, and ENTER equips m0 and returns
+				# to the detail view showing it equipped.
+				await _send_key(KEY_ENTER)
+				if character_menu.get_memento_mode() != "switch" or character_menu._memento_switch_action_btn == null or character_menu._memento_switch_action_btn.text != "Equip":
+					failures.append("ENTER on the empty slot did not open the Switch view on an Equip action")
+				await _send_key(KEY_S)
 				await _send_key(KEY_W)
 				if character_menu._memento_index != 0:
 					failures.append("W in Switch view did not return to the first memento (index %d)" % character_menu._memento_index)
 				await _send_key(KEY_ENTER)
 				if _equipped_memento != m0_id:
 					failures.append("ENTER in Switch view did not equip %s (equipped '%s')" % [m0_id, _equipped_memento])
-				await _send_key(KEY_ESCAPE)
-				if character_menu.get_memento_mode() != "detail":
-					failures.append("Esc in Switch view did not return to the detail view (mode '%s')" % character_menu.get_memento_mode())
-				if not character_menu.is_open():
-					failures.append("Esc in Switch view closed the whole character menu")
+				if character_menu.get_memento_mode() != "detail" or not character_menu.is_open():
+					failures.append("ENTER in Switch view did not return to the Mementos detail view (mode '%s')" % character_menu.get_memento_mode())
+				if character_menu._memento_index != 0 or character_menu._memento_title == null or character_menu._memento_title.text != m0.display_name or character_menu._memento_status_label == null or character_menu._memento_status_label.text != "In Use":
+					failures.append("detail view after ENTER-equipping from Switch does not show %s In Use" % m0_id)
 				# Ascend button opens the reference-style Amplify screen with the
 				# level cap, HP / ATK preview arrows, material cost, banked blood
 				# cost and the blood-gated Ascend action.
@@ -5420,7 +5443,7 @@ func _run_charactertest() -> void:
 	_restore_file_bytes(SaveSystem.SAVE_PATH, save_backup)
 	_restore_file_bytes(GameSettings.SETTINGS_PATH, settings_backup)
 	if failures.is_empty():
-		print("[charactertest] PASS - C opens the character menu over a paused world; Character shows live level, blood, offering cost, the HP / ATK / DEF / CRIT RATE / CRIT DMG stat strip and the three attributes (Strength / Erosion / Constitution) shown as full names + scores only, with simple hover explanations (Increases ATK / Increases CRIT Rate and Break Efficiency / Increases HP and DEF) and no modifiers or D&D subtitle, plus PlayerStats ATK/HP/DEF/CRIT totals; clicking the strip opens the stat sheet overlay with Base Stats (HP / ATK / DEF / CRIT Rate / CRIT DMG) and Advanced Stats (Break Efficiency only) with a circled i that toggles the break-meter explanation on click (never on hover), closed by Esc / close button / scrim; Mementos loads its cards from editable resource/mementos/*.tres MementoData resources, shows the currently equipped memento on detail / return / tab re-entry, and with nothing equipped shows the reference empty slot (silver-framed blank card with central cross emblem and Silver palette script, faded Inactive emblem/caption on the right, bottom-right Use button that opens the Switch picker; ENTER / Use opens it too) instead of a memento card; when equipped it replaces the old weapon page with a full-screen illustrated, rarity-tinted framed picture card centre-left (3 blue / 4 purple / 5 yellow stars above the image, rarity-coloured outline) plus a right-side dark details panel (title, Lv. line, Attributes HP / ATK base bonuses with resource preview, Motive Skill description, In Use status and bottom-right Switch / Ascend buttons; no rarity label, rank diamonds or skill-name heading; no top arrows or bottom thumbnail list and W / S do not cycle the detail view, so switching happens only through the Switch button; the rarity stars sit left-aligned directly above each framed picture; left-clicking the card opens the Switch Motive view; a circular magnifying-glass Full Art button left of Switch opens a full-screen uncropped full-art lightbox with rarity-tinted frame, closed by click or Esc without changing the equipped memento), ENTER / Space equips or unequips, Switch opens the Switch Motive view (left 3-column card grid, centre card, right details, Equip / Switch / Unequip + Ascend, Esc back), Ascend opens the Amplify view (Amplify / Attune nav, card, rarity stars, level cap and HP / ATK next-ascension preview, Material Cost and blood-cost Ascend button that locks as Insufficient blood. / Ascension Complete) and spends banked blood to raise the ascension count, level cap and flat base bonuses, folding the memento's bonuses into the hunter's BASE ATK / HP dynamically from resource/player.tres while refreshing the live character record and restoring the editable base on unequip; the stage mirrors the PS2Post PSX filter (shader, tuning, F2 live toggle) on its own viewport while the menu stays crisp; D / buttons / 1-4 / A / arrows switch tabs and the 3D stage changes stance, sword visibility and eases to a new camera rig; Talents clears the left column, centres the zoomed-out camera above the hunter and curves the four ornate talent medallions (Hunter's Strike / Basic Attack, E skill, Q ultimate, last-shot passive) beneath him, with the detail panel showing Lv. and opening only on click, swapping ABOUT / DETAILS (Basic Attack explains the five strikes and Ammunition rules and DETAILS lists only the five strike DMG percentages), collapsing on re-click or background click, and W / S moving only the highlight; the character menu plays character_menu.ogg and restores the previous score on close, talent medallions play talent_hover.ogg / talent_hit.ogg on dedicated voices, Esc and C close cleanly, and title and pause screens block it")
+		print("[charactertest] PASS - C opens the character menu over a paused world; Character shows live level, blood, offering cost, the HP / ATK / DEF / CRIT RATE / CRIT DMG stat strip and the three attributes (Strength / Erosion / Constitution) shown as full names + scores only, with simple hover explanations (Increases ATK / Increases CRIT Rate and Break Efficiency / Increases HP and DEF) and no modifiers or D&D subtitle, plus PlayerStats ATK/HP/DEF/CRIT totals; clicking the strip opens the stat sheet overlay with Base Stats (HP / ATK / DEF / CRIT Rate / CRIT DMG) and Advanced Stats (Break Efficiency only) with a circled i that toggles the break-meter explanation on click (never on hover), closed by Esc / close button / scrim; Mementos loads its cards from editable resource/mementos/*.tres MementoData resources, shows the currently equipped memento on detail / return / tab re-entry, and with nothing equipped shows the reference empty slot (silver-framed blank card with central cross emblem and Silver palette script, faded Inactive emblem/caption on the right, bottom-right Use button that opens the Switch picker; ENTER / Use opens it too) instead of a memento card; when equipped it replaces the old weapon page with a full-screen illustrated, rarity-tinted framed picture card centre-left (3 blue / 4 purple / 5 yellow stars above the image, rarity-coloured outline) plus a right-side dark details panel (title, Lv. line, Attributes HP / ATK base bonuses with resource preview, Motive Skill description, In Use status and bottom-right Switch / Ascend buttons; no rarity label, rank diamonds or skill-name heading; no top arrows or bottom thumbnail list and W / S do not cycle the detail view, so switching happens only through the Switch button; the rarity stars sit left-aligned directly above each framed picture; left-clicking the card opens the Switch Motive view; a circular magnifying-glass Full Art button left of Switch opens a full-screen uncropped full-art lightbox with rarity-tinted frame, closed by click or Esc without changing the equipped memento), ENTER / Space equips or unequips, Switch opens the Switch Motive view (left 3-column card grid, centre card, right details, Equip / Switch / Unequip + Ascend; Equip / Switch / Unequip return to the Mementos detail view showing the newly equipped memento or the empty slot, Esc back), Ascend opens the Amplify view (Amplify / Attune nav, card, rarity stars, level cap and HP / ATK next-ascension preview, Material Cost and blood-cost Ascend button that locks as Insufficient blood. / Ascension Complete) and spends banked blood to raise the ascension count, level cap and flat base bonuses, folding the memento's bonuses into the hunter's BASE ATK / HP dynamically from resource/player.tres while refreshing the live character record and restoring the editable base on unequip; the stage mirrors the PS2Post PSX filter (shader, tuning, F2 live toggle) on its own viewport while the menu stays crisp; D / buttons / 1-4 / A / arrows switch tabs and the 3D stage changes stance, sword visibility and eases to a new camera rig; Talents clears the left column, centres the zoomed-out camera above the hunter and curves the four ornate talent medallions (Hunter's Strike / Basic Attack, E skill, Q ultimate, last-shot passive) beneath him, with the detail panel showing Lv. and opening only on click, swapping ABOUT / DETAILS (Basic Attack explains the five strikes and Ammunition rules and DETAILS lists only the five strike DMG percentages), collapsing on re-click or background click, and W / S moving only the highlight; the character menu plays character_menu.ogg and restores the previous score on close, talent medallions play talent_hover.ogg / talent_hit.ogg on dedicated voices, Esc and C close cleanly, and title and pause screens block it")
 		await _quit_clean(0)
 	else:
 		for f in failures:

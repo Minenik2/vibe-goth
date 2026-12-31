@@ -3324,6 +3324,11 @@ func _on_memento_action_pressed() -> void:
 		memento_equip_requested.emit("")
 	else:
 		memento_equip_requested.emit(id)
+	if _memento_mode == "switch":
+		# Equip / Switch / Unequip from the Switch Motive picker takes the
+		# player back to the Mementos detail view, which now shows the newly
+		# equipped memento (or the empty slot after unequipping).
+		_set_memento_mode("detail")
 
 
 ## Signals main.gd to spend banked blood and ascend the selected memento.
