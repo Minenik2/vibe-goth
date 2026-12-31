@@ -381,7 +381,8 @@ var _detail_require_button: Button
 
 # Mementos page: full-screen illustrated card gallery with three reference-style
 # views toggled by _memento_mode: "detail" (card + right panel + Switch / Ascend),
-# "switch" (Switch Motive grid + card + details) and "ascend" (Amplify preview).
+# "switch" (Switch Motive grid + card + details), "ascend" (Amplify preview) and
+# "art" (full-art lightbox opened by left-clicking the detail card).
 var _mementos: Array[MementoData] = []
 var _mementos_overlay: Control
 var _memento_detail_root: Control
@@ -400,6 +401,10 @@ var _memento_flavor: Label
 var _memento_status_label: Label
 var _memento_switch_btn: Button
 var _memento_ascend_btn: Button
+
+var _memento_art_root: Control
+var _memento_art_card: PanelContainer
+var _memento_art_picture: TextureRect
 
 var _memento_switch_root: Control
 var _memento_switch_panel: PanelContainer
@@ -726,7 +731,9 @@ func _refresh_hint() -> void:
 		_hint_label.text = ""
 	elif _active_tab == 1:
 		_hint_label.visible = true
-		if _memento_mode == "switch":
+		if _memento_mode == "art":
+			_hint_label.text = "CLICK / ESC  ·  CLOSE FULL ART"
+		elif _memento_mode == "switch":
 			_hint_label.text = "W / S  ·  SELECT MEMENTO        ENTER  ·  EQUIP / SWITCH / UNEQUIP        ESC  ·  BACK"
 		elif _memento_mode == "ascend":
 			_hint_label.text = "ENTER  ·  ASCEND        ESC  ·  BACK"
@@ -1939,12 +1946,15 @@ func _build_stat_sheet_row(key: String, row_label: String, icon_kind: String, ha
 #     rarity star row above it (no arrows or thumbnail strip), dark details
 #     panel right and two bottom-right buttons (Switch, Ascend). Memento
 #     selection happens only through the Switch button's Switch Motive view.
+#     Left-clicking the card opens the "art" lightbox instead of equipping.
 #   - "switch": Switch Motive screen with a scrollable 3-column card grid on the
 #     left, the framed card in the centre and the details panel on the right,
 #     plus Equip/Switch/Unequip and Ascend at the bottom right.
 #   - "ascend": Amplify screen with left Amplify/Attune nav, framed card, rarity
 #     stars, level cap and HP / ATK preview arrows, Material Cost and the
 #     Ascend action (blood cost).
+#   - "art": full-overlay lightbox showing the complete, uncropped memento
+#     illustration; left-click anywhere or Esc closes it back to "detail".
 # The tab-root page stays empty so the tab state machine keeps its
 # one-page-per-tab layout.
 
@@ -1986,6 +1996,7 @@ func _build_memento_framed_card(prefix: String, clickable: bool) -> Dictionary:
 	if clickable:
 		card.mouse_filter = Control.MOUSE_FILTER_STOP
 		card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		card.tooltip_text = "View full art"
 		card.gui_input.connect(_on_memento_card_input)
 	else:
 		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -2195,6 +2206,7 @@ func _build_mementos_overlay() -> void:
 	_build_memento_detail_view()
 	_build_memento_switch_view()
 	_build_memento_ascend_view()
+	_build_memento_art_view()
 	_apply_memento_mode_visibility()
 	_refresh_memento_views()
 
@@ -2606,6 +2618,53 @@ func _build_memento_ascend_view() -> void:
 	v.add_child(_memento_ascend_confirm_btn)
 
 
+func _build_memento_art_view() -> void:
+	_memento_art_root = _memento_root_control("MementoArtView")
+	_memento_art_root.mouse_filter = Control.MOUSE_FILTER_STOP
+	_memento_art_root.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_memento_art_root.gui_input.connect(_on_memento_art_input)
+
+	var backdrop := ColorRect.new()
+	backdrop.name = "MementoArtBackdrop"
+	backdrop.color = Color(0.008, 0.006, 0.014, 0.97)
+	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_memento_art_root.add_child(backdrop)
+
+	# The illustrations are 2.4:1; fit the whole uncropped picture inside the
+	# overlay above the dimmed backdrop.
+	var ratio := AspectRatioContainer.new()
+	ratio.name = "MementoArtRatio"
+	ratio.ratio = 2.4
+	ratio.stretch_mode = AspectRatioContainer.STRETCH_FIT
+	ratio.alignment_horizontal = AspectRatioContainer.ALIGNMENT_CENTER
+	ratio.alignment_vertical = AspectRatioContainer.ALIGNMENT_CENTER
+	ratio.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ratio.anchor_left = 0.025
+	ratio.anchor_top = 0.03
+	ratio.anchor_right = 0.975
+	ratio.anchor_bottom = 0.94
+	_memento_art_root.add_child(ratio)
+
+	var card := PanelContainer.new()
+	card.name = "MementoArtCard"
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_theme_stylebox_override("panel", _flat(Color(0.030, 0.030, 0.045, 0.99), Color(0.86, 0.88, 0.94, 0.96), 4, 2, 6, 6))
+	ratio.add_child(card)
+	_memento_art_card = card
+
+	var picture := TextureRect.new()
+	picture.name = "MementoArtPicture"
+	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	picture.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	picture.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	picture.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	card.add_child(picture)
+	_memento_art_picture = picture
+
+
 func _memento_ascend_stat_row(icon_kind: String, stat_name: String) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
@@ -2666,10 +2725,12 @@ func _apply_memento_mode_visibility() -> void:
 		_memento_switch_root.visible = _memento_mode == "switch"
 	if _memento_ascend_root != null:
 		_memento_ascend_root.visible = _memento_mode == "ascend"
+	if _memento_art_root != null:
+		_memento_art_root.visible = _memento_mode == "art"
 
 
 func _set_memento_mode(mode: String) -> void:
-	if mode != "detail" and mode != "switch" and mode != "ascend":
+	if mode != "detail" and mode != "switch" and mode != "ascend" and mode != "art":
 		mode = "detail"
 	_memento_mode = mode
 	_apply_memento_mode_visibility()
@@ -2710,6 +2771,10 @@ func _refresh_memento_views() -> void:
 	]
 	var level_text := "Lv. %d / Lv. %d" % [info.level, info.effective_max_level(ascensions)]
 
+	# --- Full-art lightbox ---
+	if _memento_art_picture != null:
+		_memento_art_picture.texture = tex
+	_style_memento_card_frame(_memento_art_card, null, rarity_color)
 	# --- Detail view ---
 	if _memento_picture != null:
 		_memento_picture.texture = tex
@@ -2892,13 +2957,32 @@ func _on_memento_card_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed \
 			and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
-		_on_memento_action_pressed()
+		_open_memento_fullart()
+
+
+## Opens the full-art lightbox for the selected memento: left-clicking the card
+## shows the complete, uncropped illustration instead of equipping / unequipping.
+func _open_memento_fullart() -> void:
+	if not _open or _active_tab != 1 or _memento_mode != "detail" or _mementos.is_empty():
+		return
+	_play_ui("play_ui_confirm")
+	_set_memento_mode("art")
+
+
+## Clicking anywhere in the full-art lightbox closes it back to the detail view.
+func _on_memento_art_input(event: InputEvent) -> void:
+	if not _open or _active_tab != 1 or _memento_mode != "art":
+		return
+	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed \
+			and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		_play_ui("play_ui_hover")
+		_set_memento_mode("detail")
 
 
 ## Signals main.gd to equip the selected memento (or clear the equip slot when
 ## the selected card is already in use).
 func _on_memento_action_pressed() -> void:
-	if not _open or _active_tab != 1 or _mementos.is_empty() or _memento_mode == "ascend":
+	if not _open or _active_tab != 1 or _mementos.is_empty() or _memento_mode == "ascend" or _memento_mode == "art":
 		return
 	var id := get_selected_memento_id()
 	if id == "":
@@ -3495,6 +3579,11 @@ func _input(event: InputEvent) -> void:
 	if event.is_action_pressed("character_menu") or code == KEY_ESCAPE or code == KEY_TAB:
 		get_viewport().set_input_as_handled()
 		close(false)
+		return
+	if _active_tab == 1 and _memento_mode == "art":
+		# The full-art lightbox is modal: other keys are swallowed so the
+		# memento cannot be equipped or switched while viewing the artwork.
+		get_viewport().set_input_as_handled()
 		return
 	match code:
 		KEY_LEFT, KEY_A:

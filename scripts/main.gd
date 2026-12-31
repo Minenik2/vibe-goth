@@ -3079,6 +3079,15 @@ func _capture_character_menu_shots(dir: String) -> void:
 			await get_tree().create_timer(0.35).timeout
 		await _save_shot(dir, str(plan[i][0]))
 		if tab_index == 1:
+			# 61d: left-clicking the card opens the uncropped full-art lightbox.
+			var art_shot_click := InputEventMouseButton.new()
+			art_shot_click.button_index = MOUSE_BUTTON_LEFT
+			art_shot_click.pressed = true
+			character_menu._memento_card.gui_input.emit(art_shot_click)
+			await _wait_frames(2)
+			await _save_shot(dir, "61d_mementos_fullart")
+			character_menu._set_memento_mode("detail")
+			await _wait_frames(1)
 			character_menu._on_memento_switch_pressed()
 			await _wait_frames(2)
 			await _save_shot(dir, "61b_mementos_switch")
@@ -4666,6 +4675,67 @@ func _run_charactertest() -> void:
 				await _send_key(KEY_W)
 				if character_menu._memento_index != 0:
 					failures.append("W on the Mementos detail view switched cards (index %d) instead of only using the Switch menu" % character_menu._memento_index)
+				# Left-clicking the memento card opens a full-art lightbox instead
+				# of equipping / unequipping it.
+				var art_open_click := InputEventMouseButton.new()
+				art_open_click.button_index = MOUSE_BUTTON_LEFT
+				art_open_click.pressed = true
+				character_menu._memento_card.gui_input.emit(art_open_click)
+				await _wait_frames(1)
+				if character_menu.get_memento_mode() != "art":
+					failures.append("left-clicking the Mementos card did not open the full-art view (mode '%s')" % character_menu.get_memento_mode())
+				if _equipped_memento != "":
+					failures.append("left-clicking the Mementos card equipped '%s' instead of only opening the full-art view" % _equipped_memento)
+				if character_menu._memento_art_root == null or not character_menu._memento_art_root.visible or (character_menu._memento_detail_root != null and character_menu._memento_detail_root.visible):
+					failures.append("full-art view did not replace the Mementos detail view")
+				if character_menu._memento_art_picture == null or character_menu._memento_picture == null or character_menu._memento_art_picture.texture == null or character_menu._memento_art_picture.texture != character_menu._memento_picture.texture:
+					failures.append("full-art view does not show the selected memento's illustration")
+				else:
+					if character_menu._memento_art_picture.stretch_mode != TextureRect.STRETCH_KEEP_ASPECT_CENTERED:
+						failures.append("full-art view crops the illustration instead of showing the whole artwork (stretch mode %d)" % character_menu._memento_art_picture.stretch_mode)
+					var art_tex_size: Vector2 = character_menu._memento_art_picture.texture.get_size()
+					if art_tex_size.x <= 0.0 or art_tex_size.y <= 0.0:
+						failures.append("full-art illustration has an empty texture")
+				if character_menu._memento_art_card == null:
+					failures.append("full-art view has no framed art card")
+				else:
+					var art_sb := character_menu._memento_art_card.get_theme_stylebox("panel") as StyleBoxFlat
+					if art_sb == null or not art_sb.border_color.is_equal_approx(m0_rarity_color.lightened(0.18)):
+						failures.append("full-art frame outline does not match %s's rarity" % m0_id)
+					if character_menu._memento_card != null and character_menu._memento_art_picture != null:
+						var art_card_rect := character_menu._memento_art_card.get_global_rect()
+						var art_pic_rect := character_menu._memento_art_picture.get_global_rect()
+						var detail_pic_rect := character_menu._memento_picture.get_global_rect()
+						if art_card_rect.size.x <= character_menu._memento_card.get_global_rect().size.x or art_pic_rect.size.x <= detail_pic_rect.size.x:
+							failures.append("full-art view is not larger than the detail card (art card %s, art picture %s, detail card %s)" % [str(art_card_rect), str(art_pic_rect), str(character_menu._memento_card.get_global_rect())])
+						if not character_menu._memento_art_root.get_global_rect().encloses(art_card_rect):
+							failures.append("full-art view spills outside the Mementos overlay (art view %s, card %s)" % [str(character_menu._memento_art_root.get_global_rect()), str(art_card_rect)])
+				if character_menu._hint_label == null or not character_menu._hint_label.text.contains("CLOSE FULL ART"):
+					failures.append("full-art view hint does not explain click / Esc closes it (reads '%s')" % (character_menu._hint_label.text if character_menu._hint_label != null else "<null>"))
+				# ENTER in the lightbox is swallowed and never equips the memento.
+				await _send_key(KEY_ENTER)
+				if character_menu.get_memento_mode() != "art" or _equipped_memento != "":
+					failures.append("ENTER in the full-art view equipped '%s' or left the full-art view" % _equipped_memento)
+				# Clicking the artwork closes the lightbox back to the detail view.
+				var art_close_click := InputEventMouseButton.new()
+				art_close_click.button_index = MOUSE_BUTTON_LEFT
+				art_close_click.pressed = true
+				character_menu._memento_art_root.gui_input.emit(art_close_click)
+				await _wait_frames(1)
+				if character_menu.get_memento_mode() != "detail" or not character_menu.is_open() or (character_menu._memento_art_root != null and character_menu._memento_art_root.visible):
+					failures.append("clicking the full-art view did not return to the Mementos detail view (mode '%s')" % character_menu.get_memento_mode())
+				if _equipped_memento != "":
+					failures.append("closing the full-art view changed the equipped memento to '%s'" % _equipped_memento)
+				# Esc closes the full-art lightbox too (without closing the menu).
+				character_menu._memento_card.gui_input.emit(art_open_click)
+				await _wait_frames(1)
+				if character_menu.get_memento_mode() != "art":
+					failures.append("second left-click on the Mementos card did not reopen the full-art view")
+				await _send_key(KEY_ESCAPE)
+				if character_menu.get_memento_mode() != "detail" or not character_menu.is_open():
+					failures.append("Esc in the full-art view did not return to the Mementos detail view")
+				if _equipped_memento != "":
+					failures.append("Esc from the full-art view equipped '%s'" % _equipped_memento)
 				var m1: MementoData = mementos[1]
 				var m1_id := m1.id
 				var m1_hp := m1.effective_hp(0)
@@ -4690,6 +4760,14 @@ func _run_charactertest() -> void:
 					failures.append("equipping %s did not refresh the Character stat strip ATK to %d (reads %s)" % [m0_id, roundi(expect_total_atk), (character_menu._stat_strip_labels["atk"] as Label).text])
 				if character_menu._stat_strip_labels.has("hp") and (character_menu._stat_strip_labels["hp"] as Label).text != "%d" % roundi(expect_total_hp):
 					failures.append("equipping %s did not refresh the Character stat strip HP to %d (reads %s)" % [m0_id, roundi(expect_total_hp), (character_menu._stat_strip_labels["hp"] as Label).text])
+				# Left-clicking the now-equipped card shows full art without unequipping it.
+				character_menu._memento_card.gui_input.emit(art_open_click)
+				await _wait_frames(1)
+				if character_menu.get_memento_mode() != "art" or _equipped_memento != m0_id:
+					failures.append("left-clicking the equipped memento did not open full art / changed equip (mode '%s', equipped '%s')" % [character_menu.get_memento_mode(), _equipped_memento])
+				await _send_key(KEY_ESCAPE)
+				if character_menu.get_memento_mode() != "detail" or _equipped_memento != m0_id:
+					failures.append("Esc from full art did not keep %s equipped on the detail view" % m0_id)
 				# Switch button opens the reference-style Switch Motive screen:
 				# left 3-column card grid, centre framed card, right details panel.
 				if character_menu._memento_switch_btn != null:
@@ -5213,7 +5291,7 @@ func _run_charactertest() -> void:
 	_restore_file_bytes(SaveSystem.SAVE_PATH, save_backup)
 	_restore_file_bytes(GameSettings.SETTINGS_PATH, settings_backup)
 	if failures.is_empty():
-		print("[charactertest] PASS - C opens the character menu over a paused world; Character shows live level, blood, offering cost, the HP / ATK / DEF / CRIT RATE / CRIT DMG stat strip and the three attributes (Strength / Erosion / Constitution) shown as full names + scores only, with simple hover explanations (Increases ATK / Increases CRIT Rate and Break Efficiency / Increases HP and DEF) and no modifiers or D&D subtitle, plus PlayerStats ATK/HP/DEF/CRIT totals; clicking the strip opens the stat sheet overlay with Base Stats (HP / ATK / DEF / CRIT Rate / CRIT DMG) and Advanced Stats (Break Efficiency only) with a circled i that toggles the break-meter explanation on click (never on hover), closed by Esc / close button / scrim; Mementos loads its cards from editable resource/mementos/*.tres MementoData resources and replaces the old weapon page with a full-screen illustrated, rarity-tinted framed picture card centre-left (3 blue / 4 purple / 5 yellow stars above the image, rarity-coloured outline) plus a right-side dark details panel (title, Lv. line, Attributes HP / ATK base bonuses with resource preview, Motive Skill description, In Use status and bottom-right Switch / Ascend buttons; no rarity label, rank diamonds or skill-name heading; no top arrows or bottom thumbnail list and W / S do not cycle the detail view, so switching happens only through the Switch button), ENTER / click equips, unequips or opens Ascend, Switch opens the Switch Motive view (left 3-column card grid, centre card, right details, Equip / Switch / Unequip + Ascend, Esc back), Ascend opens the Amplify view (Amplify / Attune nav, card, rarity stars, level cap and HP / ATK next-ascension preview, Material Cost and blood-cost Ascend button that locks as Insufficient blood. / Ascension Complete) and spends banked blood to raise the ascension count, level cap and flat base bonuses, folding the memento's bonuses into the hunter's BASE ATK / HP dynamically from resource/player.tres while refreshing the live character record and restoring the editable base on unequip; the stage mirrors the PS2Post PSX filter (shader, tuning, F2 live toggle) on its own viewport while the menu stays crisp; D / buttons / 1-4 / A / arrows switch tabs and the 3D stage changes stance, sword visibility and eases to a new camera rig; Talents clears the left column, centres the zoomed-out camera above the hunter and curves the four ornate talent medallions (Hunter's Strike / Basic Attack, E skill, Q ultimate, last-shot passive) beneath him, with the detail panel showing Lv. and opening only on click, swapping ABOUT / DETAILS (Basic Attack explains the five strikes and Ammunition rules and DETAILS lists only the five strike DMG percentages), collapsing on re-click or background click, and W / S moving only the highlight; the character menu plays character_menu.ogg and restores the previous score on close, talent medallions play talent_hover.ogg / talent_hit.ogg on dedicated voices, Esc and C close cleanly, and title and pause screens block it")
+		print("[charactertest] PASS - C opens the character menu over a paused world; Character shows live level, blood, offering cost, the HP / ATK / DEF / CRIT RATE / CRIT DMG stat strip and the three attributes (Strength / Erosion / Constitution) shown as full names + scores only, with simple hover explanations (Increases ATK / Increases CRIT Rate and Break Efficiency / Increases HP and DEF) and no modifiers or D&D subtitle, plus PlayerStats ATK/HP/DEF/CRIT totals; clicking the strip opens the stat sheet overlay with Base Stats (HP / ATK / DEF / CRIT Rate / CRIT DMG) and Advanced Stats (Break Efficiency only) with a circled i that toggles the break-meter explanation on click (never on hover), closed by Esc / close button / scrim; Mementos loads its cards from editable resource/mementos/*.tres MementoData resources and replaces the old weapon page with a full-screen illustrated, rarity-tinted framed picture card centre-left (3 blue / 4 purple / 5 yellow stars above the image, rarity-coloured outline) plus a right-side dark details panel (title, Lv. line, Attributes HP / ATK base bonuses with resource preview, Motive Skill description, In Use status and bottom-right Switch / Ascend buttons; no rarity label, rank diamonds or skill-name heading; no top arrows or bottom thumbnail list and W / S do not cycle the detail view, so switching happens only through the Switch button; left-clicking the card opens a full-screen uncropped full-art lightbox with rarity-tinted frame, closed by click or Esc without changing the equipped memento), ENTER / Space equips or unequips, Switch opens the Switch Motive view (left 3-column card grid, centre card, right details, Equip / Switch / Unequip + Ascend, Esc back), Ascend opens the Amplify view (Amplify / Attune nav, card, rarity stars, level cap and HP / ATK next-ascension preview, Material Cost and blood-cost Ascend button that locks as Insufficient blood. / Ascension Complete) and spends banked blood to raise the ascension count, level cap and flat base bonuses, folding the memento's bonuses into the hunter's BASE ATK / HP dynamically from resource/player.tres while refreshing the live character record and restoring the editable base on unequip; the stage mirrors the PS2Post PSX filter (shader, tuning, F2 live toggle) on its own viewport while the menu stays crisp; D / buttons / 1-4 / A / arrows switch tabs and the 3D stage changes stance, sword visibility and eases to a new camera rig; Talents clears the left column, centres the zoomed-out camera above the hunter and curves the four ornate talent medallions (Hunter's Strike / Basic Attack, E skill, Q ultimate, last-shot passive) beneath him, with the detail panel showing Lv. and opening only on click, swapping ABOUT / DETAILS (Basic Attack explains the five strikes and Ammunition rules and DETAILS lists only the five strike DMG percentages), collapsing on re-click or background click, and W / S moving only the highlight; the character menu plays character_menu.ogg and restores the previous score on close, talent medallions play talent_hover.ogg / talent_hit.ogg on dedicated voices, Esc and C close cleanly, and title and pause screens block it")
 		await _quit_clean(0)
 	else:
 		for f in failures:
