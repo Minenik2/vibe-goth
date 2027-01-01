@@ -809,6 +809,12 @@ func set_memento_bonus(atk_bonus: float, hp_bonus: float) -> void:
 	health_changed.emit(hp, stats.hp)
 
 
+## Sets the field-only Overworld Bonus ATK (memento passives / overworld
+## effects) without touching the permanent base or attribute ATK pools.
+func set_overworld_bonus_atk(value: float) -> void:
+	stats.set_overworld_bonus_atk(value)
+
+
 ## Base damage of a chain strike scaled by the hunter's current ATK.
 func strike_damage(step: int) -> float:
 	return strike_damage_at(stats.atk, step)

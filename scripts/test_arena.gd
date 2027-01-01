@@ -55,6 +55,8 @@ var _stats: Dictionary = {"str": 10, "erosion": 10, "con": 10}
 var _equipped_memento := ""
 var _memento_ascensions: Dictionary = {}
 var _memento_levels: Dictionary = {}
+## Field-only Overworld Bonus ATK (e.g. memento passives / overworld effects).
+var _overworld_bonus_atk := 0.0
 var _character_menu_restore_capture := true
 
 # --- Left-hand resources panel (add any amount of blood / essence, menu) ---
@@ -404,6 +406,17 @@ func _apply_player_stats() -> void:
 		player.set_attributes(_stats)
 		var bonus := _memento_bonus_for(_equipped_memento)
 		player.set_memento_bonus(bonus.x, bonus.y)
+		player.set_overworld_bonus_atk(_overworld_bonus_atk)
+
+
+## Sets the field-only Overworld Bonus ATK (e.g. from memento passives) and
+## immediately refreshes the hunter's live ATK, strikes and Character record.
+func set_overworld_bonus_atk(value: float) -> void:
+	_overworld_bonus_atk = maxf(0.0, value)
+	if is_instance_valid(player):
+		player.set_overworld_bonus_atk(_overworld_bonus_atk)
+	_refresh_character_menu_record()
+	_sync_combat_hud()
 
 
 func _build_spawner() -> void:
@@ -591,7 +604,7 @@ func _refresh_character_menu_record() -> void:
 		return
 	character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp,
 		player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg,
-		player.stats.break_efficiency)
+		player.stats.break_efficiency, player.stats.overworld_bonus_atk)
 
 
 ## Keeps the spawner readout, the resources panel and (when open) the Character
@@ -651,7 +664,7 @@ func _open_character_menu() -> void:
 	_sync_character_menu_mementos()
 	character_menu.open(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp,
 		player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg,
-		player.stats.break_efficiency)
+		player.stats.break_efficiency, player.stats.overworld_bonus_atk)
 
 
 func _on_character_menu_closed() -> void:

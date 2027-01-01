@@ -3,12 +3,15 @@ extends Resource
 ## The hunter's combat resource: soul level plus base and bonus pools for ATK,
 ## HP and DEF, CRIT Rate, CRIT DMG and Break Efficiency. The three totals are
 ## always base + bonus:
-##   ATK = base_atk + bonus_atk
+##   ATK = base_atk + bonus_atk + overworld_bonus_atk
 ##   HP  = base_hp  + bonus_hp   (the hunter's maximum vitality)
 ##   DEF = base_def + bonus_def
 ##   Break Efficiency = base_break_efficiency + bonus_break_efficiency
 ## Bonus pools are fed by the hunter's three D&D attributes: STR raises ATK,
 ## CON raises HP and DEF, and Erosion raises CRIT Rate and Break Efficiency.
+## `overworld_bonus_atk` is a separate field-only ATK bonus (for example from
+## memento passives or other overworld effects) and is shown as the Overworld
+## Bonus ATK breakdown in the Character stat sheet.
 ## CRIT DMG is carried here as the multiplier applied to a critical strike.
 ##
 ## Break Efficiency starts at 10 and multiplies how fast hunter hits fill an
@@ -52,6 +55,9 @@ const BREAK_GAIN_PER_DAMAGE := 1.0
 @export var level := 1
 @export var base_atk := REFERENCE_ATK
 @export var bonus_atk := 0.0
+## Field-only bonus ATK (memento passives / overworld effects), separate from
+## the STR attribute pool and added to the ATK total only while on the field.
+@export var overworld_bonus_atk := 0.0
 @export var base_hp := 100.0
 @export var bonus_hp := 0.0
 ## Resource base values saved before any equipped memento's bonus is folded into
@@ -66,10 +72,10 @@ var _resource_base_hp := -1.0
 @export var base_break_efficiency := BASE_BREAK_EFFICIENCY
 @export var bonus_break_efficiency := 0.0
 
-## Total ATK = base + bonus.
+## Total ATK = base + attribute bonus + overworld bonus.
 var atk: float:
 	get:
-		return base_atk + bonus_atk
+		return base_atk + bonus_atk + overworld_bonus_atk
 
 ## Total HP = base + bonus (maximum vitality).
 var hp: float:
@@ -120,6 +126,13 @@ func set_memento_bonus(atk_bonus: float, hp_bonus: float) -> void:
 	_capture_resource_base()
 	base_atk = _resource_base_atk + maxf(0.0, atk_bonus)
 	base_hp = _resource_base_hp + maxf(0.0, hp_bonus)
+
+
+## Sets the field-only Overworld Bonus ATK (e.g. memento passives / overworld
+## effects). It stacks on top of base ATK and the STR attribute bonus without
+## touching either permanent pool.
+func set_overworld_bonus_atk(value: float) -> void:
+	overworld_bonus_atk = maxf(0.0, value)
 
 
 ## Recomputes the bonus pools from the hunter's D&D attributes

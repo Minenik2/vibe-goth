@@ -612,6 +612,10 @@ var _stat_sheet_base_rows: Array[Dictionary] = []
 var _stat_sheet_advanced_rows: Array[Dictionary] = []
 var _stat_sheet_values: Dictionary = {}
 var _stat_sheet_bonus: Dictionary = {}
+# Expandable per-stat breakdown rows keyed by stat id: container / chevron / rows.
+var _stat_sheet_details: Dictionary = {}
+var _stat_sheet_expanded: Dictionary = {}
+var _stat_sheet_selected := 0
 var _break_efficiency_label: Label
 var _break_info_button: Button
 var _stat_sheet_tip: PanelContainer
@@ -919,7 +923,7 @@ func get_selected_memento_id() -> String:
 	return _mementos[_memento_index].id
 
 
-func open(level: int, blood: int, stats: Dictionary, cost: int, hp: float = -1.0, max_hp: float = -1.0, atk: float = -1.0, def_value: float = -1.0, crit_rate_value: float = -1.0, crit_dmg_value: float = -1.0, break_value: float = -1.0) -> void:
+func open(level: int, blood: int, stats: Dictionary, cost: int, hp: float = -1.0, max_hp: float = -1.0, atk: float = -1.0, def_value: float = -1.0, crit_rate_value: float = -1.0, crit_dmg_value: float = -1.0, break_value: float = -1.0, overworld_bonus_atk: float = -1.0) -> void:
 	_open = true
 	visible = true
 	if _viewport != null:
@@ -928,7 +932,7 @@ func open(level: int, blood: int, stats: Dictionary, cost: int, hp: float = -1.0
 	var equipped_idx := _equipped_memento_index()
 	_memento_index = equipped_idx if equipped_idx >= 0 else 0
 	_memento_mode = "detail"
-	refresh(level, blood, stats, cost, hp, max_hp, atk, def_value, crit_rate_value, crit_dmg_value, break_value)
+	refresh(level, blood, stats, cost, hp, max_hp, atk, def_value, crit_rate_value, crit_dmg_value, break_value, overworld_bonus_atk)
 	_selected_stat = 0
 	_paint_stat_rows()
 	_close_stat_sheet(true)
@@ -985,7 +989,7 @@ func get_active_tab_id() -> String:
 ## Refreshes the live record shown across the pages. Optional stat overrides
 ## let callers pass the hunter's live PlayerStats totals; when omitted they are
 ## derived from resource/player.tres plus the D&D attributes.
-func refresh(level: int, blood: int, stats: Dictionary, cost: int, hp: float = -1.0, max_hp: float = -1.0, atk: float = -1.0, def_value: float = -1.0, crit_rate_value: float = -1.0, crit_dmg_value: float = -1.0, break_value: float = -1.0) -> void:
+func refresh(level: int, blood: int, stats: Dictionary, cost: int, hp: float = -1.0, max_hp: float = -1.0, atk: float = -1.0, def_value: float = -1.0, crit_rate_value: float = -1.0, crit_dmg_value: float = -1.0, break_value: float = -1.0, overworld_bonus_atk: float = -1.0) -> void:
 	_level = maxi(1, level)
 	_blood = maxi(0, blood)
 	_stats = stats.duplicate()
@@ -1024,33 +1028,94 @@ func refresh(level: int, blood: int, stats: Dictionary, cost: int, hp: float = -
 	for key in summary_values:
 		if _stat_strip_labels.has(key):
 			(_stat_strip_labels[key] as Label).text = str(summary_values[key])
+	# Equipped memento bonus folded into BASE ATK / HP (separate from the level
+	# base from resource/player.tres) and the field-only Overworld Bonus ATK
+	# (e.g. memento passives) that stacks on top of the STR attribute bonus.
+	var memento_bonus := _equipped_memento_bonus()
+	var base_level_atk := ps.base_atk
+	var base_level_hp := ps.base_hp
+	var memento_atk := memento_bonus.x
+	var memento_hp := memento_bonus.y
+	var overworld_atk := overworld_bonus_atk
+	if overworld_atk < 0.0:
+		overworld_atk = maxf(0.0, _atk - base_level_atk - memento_atk - ps.bonus_atk)
+	var base_hp_value := base_level_hp + memento_hp
+	var base_atk_value := base_level_atk + memento_atk
+	var bonus_hp_value := ps.bonus_hp
+	var bonus_atk_total := ps.bonus_atk + overworld_atk
+	var bonus_def_value := ps.bonus_def
+	var bonus_crit_rate_value := ps.bonus_crit_rate
+	# Reference-style stat rows show the base value large and the bonus beside it:
+	# ATK = Base ATK (Base Level ATK + Base Memento ATK) + Bonus ATK
+	# (attribute bonus + Overworld Bonus ATK).
 	var sheet_values := {
-		"hp": str(roundi(_max_hp)),
-		"atk": str(roundi(_atk)),
-		"def": str(roundi(stat_def)),
-		"crit_rate": "%.1f%%" % (stat_crit_rate * 100.0),
-		"crit_dmg": "%.1f%%" % (stat_crit_dmg * 100.0),
+		"hp": str(roundi(base_hp_value)),
+		"atk": str(roundi(base_atk_value)),
+		"def": str(roundi(ps.base_def)),
+		"crit_rate": "%.1f%%" % (ps.base_crit_rate * 100.0),
+		"crit_dmg": "%.1f%%" % (ps.crit_dmg * 100.0),
 		"break": str(roundi(stat_break)),
 	}
 	for key in sheet_values:
 		if _stat_sheet_values.has(key):
 			(_stat_sheet_values[key] as Label).text = str(sheet_values[key])
 	var sheet_bonus := {
-		"hp": [ps.bonus_hp, roundi(ps.bonus_hp)],
-		"atk": [ps.bonus_atk, roundi(ps.bonus_atk)],
-		"def": [ps.bonus_def, roundi(ps.bonus_def)],
+		"hp": bonus_hp_value,
+		"atk": bonus_atk_total,
+		"def": bonus_def_value,
+		"crit_rate": bonus_crit_rate_value,
 	}
 	for key in sheet_bonus:
 		if _stat_sheet_bonus.has(key):
-			var entry: Array = sheet_bonus[key]
+			var bonus_value := float(sheet_bonus[key])
 			var bonus_label: Label = _stat_sheet_bonus[key]
-			var bonus_val := int(entry[1])
-			bonus_label.text = "+%d" % bonus_val
-			bonus_label.visible = float(entry[0]) > 0.0001
+			if key == "crit_rate":
+				bonus_label.text = "+%.1f%%" % (bonus_value * 100.0)
+			else:
+				bonus_label.text = "+%d" % roundi(bonus_value)
+			bonus_label.visible = bonus_value > 0.0001
+	_refresh_stat_sheet_breakdowns({
+		"hp": {
+			"base": base_hp_value,
+			"base_level_hp": base_level_hp,
+			"base_memento_hp": memento_hp,
+			"bonus": bonus_hp_value,
+		},
+		"atk": {
+			"base": base_atk_value,
+			"base_level_atk": base_level_atk,
+			"base_memento_atk": memento_atk,
+			"bonus": bonus_atk_total,
+			# The bonus the hunter actually gets on the field: attribute + field.
+			"overworld_bonus_atk": bonus_atk_total,
+		},
+		"def": {
+			"base": ps.base_def,
+			"bonus": bonus_def_value,
+		},
+		"crit_rate": {
+			"base": ps.base_crit_rate,
+			"bonus": bonus_crit_rate_value,
+		},
+		"crit_dmg": {
+			"base": ps.crit_dmg,
+		},
+	})
 	_paint_stat_rows()
 	_refresh_memento_views()
 	_refresh_talent_detail_costs()
 	_refresh_hint()
+
+
+## Effective HP / ATK bonus supplied by the currently equipped memento at its
+## menu level / ascension. Item may be empty or unknown, yielding (0, 0).
+func _equipped_memento_bonus() -> Vector2:
+	var memento := find_memento(_equipped_memento)
+	if memento == null:
+		return Vector2.ZERO
+	var ascensions := get_memento_ascension(memento.id)
+	var memento_level := get_memento_level(memento.id)
+	return Vector2(memento.effective_atk(ascensions, memento_level), memento.effective_hp(ascensions, memento_level))
 
 
 func _refresh_hint() -> void:
@@ -1058,7 +1123,7 @@ func _refresh_hint() -> void:
 		return
 	if _stat_sheet_open:
 		_hint_label.visible = true
-		_hint_label.text = "ESC / CLICK OUTSIDE  ·  CLOSE STAT SHEET"
+		_hint_label.text = "W / S  ·  SELECT STAT        →  ·  EXPAND        ←  ·  COLLAPSE        ESC  ·  CLOSE"
 		return
 	var close_key := GameSettings.binding_text_short("character_menu")
 	if close_key == "UNBOUND" or close_key == "":
@@ -2019,8 +2084,11 @@ func _open_stat_sheet() -> void:
 	if not _open or _stat_sheet == null or _stat_sheet_open:
 		return
 	_stat_sheet_open = true
+	_stat_sheet_selected = 0
+	_collapse_all_stat_sheet_rows()
 	_set_break_tip_visible(false)
 	_stat_sheet.visible = true
+	_paint_stat_sheet_selection()
 	_paint_stat_strip()
 	_refresh_hint()
 	_play_ui("play_ui_confirm")
@@ -2034,11 +2102,63 @@ func _close_stat_sheet(silent: bool = false) -> void:
 	_stat_sheet_open = false
 	_stat_sheet.visible = false
 	_set_break_tip_visible(false)
+	_paint_stat_sheet_selection()
 	_paint_stat_strip()
 	if was_open:
 		_refresh_hint()
 		if not silent:
 			_play_ui("play_ui_hover")
+
+
+## Highlights the stat row selected with W / S or the arrow keys; Right / Left
+## expands or collapses its breakdown (mouse users can click the chevron too).
+func _paint_stat_sheet_selection() -> void:
+	for i in range(_stat_sheet_base_rows.size()):
+		var row: Dictionary = _stat_sheet_base_rows[i]
+		if not row.has("panel"):
+			continue
+		var panel := row["panel"] as PanelContainer
+		if panel == null:
+			continue
+		var selected := _stat_sheet_open and i == _stat_sheet_selected
+		var bg := Color(0.060, 0.044, 0.058, 0.86)
+		var border := Color(0.45, 0.35, 0.30, 0.35)
+		if selected:
+			bg = Color(0.11, 0.062, 0.070, 0.94)
+			border = Color(0.95, 0.72, 0.46, 0.82)
+		panel.add_theme_stylebox_override("panel", _flat(bg, border, 1, 2, 14, 9))
+
+
+func _select_stat_sheet_row(index: int, silent: bool = false) -> void:
+	if _stat_sheet_base_rows.is_empty():
+		return
+	var count := _stat_sheet_base_rows.size()
+	var next := ((index % count) + count) % count
+	if next == _stat_sheet_selected:
+		return
+	_stat_sheet_selected = next
+	_paint_stat_sheet_selection()
+	if not silent:
+		_play_ui("play_ui_hover")
+
+
+func _stat_sheet_selected_key() -> String:
+	if _stat_sheet_selected < 0 or _stat_sheet_selected >= _stat_sheet_base_rows.size():
+		return ""
+	return str(_stat_sheet_base_rows[_stat_sheet_selected]["id"])
+
+
+## Clicking anywhere on a Base Stats row selects it for keyboard expansion.
+func _on_stat_sheet_row_gui_input(event: InputEvent, key: String) -> void:
+	if not _stat_sheet_open or not (event is InputEventMouseButton):
+		return
+	var mb := event as InputEventMouseButton
+	if mb.button_index != MOUSE_BUTTON_LEFT or not mb.pressed:
+		return
+	for i in range(_stat_sheet_base_rows.size()):
+		if str(_stat_sheet_base_rows[i]["id"]) == key:
+			_select_stat_sheet_row(i)
+			return
 
 
 func _on_stat_sheet_close_pressed() -> void:
@@ -2167,14 +2287,26 @@ func _build_stat_sheet() -> void:
 	_stat_sheet_base_rows.clear()
 	_stat_sheet_values.clear()
 	_stat_sheet_bonus.clear()
+	_stat_sheet_details.clear()
+	_stat_sheet_expanded.clear()
 	for info in STAT_SUMMARY:
 		var sid := str(info["id"])
 		var row := _build_stat_sheet_row(sid, str(info["sheet_label"]), str(info["icon"]), true, "")
 		v.add_child(row["panel"])
-		_stat_sheet_base_rows.append({"id": sid, "label": row["label"], "value": row["value"], "icon": row["icon"], "panel": row["panel"]})
+		var base_row := {"id": sid, "label": row["label"], "value": row["value"], "icon": row["icon"], "panel": row["panel"]}
+		if row.has("bonus"):
+			base_row["bonus"] = row["bonus"]
+		_stat_sheet_base_rows.append(base_row)
 		_stat_sheet_values[sid] = row["value"]
 		if row.has("bonus"):
 			_stat_sheet_bonus[sid] = row["bonus"]
+		if row.has("details"):
+			_stat_sheet_details[sid] = {
+				"container": row["details"],
+				"chev": row["chev"],
+				"rows": row["detail_rows"],
+			}
+			_stat_sheet_expanded[sid] = false
 
 	# Advanced Stats: Break Efficiency only, with circled info button + tooltip.
 	var adv_head := HBoxContainer.new()
@@ -2227,10 +2359,16 @@ func _build_stat_sheet_row(key: String, row_label: String, icon_kind: String, ha
 	panel.name = "StatSheetRow_%s" % key
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	panel.add_theme_stylebox_override("panel", _flat(Color(0.060, 0.044, 0.058, 0.86), Color(0.45, 0.35, 0.30, 0.35), 1, 2, 14, 9))
+	panel.gui_input.connect(_on_stat_sheet_row_gui_input.bind(key))
+	var stack := VBoxContainer.new()
+	stack.name = "RowStack"
+	stack.add_theme_constant_override("separation", 6)
+	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(stack)
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 12)
 	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_child(h)
+	stack.add_child(h)
 	var icon := StatIcon.new(icon_kind, C_GOLD)
 	icon.custom_minimum_size = Vector2(28, 28)
 	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -2271,17 +2409,167 @@ func _build_stat_sheet_row(key: String, row_label: String, icon_kind: String, ha
 	val.custom_minimum_size = Vector2(88, 0)
 	val.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(val)
+	var chev_btn: Button = null
 	if trailing != "info":
-		var chev := _label("›", f_body, 20, C_MUTED, 3, HORIZONTAL_ALIGNMENT_CENTER)
-		chev.custom_minimum_size = Vector2(18, 0)
-		chev.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		h.add_child(chev)
+		chev_btn = Button.new()
+		chev_btn.name = "StatSheetExpand_%s" % key
+		chev_btn.text = "▼"
+		chev_btn.focus_mode = Control.FOCUS_NONE
+		chev_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		chev_btn.mouse_filter = Control.MOUSE_FILTER_STOP
+		chev_btn.custom_minimum_size = Vector2(24, 26)
+		chev_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		chev_btn.tooltip_text = "Expand breakdown"
+		chev_btn.add_theme_font_override("font", f_body)
+		chev_btn.add_theme_font_size_override("font_size", 13)
+		chev_btn.add_theme_color_override("font_color", C_MUTED)
+		chev_btn.add_theme_color_override("font_hover_color", C_GOLD)
+		chev_btn.add_theme_color_override("font_pressed_color", C_IVORY)
+		chev_btn.add_theme_stylebox_override("normal", _flat(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 2, 2, 2))
+		chev_btn.add_theme_stylebox_override("hover", _flat(Color(0.14, 0.08, 0.08, 0.70), Color(0.86, 0.70, 0.48, 0.40), 1, 2, 2, 2))
+		chev_btn.add_theme_stylebox_override("pressed", _flat(Color(0.22, 0.09, 0.09, 0.90), Color(0.95, 0.76, 0.50, 0.80), 1, 2, 2, 2))
+		chev_btn.pressed.connect(_toggle_stat_sheet_row.bind(key))
+		h.add_child(chev_btn)
 	var out := {"panel": panel, "label": nm, "value": val, "icon": icon}
 	if bonus != null:
 		out["bonus"] = bonus
 	if info_btn != null:
 		out["info"] = info_btn
+	if chev_btn != null:
+		out["chev"] = chev_btn
+		var details := PanelContainer.new()
+		details.name = "StatSheetDetails_%s" % key
+		details.visible = false
+		details.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		details.add_theme_stylebox_override("panel", _flat(Color(0.028, 0.020, 0.032, 0.80), Color(0.45, 0.35, 0.30, 0.16), 1, 2, 10, 7))
+		var rows_v := VBoxContainer.new()
+		rows_v.name = "DetailsRows"
+		rows_v.add_theme_constant_override("separation", 1)
+		rows_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		details.add_child(rows_v)
+		var detail_rows: Dictionary = {}
+		for spec in _stat_sheet_detail_specs(key):
+			var drow := _build_stat_sheet_detail_row(key, spec)
+			rows_v.add_child(drow["row"])
+			detail_rows[str(spec["id"])] = {"label": drow["label"], "value": drow["value"]}
+		stack.add_child(details)
+		out["details"] = details
+		out["detail_rows"] = detail_rows
 	return out
+
+
+func _stat_sheet_detail_specs(key: String) -> Array:
+	match key:
+		"hp":
+			return [
+				{"id": "base", "label": "Base HP", "kind": "major"},
+				{"id": "base_level_hp", "label": "Base Level HP", "kind": "sub"},
+				{"id": "base_memento_hp", "label": "Base Memento HP", "kind": "sub"},
+				{"id": "bonus", "label": "Bonus HP", "kind": "bonus"},
+			]
+		"atk":
+			return [
+				{"id": "base", "label": "Base ATK", "kind": "major"},
+				{"id": "base_level_atk", "label": "Base Level ATK", "kind": "sub"},
+				{"id": "base_memento_atk", "label": "Base Memento ATK", "kind": "sub"},
+				{"id": "bonus", "label": "Bonus ATK", "kind": "bonus"},
+				{"id": "overworld_bonus_atk", "label": "Overworld Bonus ATK", "kind": "sub"},
+			]
+		"def":
+			return [
+				{"id": "base", "label": "Base DEF", "kind": "major"},
+				{"id": "bonus", "label": "Bonus DEF", "kind": "bonus"},
+			]
+		"crit_rate":
+			return [
+				{"id": "base", "label": "Base CRIT Rate", "kind": "major"},
+				{"id": "bonus", "label": "Bonus CRIT Rate", "kind": "bonus"},
+			]
+		"crit_dmg":
+			return [
+				{"id": "base", "label": "Base CRIT DMG", "kind": "major"},
+			]
+	return []
+
+
+func _build_stat_sheet_detail_row(stat_id: String, spec: Dictionary) -> Dictionary:
+	var row_id := str(spec["id"])
+	var kind := str(spec["kind"])
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 8)
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var holder: Control = line
+	if kind == "sub":
+		var margin := MarginContainer.new()
+		margin.add_theme_constant_override("margin_left", 14)
+		margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		margin.add_child(line)
+		holder = margin
+		var bullet := _label("•", f_body, 15, Color(0.72, 0.68, 0.70, 0.86), 3)
+		bullet.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		line.add_child(bullet)
+	var name_label := _label(str(spec["label"]), f_body, 15 if kind == "sub" else 17, C_IVORY if kind != "sub" else Color(0.80, 0.78, 0.80, 0.92), 3)
+	name_label.name = "StatDetailLabel_%s_%s" % [stat_id, row_id]
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line.add_child(name_label)
+	var value_label := _label("0", f_body, 15 if kind == "sub" else 17, C_GOLD if kind == "bonus" else C_IVORY, 3, HORIZONTAL_ALIGNMENT_RIGHT)
+	value_label.name = "StatDetailValue_%s_%s" % [stat_id, row_id]
+	value_label.custom_minimum_size = Vector2(88, 0)
+	value_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line.add_child(value_label)
+	return {"row": holder, "label": name_label, "value": value_label}
+
+
+func _toggle_stat_sheet_row(key: String) -> void:
+	if not _stat_sheet_details.has(key):
+		return
+	_set_stat_sheet_row_expanded(key, not bool(_stat_sheet_expanded.get(key, false)))
+
+
+func _set_stat_sheet_row_expanded(key: String, expanded: bool, silent: bool = false) -> void:
+	if not _stat_sheet_details.has(key):
+		return
+	# Accordion: opening one stat's breakdown collapses the other rows so the
+	# panel always stays within the screen.
+	if expanded:
+		for other in _stat_sheet_details:
+			if str(other) != key and bool(_stat_sheet_expanded.get(other, false)):
+				_set_stat_sheet_row_expanded(str(other), false, true)
+	_stat_sheet_expanded[key] = expanded
+	var detail: Dictionary = _stat_sheet_details[key]
+	if detail.has("container"):
+		(detail["container"] as Control).visible = expanded
+	if detail.has("chev"):
+		var chev := detail["chev"] as Button
+		chev.text = "▲" if expanded else "▼"
+		chev.tooltip_text = "Collapse breakdown" if expanded else "Expand breakdown"
+	if not silent:
+		_play_ui("play_ui_hover")
+
+
+func _collapse_all_stat_sheet_rows() -> void:
+	for key in _stat_sheet_details:
+		_set_stat_sheet_row_expanded(str(key), false, true)
+
+
+func _refresh_stat_sheet_breakdowns(breakdown: Dictionary) -> void:
+	for key in _stat_sheet_details:
+		if not breakdown.has(key):
+			continue
+		var values: Dictionary = breakdown[key]
+		var rows: Dictionary = _stat_sheet_details[key]["rows"]
+		for row_id in rows:
+			if not values.has(row_id):
+				continue
+			var value_label: Label = rows[row_id]["value"]
+			value_label.text = _format_stat_sheet_detail_value(str(key), float(values[row_id]))
+
+
+func _format_stat_sheet_detail_value(stat_id: String, value: float) -> String:
+	if stat_id == "crit_rate" or stat_id == "crit_dmg":
+		return "%.1f%%" % (value * 100.0)
+	return str(roundi(value))
 
 
 # ---- MEMENTOS page ----------------------------------------------------------
@@ -4192,10 +4480,26 @@ func _input(event: InputEvent) -> void:
 	var code := key.keycode if key.keycode != 0 else key.physical_keycode
 	if _stat_sheet_open:
 		# The stat sheet is modal: Esc / Tab / the character key close it first,
-		# and every other key press is swallowed so the page underneath stays put.
+		# W / S (or Up / Down) select a stat row and Right / Left (or D / A)
+		# expand / collapse its breakdown; Enter / Space toggles it too. Every
+		# other key is swallowed so the page underneath stays put.
 		get_viewport().set_input_as_handled()
 		if event.is_action_pressed("character_menu") or code == KEY_ESCAPE or code == KEY_TAB:
 			_close_stat_sheet(false)
+		else:
+			match code:
+				KEY_UP, KEY_W:
+					_select_stat_sheet_row(_stat_sheet_selected - 1)
+				KEY_DOWN, KEY_S:
+					_select_stat_sheet_row(_stat_sheet_selected + 1)
+				KEY_RIGHT, KEY_D:
+					_set_stat_sheet_row_expanded(_stat_sheet_selected_key(), true)
+				KEY_LEFT, KEY_A:
+					_set_stat_sheet_row_expanded(_stat_sheet_selected_key(), false)
+				KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
+					var selected_key := _stat_sheet_selected_key()
+					if selected_key != "":
+						_toggle_stat_sheet_row(selected_key)
 		return
 	if code == KEY_ESCAPE and _active_tab == 1 and _memento_mode != "detail":
 		get_viewport().set_input_as_handled()

@@ -144,9 +144,18 @@ like *Zenless Zone Zero*: the new page fades in with a brief gold flash, the sta
   live values: **HP**, **ATK**, **DEF**, **CRIT RATE** and **CRIT DMG**, followed by a `...`
   more button. Clicking the strip (or the button) opens the **stat sheet** overlay: a dark
   centered panel with **Base Stats** rows (HP, ATK, DEF, CRIT Rate, CRIT DMG — icon, label,
-  value and bonus from attributes) and an **Advanced Stats** section containing only
+  base value and bonus) and an **Advanced Stats** section containing only
   **Break Efficiency**, with a circled **i** button that reveals (and hides on a second click) the
-  explanation *"The higher the character's break efficiency, the faster you build up the enemy's stun bar."* The sheet closes
+  explanation *"The higher the character's break efficiency, the faster you build up the enemy's stun bar."* Each Base Stats row has a clickable **▼ / ▲** chevron; inside the sheet **W** / **S**
+  (or **Up** / **Down**) select a row and **Right** / **Left** (or **D** / **A**, or **Enter** /
+  **Space**) expand or collapse its breakdown. The **ATK** breakdown follows the reference hierarchy:
+  **Base ATK** is split into **Base Level ATK** (the editable `resource/player.tres` base) and
+  **Base Memento ATK** (the ATK increase from the currently equipped memento at its level /
+  ascension), while **Bonus ATK** shows the bonus on the field, with the indented
+  **Overworld Bonus ATK** row reporting the live field bonus including attributes and any
+  field-only / memento-passive ATK (`PlayerStats.overworld_bonus_atk`). **HP** likewise splits
+  into Base Level HP / Base Memento HP / Bonus HP, and DEF / CRIT Rate / CRIT DMG show their
+  base / bonus breakdowns. The sheet closes
   with Esc, its close button, or a click on the scrim (Esc closes the sheet first, leaving the
   character menu open). Below the strip, the **ATTRIBUTES** section lists the three attributes —
   **Strength**, **Erosion** and **Constitution** — each showing only its full name and score
@@ -154,8 +163,10 @@ like *Zenless Zone Zero*: the new page fades in with a brief gold flash, the sta
   clicking a row selects an attribute (highlighted with a gold bar) and its panel shows a
   simple explanation: *Increases ATK*, *Increases CRIT Rate and Break Efficiency*, or
   *Increases HP and DEF*. The attributes feed the
-  hunter's `PlayerStats` resource (`scripts/player_stats.gd`): **ATK = base + bonus**
-  (STR adds bonus ATK), **HP = base + bonus** (CON adds bonus HP, and HP is the hunter's
+  hunter's `PlayerStats` resource (`scripts/player_stats.gd`): **ATK = base + bonus + overworld
+  bonus** (STR adds attribute bonus ATK; `set_overworld_bonus_atk` adds field-only bonus ATK such
+  as memento passives, which raises live ATK, strike damage and the Overworld Bonus ATK row),
+  **HP = base + bonus** (CON adds bonus HP, and HP is the hunter's
   maximum vitality), **DEF = base + bonus** (CON adds bonus DEF; defense uses hyperbolic
   scaling - atk × (C / (C + DEF)), with C = 100 editable as `EnemyStats.DEFENSE_C` in
   `scripts/enemy_stats.gd`: DEF 0 takes full damage, DEF 100 halves it, and mitigation never
@@ -250,9 +261,12 @@ like *Zenless Zone Zero*: the new page fades in with a brief gold flash, the sta
   An equipped memento folds its level-scaled bonuses (`max_hp` / `max_atk` scaled down to its
   current level) into the hunter's **BASE ATK and BASE HP**
   (`PlayerStats.set_memento_bonus`, on top of the editable resource values and separate from
-  the STR / CON attribute bonus pools), immediately refreshing the Character stat strip and
-  rest-shrine Base Stats; switching replaces the bonus and unequipping restores the exact
-  resource base. The equipped id, per-memento Amplify levels / ascension counts and banked
+  the STR / CON attribute bonus pools), immediately refreshing the Character stat strip,
+  stat-sheet **Base Memento ATK / Base Memento HP** breakdown and rest-shrine Base Stats;
+  switching replaces the bonus and unequipping restores the exact resource base. Field-only
+  ATK from passives or overworld effects is carried by `PlayerStats.overworld_bonus_atk`
+  (`player.set_overworld_bonus_atk`, `main.set_overworld_bonus_atk`), cleared on chapter
+  transitions / loads and shown as **Overworld Bonus ATK** in the Character stat sheet. The equipped id, per-memento Amplify levels / ascension counts and banked
   Vesper Essence are stored in save slots (`equipped_memento`, `memento_levels`,
   `memento_ascensions`, `vesper_essence`) and reapplied on load, and clear on a fresh chapter
   transition; with no save override each memento uses the resource's current `level` / `ascension`
@@ -781,7 +795,9 @@ Combat constants live at the top of their scripts:
 - `scripts/character_menu.gd` – `TAB_RIGS` (per-tab showcase `pose`, camera `yaw` / `height` /
   `dist` / `fov` / `shift` / `focus_y` / `model_yaw`), `TABS`, `STATS` (attribute names and
   descriptions), `STAT_SUMMARY` (stat strip / Base Stats rows), `BREAK_EFFICIENCY_HELP` (the
-  Break Efficiency click-to-reveal explanation), `ATTACK_NOTES`, `MEMENTO_DIR` /
+  Break Efficiency click-to-reveal explanation), expandable stat-sheet breakdown rows
+  (`_stat_sheet_details` / `_stat_sheet_expanded`, chevron buttons and arrow-key selection
+  with Base Level ATK / Base Memento ATK / Overworld Bonus ATK), `ATTACK_NOTES`, `MEMENTO_DIR` /
   `load_mementos` / `find_memento` (loads `MementoData` resources from `resource/mementos/*.tres`
   sorted by `order`), `GEAR_ITEMS` and `TALENTS` (the four medallions in
   left-to-right arc order: Hunter's Strike, E Tell-Tale Shot, Q Walpurgisnacht, last-shot
@@ -1155,9 +1171,10 @@ scripts/
                        star row, level-cap and HP / ATK next previews, Material Cost only at
                        the cap, blood cost and blood-gated Amplify / Ascend button), attire and
                        the Talents overlay (full-screen arc + on-click slide-in detail panel)
-  player_stats.gd      PlayerStats: hunter combat resource - soul level, base / bonus ATK,
-                       HP, DEF, CRIT Rate, CRIT DMG and Break Efficiency, fed by STR / Erosion /
-                       CON; load_base() duplicates editable resource/player.tres for the hunter
+  player_stats.gd      PlayerStats: hunter combat resource - soul level, base / bonus /
+                       overworld-bonus ATK, HP, DEF, CRIT Rate, CRIT DMG and Break Efficiency,
+                       fed by STR / Erosion / CON (set_overworld_bonus_atk adds field-only ATK
+                       such as memento passives); load_base() duplicates editable resource/player.tres for the hunter
                        and menus; supplies the maximum vitality, five-hit ATK scaling and break
                        meter gain
   talent_arc.gd        TalentArc: procedural ink-wing crescent of four spiked-ring skill
@@ -1368,8 +1385,10 @@ godot.exe --headless --path . -- --startuptest
 # / 85 cost, hunter base stats mirror resource/player.tres, stat strip (HP/ATK
 # from the resource plus attribute bonuses, with default CRIT RATE 5.5% /
 # CRIT DMG 150.0%), clicking it opens the stat sheet with Base Stats rows and Advanced
-# Stats Break Efficiency 11 plus the click-toggled info explanation, closed by Esc / the
-# close button, three attribute rows Strength 12 / Erosion 11 / Constitution 10 with
+# Stats Break Efficiency 11 plus the click-toggled info explanation, expandable ▼/▲
+# breakdowns (Base Level ATK / Base Memento ATK / Overworld Bonus ATK via chevron and
+# arrow keys, with overworld field ATK feeding live ATK, strikes and the breakdown),
+# closed by Esc / the close button, three attribute rows Strength 12 / Erosion 11 / Constitution 10 with
 # only full names + scores and simple hover explanations,
 # PlayerStats level 3 and ATK/HP/DEF/CRIT/Break Efficiency totals, ATK-scaled strike damage,
 # Basic Attack ABOUT copy / header, Mementos resource-driven full-screen gallery loaded from
@@ -1563,8 +1582,10 @@ view with the hunter top-centre above the ornate curved four-medallion constella
 65_talents_details (the same panel on its DETAILS rank-effects tab), 66_talents_strike_about
 (Basic Attack expanded on its five-strike Ammunition rules), 67_talents_strike_details (Basic
 Attack DETAILS listing the five strike DMG percentages), 68_character_stat_sheet (the stat
-sheet overlay with Base Stats and Advanced Stats Break Efficiency) and 69_character_stat_sheet_tip
-(the same sheet with the Break Efficiency info-circle explanation clicked open); in the default
+sheet overlay with ATK breakdown expanded: Base Level ATK / Base Memento ATK / Overworld Bonus
+ATK, a memento equipped and sample field bonus applied, plus Advanced Stats Break Efficiency)
+and 69_character_stat_sheet_tip (the same sheet with the Break Efficiency info-circle
+explanation clicked open); in the default
 full run it is captured last because it pauses the tree while posing.
 The opening set (`startup`, or the split names `start_quote` / `start_cine`) captures
 46_start_quote (the full-screen Genesis 9:5 card), 47_start_arrival_wide (the high establishing

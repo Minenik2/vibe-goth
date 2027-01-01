@@ -148,6 +148,9 @@ var _memento_ascensions: Dictionary = {}
 var _memento_levels: Dictionary = {}
 ## Banked Vesper Essence: material required alongside blood for memento Ascension.
 var _vesper_essence := 0
+## Field-only Overworld Bonus ATK (e.g. memento passives / overworld effects),
+## applied on top of base + attribute ATK and shown in the Character stat sheet.
+var _overworld_bonus_atk := 0.0
 var _checkpoint_rested := false
 var _discovered_rest_sites: Array[String] = []
 var _last_rest_site := ""
@@ -666,6 +669,19 @@ func _apply_player_stats() -> void:
 		player.set_attributes(_stats)
 		var bonus := _memento_bonus_for(_equipped_memento)
 		player.set_memento_bonus(bonus.x, bonus.y)
+		player.set_overworld_bonus_atk(_overworld_bonus_atk)
+
+
+## Sets the field-only Overworld Bonus ATK (e.g. from memento passives) and
+## immediately refreshes the hunter's live ATK, strikes and Character record.
+func set_overworld_bonus_atk(value: float) -> void:
+	_overworld_bonus_atk = maxf(0.0, value)
+	if is_instance_valid(player):
+		player.set_overworld_bonus_atk(_overworld_bonus_atk)
+	_refresh_character_menu_record()
+	if is_instance_valid(rest_menu) and _rest_menu_open and is_instance_valid(player):
+		rest_menu.refresh(_level, _blood, _stats, _level_up_cost(), _rest_base_stats(), LEVEL_UP_COST_STEP)
+	_sync_combat_hud()
 
 
 ## Current ascension for `memento`: the saved per-memento override when one
@@ -779,7 +795,7 @@ func _refresh_character_menu_record() -> void:
 		return
 	character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp,
 		player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg,
-		player.stats.break_efficiency)
+		player.stats.break_efficiency, player.stats.overworld_bonus_atk)
 
 
 func _level_up_cost() -> int:
@@ -1014,7 +1030,7 @@ func _open_character_menu() -> void:
 	get_tree().paused = true
 	_apply_player_stats()
 	_sync_character_menu_mementos()
-	character_menu.open(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency)
+	character_menu.open(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency, player.stats.overworld_bonus_atk)
 
 
 func _close_character_menu_silent() -> void:
@@ -1907,6 +1923,7 @@ func _apply_save_snapshot(snapshot: Dictionary) -> void:
 	_memento_ascensions.clear()
 	_memento_levels.clear()
 	_vesper_essence = 0
+	_overworld_bonus_atk = 0.0
 	if desert_on:
 		var saved_memento := str(snapshot.get("equipped_memento", ""))
 		if saved_memento != "" and CharacterMenu.find_memento(saved_memento) != null:
@@ -2494,6 +2511,7 @@ func _enter_desert_world() -> void:
 	_memento_ascensions.clear()
 	_memento_levels.clear()
 	_vesper_essence = 0
+	_overworld_bonus_atk = 0.0
 	_apply_player_stats()
 	_checkpoint_rested = false
 	_discovered_rest_sites.clear()
@@ -3133,10 +3151,12 @@ func _capture_character_menu_shots(dir: String) -> void:
 	var saved_ascensions := _memento_ascensions.duplicate()
 	var saved_memento_levels := _memento_levels.duplicate()
 	var saved_essence := _vesper_essence
+	var saved_overworld_atk := _overworld_bonus_atk
 	_equipped_memento = ""
 	_memento_ascensions.clear()
 	_memento_levels.clear()
 	_vesper_essence = 0
+	_overworld_bonus_atk = 0.0
 	_level = 4
 	_blood = 118
 	_stats = {"str": 13, "erosion": 12, "con": 11}
@@ -3146,7 +3166,7 @@ func _capture_character_menu_shots(dir: String) -> void:
 	_close_rest_menu_silent()
 	_close_character_menu_silent()
 	get_tree().paused = false
-	character_menu.open(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency)
+	character_menu.open(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency, player.stats.overworld_bonus_atk)
 	get_tree().paused = true
 	var plan := [["60_character", 0], ["61_mementos", 1], ["62_gear", 2], ["63_talents", 3]]
 	for i in range(plan.size()):
@@ -3185,14 +3205,14 @@ func _capture_character_menu_shots(dir: String) -> void:
 			_vesper_essence = 1
 			_blood = 400
 			_sync_character_menu_mementos()
-			character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency)
+			character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency, player.stats.overworld_bonus_atk)
 			await _wait_frames(2)
 			await _save_shot(dir, "61e_mementos_ascend_max")
 			_memento_levels.clear()
 			_vesper_essence = 0
 			_blood = 118
 			_sync_character_menu_mementos()
-			character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency)
+			character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency, player.stats.overworld_bonus_atk)
 			character_menu._on_memento_back_pressed()
 			await _wait_frames(1)
 			_on_memento_equip_requested("")
@@ -3213,11 +3233,17 @@ func _capture_character_menu_shots(dir: String) -> void:
 	character_menu._set_detail_tab("details")
 	await get_tree().create_timer(0.25).timeout
 	await _save_shot(dir, "67_talents_strike_details")
-	# Character stat sheet overlay: Base Stats + Advanced Stats (Break Efficiency),
-	# then the same sheet with the explanation revealed by clicking the info circle.
+	# Character stat sheet overlay: Base Stats with the ATK breakdown expanded
+	# (Base Level ATK / Base Memento ATK / Overworld Bonus ATK) + Advanced Stats
+	# (Break Efficiency), then the same sheet with the explanation revealed by
+	# clicking the info circle. Equip a memento and apply a sample field bonus
+	# so every breakdown row is populated in the captures.
+	_on_memento_equip_requested("hollow_moon")
+	set_overworld_bonus_atk(9.0)
 	character_menu.select_tab(0, true)
 	await get_tree().create_timer(0.35).timeout
 	character_menu._open_stat_sheet()
+	character_menu._set_stat_sheet_row_expanded("atk", true, true)
 	await _wait_frames(2)
 	await _save_shot(dir, "68_character_stat_sheet")
 	character_menu._break_info_button.pressed.emit()
@@ -3233,6 +3259,7 @@ func _capture_character_menu_shots(dir: String) -> void:
 	_memento_ascensions = saved_ascensions
 	_memento_levels = saved_memento_levels
 	_vesper_essence = saved_essence
+	_overworld_bonus_atk = saved_overworld_atk
 	_apply_player_stats()
 	_sync_character_menu_mementos()
 	player.hp = saved_hp
@@ -4304,6 +4331,7 @@ func _run_charactertest() -> void:
 	menu.enabled = true
 	player.set_mouse_captured(false)
 	_equipped_memento = ""
+	_overworld_bonus_atk = 0.0
 	_apply_player_stats()
 	hud.skip_intro()
 	await _wait_frames(4)
@@ -4412,7 +4440,9 @@ func _run_charactertest() -> void:
 				else:
 					var base_ids := ["hp", "atk", "def", "crit_rate", "crit_dmg"]
 					var base_labels := ["HP", "ATK", "DEF", "CRIT Rate", "CRIT DMG"]
-					var base_values := ["%d" % roundi(res_hp), "%d" % roundi(expect_atk_now), "0", "5.5%", "150.0%"]
+					var base_values := ["%d" % roundi(res_hp), "%d" % roundi(res_atk), "0",
+						"%.1f%%" % (stats_res.base_crit_rate * 100.0),
+						"%.1f%%" % (stats_res.crit_dmg * 100.0)]
 					for bi in range(5):
 						var row: Dictionary = character_menu._stat_sheet_base_rows[bi]
 						if str(row["id"]) != base_ids[bi]:
@@ -4447,6 +4477,110 @@ func _run_charactertest() -> void:
 					character_menu._break_info_button.pressed.emit()
 					if character_menu._stat_sheet_tip != null and character_menu._stat_sheet_tip.visible:
 						failures.append("clicking the Break Efficiency info button again did not hide the explanation")
+				# Reference-style expandable stat rows: the arrow button (and the
+				# keyboard arrows inside the modal sheet) expand Base ATK into
+				# Base Level ATK / Base Memento ATK, and Bonus ATK into
+				# Overworld Bonus ATK.
+				if character_menu._stat_sheet_details.size() != 5:
+					failures.append("stat sheet built %d expandable stat rows instead of 5" % character_menu._stat_sheet_details.size())
+				else:
+					var atk_row: Dictionary = character_menu._stat_sheet_base_rows[1]
+					var live_field_bonus_atk := player.stats.bonus_atk + player.stats.overworld_bonus_atk
+					if atk_row.has("bonus") and (atk_row["bonus"] as Label).text != "+%d" % roundi(live_field_bonus_atk):
+						failures.append("stat sheet ATK row bonus reads '%s' instead of +%d from STR 12" % [(atk_row["bonus"] as Label).text, roundi(live_field_bonus_atk)])
+					if (atk_row["value"] as Label).text != "%d" % roundi(res_atk):
+						failures.append("stat sheet ATK row base reads '%s' instead of %d (base level + equipped memento)" % [(atk_row["value"] as Label).text, roundi(res_atk)])
+					var atk_chev := character_menu._stat_sheet_details["atk"]["chev"] as Button
+					var atk_details := character_menu._stat_sheet_details["atk"]["container"] as Control
+					var atk_detail_rows: Dictionary = character_menu._stat_sheet_details["atk"]["rows"]
+					if atk_chev == null or atk_chev.text != "▼" or atk_details == null or atk_details.visible:
+						failures.append("stat sheet ATK breakdown should start collapsed behind a down arrow")
+					else:
+						if atk_chev.tooltip_text != "Expand breakdown":
+							failures.append("stat sheet ATK arrow tooltip reads '%s' instead of Expand breakdown" % atk_chev.tooltip_text)
+						atk_chev.pressed.emit()
+						if not atk_details.visible or atk_chev.text != "▲":
+							failures.append("clicking the stat sheet ATK arrow did not expand its breakdown")
+						var expect_atk_detail_labels := {
+							"base": "Base ATK",
+							"base_level_atk": "Base Level ATK",
+							"base_memento_atk": "Base Memento ATK",
+							"bonus": "Bonus ATK",
+							"overworld_bonus_atk": "Overworld Bonus ATK",
+						}
+						for did in expect_atk_detail_labels:
+							if not atk_detail_rows.has(did):
+								failures.append("stat sheet ATK breakdown is missing the '%s' row" % did)
+							elif (atk_detail_rows[did]["label"] as Label).text != str(expect_atk_detail_labels[did]):
+								failures.append("stat sheet ATK breakdown row '%s' reads '%s' instead of '%s'" % [did, (atk_detail_rows[did]["label"] as Label).text, str(expect_atk_detail_labels[did])])
+						var expect_detail_values := {
+							"base": "%d" % roundi(res_atk),
+							"base_level_atk": "%d" % roundi(res_atk),
+							"base_memento_atk": "0",
+							"bonus": "%d" % roundi(live_field_bonus_atk),
+							"overworld_bonus_atk": "%d" % roundi(live_field_bonus_atk),
+						}
+						for did in expect_detail_values:
+							if not atk_detail_rows.has(did):
+								continue
+							if (atk_detail_rows[did]["value"] as Label).text != str(expect_detail_values[did]):
+								failures.append("stat sheet ATK breakdown '%s' reads '%s' instead of %s" % [did, (atk_detail_rows[did]["value"] as Label).text, str(expect_detail_values[did])])
+						# Keyboard arrows: Down selects the ATK row, Right expands,
+						# Left collapses and Enter toggles the selected row.
+						atk_chev.pressed.emit()
+						if atk_details.visible:
+							failures.append("clicking the stat sheet ATK arrow again did not collapse its breakdown")
+						if character_menu._stat_sheet_selected != 0:
+							failures.append("stat sheet opened with row %d selected instead of HP" % character_menu._stat_sheet_selected)
+						await _send_key(KEY_DOWN)
+						if character_menu._stat_sheet_selected != 1:
+							failures.append("Down arrow in the stat sheet selected row %d instead of ATK" % character_menu._stat_sheet_selected)
+						await _send_key(KEY_RIGHT)
+						if not atk_details.visible or atk_chev.text != "▲":
+							failures.append("Right arrow in the stat sheet did not expand the ATK breakdown")
+						await _send_key(KEY_LEFT)
+						if atk_details.visible or atk_chev.text != "▼":
+							failures.append("Left arrow in the stat sheet did not collapse the ATK breakdown")
+						await _send_key(KEY_ENTER)
+						if not atk_details.visible:
+							failures.append("Enter in the stat sheet did not toggle the selected ATK breakdown")
+						# Opening another stat's breakdown folds the previous one
+						# (accordion) so the sheet cannot overflow the screen.
+						var hp_details := character_menu._stat_sheet_details["hp"]["container"] as Control
+						await _send_key(KEY_UP)
+						await _send_key(KEY_RIGHT)
+						if not hp_details.visible or atk_details.visible:
+							failures.append("expanding HP breakdown did not collapse the open ATK breakdown (HP visible=%s, ATK visible=%s)" % [str(hp_details.visible), str(atk_details.visible)])
+						await _send_key(KEY_DOWN)
+						await _send_key(KEY_RIGHT)
+						if not atk_details.visible or hp_details.visible:
+							failures.append("expanding ATK breakdown did not collapse the open HP breakdown (ATK visible=%s, HP visible=%s)" % [str(atk_details.visible), str(hp_details.visible)])
+						# Overworld Bonus ATK is the bonus the hunter actually gets on
+						# the field (attributes plus field-only/memento-passive ATK):
+						# setting it raises live ATK and strikes, and the open stat
+						# sheet refreshes its Bonus ATK / Overworld Bonus ATK rows.
+						var atk_before_overworld := player.stats.atk
+						var strike_before_overworld := player.strike_damage(0)
+						set_overworld_bonus_atk(7.0)
+						if absf(player.stats.overworld_bonus_atk - 7.0) > 0.001:
+							failures.append("set_overworld_bonus_atk(7) left PlayerStats.overworld_bonus_atk at %.2f" % player.stats.overworld_bonus_atk)
+						if absf(player.stats.atk - (atk_before_overworld + 7.0)) > 0.001:
+							failures.append("Overworld Bonus ATK did not add 7 to live ATK (got %.2f instead of %.2f)" % [player.stats.atk, atk_before_overworld + 7.0])
+						if player.strike_damage(0) <= strike_before_overworld:
+							failures.append("Overworld Bonus ATK did not raise field strike damage (%.2f -> %.2f)" % [strike_before_overworld, player.strike_damage(0)])
+						var want_field_bonus := "%d" % roundi(player.stats.bonus_atk + player.stats.overworld_bonus_atk)
+						for did in ["bonus", "overworld_bonus_atk"]:
+							if atk_detail_rows.has(did) and (atk_detail_rows[did]["value"] as Label).text != want_field_bonus:
+								failures.append("stat sheet %s row reads '%s' instead of %s with +7 Overworld Bonus ATK" % [did, (atk_detail_rows[did]["value"] as Label).text, want_field_bonus])
+						if atk_row.has("bonus") and (atk_row["bonus"] as Label).text != "+%s" % want_field_bonus:
+							failures.append("stat sheet ATK row bonus reads '%s' instead of +%s with +7 Overworld Bonus ATK" % [(atk_row["bonus"] as Label).text, want_field_bonus])
+						if atk_detail_rows.has("base_level_atk") and (atk_detail_rows["base_level_atk"]["value"] as Label).text != "%d" % roundi(res_atk):
+							failures.append("Overworld Bonus ATK changed the Base Level ATK row")
+						set_overworld_bonus_atk(0.0)
+						if absf(player.stats.atk - atk_before_overworld) > 0.001:
+							failures.append("clearing Overworld Bonus ATK did not restore live ATK (got %.2f instead of %.2f)" % [player.stats.atk, atk_before_overworld])
+						if atk_detail_rows.has("overworld_bonus_atk") and (atk_detail_rows["overworld_bonus_atk"]["value"] as Label).text != "%d" % roundi(player.stats.bonus_atk):
+							failures.append("clearing Overworld Bonus ATK did not restore the field bonus row")
 			# Esc closes the stat sheet first, leaving the character menu open.
 			await _send_key(KEY_ESCAPE)
 			await _wait_frames(2)
@@ -4512,8 +4646,8 @@ func _run_charactertest() -> void:
 		if player.stats == null:
 			failures.append("hunter has no PlayerStats resource")
 		else:
-			if absf(player.stats.atk - (player.stats.base_atk + player.stats.bonus_atk)) > 0.001 or absf(player.stats.atk - expect_atk_now) > 0.001:
-				failures.append("ATK is %.2f (base %.2f + bonus %.2f) instead of %.2f + 2 from STR 12" % [player.stats.atk, player.stats.base_atk, player.stats.bonus_atk, res_atk])
+			if absf(player.stats.atk - (player.stats.base_atk + player.stats.bonus_atk + player.stats.overworld_bonus_atk)) > 0.001 or absf(player.stats.atk - expect_atk_now) > 0.001:
+				failures.append("ATK is %.2f (base %.2f + bonus %.2f + overworld %.2f) instead of %.2f + 2 from STR 12" % [player.stats.atk, player.stats.base_atk, player.stats.bonus_atk, player.stats.overworld_bonus_atk, res_atk])
 			if absf(player.stats.hp - (player.stats.base_hp + player.stats.bonus_hp)) > 0.001 or absf(player.stats.hp - res_hp) > 0.001 or absf(player.max_hp - res_hp) > 0.001:
 				failures.append("HP is %.2f (base %.2f + bonus %.2f), max_hp %.2f instead of %.2f + 0" % [player.stats.hp, player.stats.base_hp, player.stats.bonus_hp, player.max_hp, res_hp])
 			if absf(player.stats.def - (player.stats.base_def + player.stats.bonus_def)) > 0.001:
@@ -4774,6 +4908,40 @@ func _run_charactertest() -> void:
 					failures.append("equipping %s did not refresh the Character stat strip ATK to %d (reads %s)" % [m0_id, roundi(expect_total_atk), (character_menu._stat_strip_labels["atk"] as Label).text])
 				if character_menu._stat_strip_labels.has("hp") and (character_menu._stat_strip_labels["hp"] as Label).text != "%d" % roundi(expect_total_hp):
 					failures.append("equipping %s did not refresh the Character stat strip HP to %d (reads %s)" % [m0_id, roundi(expect_total_hp), (character_menu._stat_strip_labels["hp"] as Label).text])
+				# The stat sheet breakdown separates the equipped memento's ATK
+				# increase from Base Level ATK and reports the live field bonus.
+				if character_menu._stat_sheet_details.has("atk") and character_menu._stat_sheet_details.has("hp"):
+					var equipped_atk_rows: Dictionary = character_menu._stat_sheet_details["atk"]["rows"]
+					var equipped_atk_base := "%d" % roundi(res_atk + m0_atk)
+					var equipped_field_bonus := "%d" % roundi(player.stats.bonus_atk + player.stats.overworld_bonus_atk)
+					var equipped_atk_expect := {
+						"base": equipped_atk_base,
+						"base_level_atk": "%d" % roundi(res_atk),
+						"base_memento_atk": "%d" % roundi(m0_atk),
+						"bonus": equipped_field_bonus,
+						"overworld_bonus_atk": equipped_field_bonus,
+					}
+					for did in equipped_atk_expect:
+						if not equipped_atk_rows.has(did):
+							failures.append("equipped-memento stat sheet ATK breakdown is missing '%s'" % did)
+						elif (equipped_atk_rows[did]["value"] as Label).text != str(equipped_atk_expect[did]):
+							failures.append("equipped %s stat sheet ATK breakdown '%s' reads '%s' instead of %s" % [m0_id, did, (equipped_atk_rows[did]["value"] as Label).text, str(equipped_atk_expect[did])])
+					var equipped_hp_rows: Dictionary = character_menu._stat_sheet_details["hp"]["rows"]
+					var equipped_hp_expect := {
+						"base": "%d" % roundi(res_hp + m0_hp),
+						"base_level_hp": "%d" % roundi(res_hp),
+						"base_memento_hp": "%d" % roundi(m0_hp),
+					}
+					for did in equipped_hp_expect:
+						if not equipped_hp_rows.has(did):
+							failures.append("equipped-memento stat sheet HP breakdown is missing '%s'" % did)
+						elif (equipped_hp_rows[did]["value"] as Label).text != str(equipped_hp_expect[did]):
+							failures.append("equipped %s stat sheet HP breakdown '%s' reads '%s' instead of %s" % [m0_id, did, (equipped_hp_rows[did]["value"] as Label).text, str(equipped_hp_expect[did])])
+					var equipped_atk_base_row: Dictionary = character_menu._stat_sheet_base_rows[1]
+					if (equipped_atk_base_row["value"] as Label).text != equipped_atk_base:
+						failures.append("equipped %s stat sheet ATK base reads '%s' instead of %s" % [m0_id, (equipped_atk_base_row["value"] as Label).text, equipped_atk_base])
+					if equipped_atk_base_row.has("bonus") and (equipped_atk_base_row["bonus"] as Label).text != "+%s" % equipped_field_bonus:
+						failures.append("equipped %s stat sheet ATK bonus reads '%s' instead of +%s" % [m0_id, (equipped_atk_base_row["bonus"] as Label).text, equipped_field_bonus])
 				if character_menu.get_memento_mode() != "detail" or not character_menu.is_open():
 					failures.append("equipping from Switch with ENTER did not return to the Mementos detail view (mode '%s')" % character_menu.get_memento_mode())
 				if character_menu._memento_switch_root != null and character_menu._memento_switch_root.visible:
@@ -5223,7 +5391,7 @@ func _run_charactertest() -> void:
 				_memento_ascensions.clear()
 				_blood = maxi(0, amp_cost0 - 1)
 				_sync_character_menu_mementos()
-				character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency)
+				character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency, player.stats.overworld_bonus_atk)
 				if character_menu._memento_ascend_btn != null:
 					character_menu._memento_ascend_btn.pressed.emit()
 				await _wait_frames(2)
@@ -5291,7 +5459,7 @@ func _run_charactertest() -> void:
 				# Enough blood turns the confirm into an active Amplify button even
 				# with zero Vesper Essence; ENTER raises the level by one only.
 				_blood = amp_cost0 + 17
-				character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency)
+				character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency, player.stats.overworld_bonus_atk)
 				if character_menu._memento_ascend_confirm_btn == null or character_menu._memento_ascend_confirm_btn.disabled or character_menu._memento_ascend_confirm_btn.text != "Amplify":
 					failures.append("Amplify confirm did not become an active Amplify button with enough blood")
 				if character_menu._memento_ascend_diamonds != null and character_menu._memento_ascend_diamonds.blink_next:
@@ -5346,7 +5514,7 @@ func _run_charactertest() -> void:
 				var asc_cost0 := m0.ascend_cost_at(0)
 				var asc_mat0 := m0.ascend_material_cost_at(0)
 				_blood = asc_cost0 + 17
-				character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency)
+				character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency, player.stats.overworld_bonus_atk)
 				await _wait_frames(1)
 				if character_menu._memento_ascend_btn == null or character_menu._memento_ascend_btn.text != "Ascend":
 					failures.append("Detail action at the level cap reads '%s' instead of Ascend" % (character_menu._memento_ascend_btn.text if character_menu._memento_ascend_btn != null else "<null>"))
@@ -5389,7 +5557,7 @@ func _run_charactertest() -> void:
 				_vesper_essence = 0
 				_blood = asc_cost0 + 17
 				_sync_character_menu_mementos()
-				character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency)
+				character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency, player.stats.overworld_bonus_atk)
 				if character_menu._memento_ascend_confirm_btn == null or not character_menu._memento_ascend_confirm_btn.disabled or character_menu._memento_ascend_confirm_btn.text != "Insufficient materials.":
 					failures.append("Ascend confirm should read 'Insufficient materials.' with no Vesper Essence (disabled=%s text='%s')" % [str(character_menu._memento_ascend_confirm_btn.disabled if character_menu._memento_ascend_confirm_btn != null else "n/a"), character_menu._memento_ascend_confirm_btn.text if character_menu._memento_ascend_confirm_btn != null else "<null>"])
 				if character_menu._memento_ascend_diamonds == null or not character_menu._memento_ascend_diamonds.blink_next:
@@ -5398,7 +5566,7 @@ func _run_charactertest() -> void:
 				_vesper_essence = asc_mat0
 				_blood = maxi(0, asc_cost0 - 1)
 				_sync_character_menu_mementos()
-				character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency)
+				character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency, player.stats.overworld_bonus_atk)
 				if character_menu._memento_ascend_confirm_btn == null or not character_menu._memento_ascend_confirm_btn.disabled or character_menu._memento_ascend_confirm_btn.text != "Insufficient blood.":
 					failures.append("Ascend confirm should read 'Insufficient blood.' when materials are owned but blood is short")
 				if character_menu._memento_ascend_diamonds == null or not character_menu._memento_ascend_diamonds.blink_next:
@@ -5407,7 +5575,7 @@ func _run_charactertest() -> void:
 				# essence, raises ascension and expands the level cap.
 				_blood = asc_cost0 + 17
 				_sync_character_menu_mementos()
-				character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency)
+				character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency, player.stats.overworld_bonus_atk)
 				if character_menu._memento_ascend_material_count == null or not character_menu._memento_ascend_material_count.text.contains("Owned %d" % asc_mat0):
 					failures.append("Ascend material count did not show the owned %d Vesper Essence" % asc_mat0)
 				if character_menu._memento_ascend_confirm_btn == null or character_menu._memento_ascend_confirm_btn.disabled or character_menu._memento_ascend_confirm_btn.text != "Ascend":
@@ -5503,7 +5671,7 @@ func _run_charactertest() -> void:
 					failures.append("Switch Amplify button did not open the Amplify view on unequipped %s (mode '%s', selected '%s')" % [m1_id, character_menu.get_memento_mode(), character_menu.get_selected_memento_id()])
 				var m1_lvl_before := character_menu.get_memento_level(m1_id)
 				_blood = maxi(_blood, m1.amplify_cost_at(m1_lvl_before, 0))
-				character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency)
+				character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency, player.stats.overworld_bonus_atk)
 				if character_menu._memento_ascend_confirm_btn != null:
 					character_menu._memento_ascend_confirm_btn.pressed.emit()
 				await _wait_frames(1)
@@ -5556,7 +5724,7 @@ func _run_charactertest() -> void:
 				if character_menu.get_memento_mode() != "detail" or not character_menu.is_open() or character_menu._memento_empty_root == null or not character_menu._memento_empty_root.visible:
 					failures.append("Esc from Switch after unequip did not return to the empty memento slot")
 				_blood = blood_before_memento_test
-				character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency)
+				character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency, player.stats.overworld_bonus_atk)
 				await _wait_frames(1)
 
 			await get_tree().create_timer(0.85).timeout
@@ -5858,7 +6026,7 @@ func _run_charactertest() -> void:
 	_restore_file_bytes(SaveSystem.SAVE_PATH, save_backup)
 	_restore_file_bytes(GameSettings.SETTINGS_PATH, settings_backup)
 	if failures.is_empty():
-		print("[charactertest] PASS - C opens the character menu over a paused world; Character shows live level, blood, offering cost, the HP / ATK / DEF / CRIT RATE / CRIT DMG stat strip and the three attributes (Strength / Erosion / Constitution) shown as full names + scores only, with simple hover explanations (Increases ATK / Increases CRIT Rate and Break Efficiency / Increases HP and DEF) and no modifiers or D&D subtitle, plus PlayerStats ATK/HP/DEF/CRIT totals; clicking the strip opens the stat sheet overlay with Base Stats (HP / ATK / DEF / CRIT Rate / CRIT DMG) and Advanced Stats (Break Efficiency only) with a circled i that toggles the break-meter explanation on click (never on hover), closed by Esc / close button / scrim; Mementos loads its cards from editable resource/mementos/*.tres MementoData resources (all level 1, current ascension 0, max ascension 6, level cap 20 at ascension 0 rising by 10 per ascension), shows the currently equipped memento on detail / return / tab re-entry, and with nothing equipped shows the reference empty slot (silver-framed blank card with central cross emblem and Silver palette script, faded Inactive emblem/caption on the right, bottom-right Use button that opens the Switch picker; ENTER / Use opens it too) instead of a memento card; when equipped it replaces the old weapon page with a full-screen illustrated, rarity-tinted framed picture card centre-left (3 blue / 4 purple / 5 yellow stars above the image, rarity-coloured outline) plus a right-side dark details panel (title, 6-diamond ascension row below the title with one gold diamond lit per ascension point, Lv. line showing 20 + 10 per ascension max level, Attributes HP / ATK base bonuses with resource preview, Motive Skill description, In Use status and bottom-right Switch / Amplify buttons (flipping to Ascend at the level cap); no rarity label or skill-name heading; no top arrows or bottom thumbnail list and W / S do not cycle the detail view, so switching happens only through the Switch button; the rarity stars sit left-aligned directly above each framed picture; left-clicking the card opens the Switch Motive view; a circular magnifying-glass Full Art button left of Switch opens a full-screen uncropped full-art lightbox with rarity-tinted frame, closed by click or Esc without changing the equipped memento), ENTER / Space equips or unequips, Switch opens the Switch Motive view (left 3-column card grid, centre card, right details, Equip / Switch / Unequip + Amplify / Ascend; Equip / Switch / Unequip return to the Mementos detail view showing the newly equipped memento or the empty slot, Esc back), Amplify / Ascend opens the progression view (Amplify / Attune nav, card, rarity stars, level cap and HP / ATK next previews; below the level cap Material Cost is hidden and the header / detail / Switch / confirm action reads Amplify, ENTER spends banked blood only to raise the level and flat base bonuses; at the level cap the view flips to Ascend with the Material Cost panel naming Vesper Essence and owned count, Insufficient materials. / Insufficient blood. locks and an Enter spends both blood and Vesper Essence to raise the ascension count, level cap and flat base bonuses, then returns to Amplify below the new cap; Ascension Complete lock at max ascension 6 + Lv. 80; zero Essence never blocks Amplify and short Essence blocks Ascend until owned; banks Vesper Essence from husk absorption and round-trips memento_levels / memento_ascensions / vesper_essence through saves), folding the memento's bonuses into the hunter's BASE ATK / HP dynamically from resource/player.tres while refreshing the live character record and restoring the editable base on unequip; the stage mirrors the PS2Post PSX filter (shader, tuning, F2 live toggle) on its own viewport while the menu stays crisp; D / buttons / 1-4 / A / arrows switch tabs and the 3D stage changes stance, sword visibility and eases to a new camera rig; Talents clears the left column, centres the zoomed-out camera above the hunter and curves the four ornate talent medallions (Hunter's Strike / Basic Attack, E skill, Q ultimate, last-shot passive) beneath him, with the detail panel showing Lv. and opening only on click, swapping ABOUT / DETAILS (Basic Attack explains the five strikes and Ammunition rules and DETAILS lists only the five strike DMG percentages), collapsing on re-click or background click, and W / S moving only the highlight; the character menu plays character_menu.ogg and restores the previous score on close, talent medallions play talent_hover.ogg / talent_hit.ogg on dedicated voices, Esc and C close cleanly, and title and pause screens block it")
+		print("[charactertest] PASS - C opens the character menu over a paused world; Character shows live level, blood, offering cost, the HP / ATK / DEF / CRIT RATE / CRIT DMG stat strip and the three attributes (Strength / Erosion / Constitution) shown as full names + scores only, with simple hover explanations (Increases ATK / Increases CRIT Rate and Break Efficiency / Increases HP and DEF) and no modifiers or D&D subtitle, plus PlayerStats ATK/HP/DEF/CRIT totals; clicking the strip opens the stat sheet overlay with Base Stats (HP / ATK / DEF / CRIT Rate / CRIT DMG), expandable ▼/▲ breakdown rows toggled by chevron click or arrow keys (ATK -> Base Level ATK + Base Memento ATK, Bonus ATK -> Overworld Bonus ATK; setting a field/overworld bonus raises live ATK, strike damage and the breakdown; equipping a memento flows into Base Memento ATK/HP) and Advanced Stats (Break Efficiency only) with a circled i that toggles the break-meter explanation on click (never on hover), closed by Esc / close button / scrim; Mementos loads its cards from editable resource/mementos/*.tres MementoData resources (all level 1, current ascension 0, max ascension 6, level cap 20 at ascension 0 rising by 10 per ascension), shows the currently equipped memento on detail / return / tab re-entry, and with nothing equipped shows the reference empty slot (silver-framed blank card with central cross emblem and Silver palette script, faded Inactive emblem/caption on the right, bottom-right Use button that opens the Switch picker; ENTER / Use opens it too) instead of a memento card; when equipped it replaces the old weapon page with a full-screen illustrated, rarity-tinted framed picture card centre-left (3 blue / 4 purple / 5 yellow stars above the image, rarity-coloured outline) plus a right-side dark details panel (title, 6-diamond ascension row below the title with one gold diamond lit per ascension point, Lv. line showing 20 + 10 per ascension max level, Attributes HP / ATK base bonuses with resource preview, Motive Skill description, In Use status and bottom-right Switch / Amplify buttons (flipping to Ascend at the level cap); no rarity label or skill-name heading; no top arrows or bottom thumbnail list and W / S do not cycle the detail view, so switching happens only through the Switch button; the rarity stars sit left-aligned directly above each framed picture; left-clicking the card opens the Switch Motive view; a circular magnifying-glass Full Art button left of Switch opens a full-screen uncropped full-art lightbox with rarity-tinted frame, closed by click or Esc without changing the equipped memento), ENTER / Space equips or unequips, Switch opens the Switch Motive view (left 3-column card grid, centre card, right details, Equip / Switch / Unequip + Amplify / Ascend; Equip / Switch / Unequip return to the Mementos detail view showing the newly equipped memento or the empty slot, Esc back), Amplify / Ascend opens the progression view (Amplify / Attune nav, card, rarity stars, level cap and HP / ATK next previews; below the level cap Material Cost is hidden and the header / detail / Switch / confirm action reads Amplify, ENTER spends banked blood only to raise the level and flat base bonuses; at the level cap the view flips to Ascend with the Material Cost panel naming Vesper Essence and owned count, Insufficient materials. / Insufficient blood. locks and an Enter spends both blood and Vesper Essence to raise the ascension count, level cap and flat base bonuses, then returns to Amplify below the new cap; Ascension Complete lock at max ascension 6 + Lv. 80; zero Essence never blocks Amplify and short Essence blocks Ascend until owned; banks Vesper Essence from husk absorption and round-trips memento_levels / memento_ascensions / vesper_essence through saves), folding the memento's bonuses into the hunter's BASE ATK / HP dynamically from resource/player.tres while refreshing the live character record and restoring the editable base on unequip; the stage mirrors the PS2Post PSX filter (shader, tuning, F2 live toggle) on its own viewport while the menu stays crisp; D / buttons / 1-4 / A / arrows switch tabs and the 3D stage changes stance, sword visibility and eases to a new camera rig; Talents clears the left column, centres the zoomed-out camera above the hunter and curves the four ornate talent medallions (Hunter's Strike / Basic Attack, E skill, Q ultimate, last-shot passive) beneath him, with the detail panel showing Lv. and opening only on click, swapping ABOUT / DETAILS (Basic Attack explains the five strikes and Ammunition rules and DETAILS lists only the five strike DMG percentages), collapsing on re-click or background click, and W / S moving only the highlight; the character menu plays character_menu.ogg and restores the previous score on close, talent medallions play talent_hover.ogg / talent_hit.ogg on dedicated voices, Esc and C close cleanly, and title and pause screens block it")
 		await _quit_clean(0)
 	else:
 		for f in failures:
