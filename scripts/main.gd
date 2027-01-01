@@ -139,9 +139,9 @@ var _stats: Dictionary = {"str": 10, "erosion": 10, "con": 10}
 ## Id of the memento currently in use on the MEMENTOS tab ("" = none). Its flat
 ## bonuses are folded into the hunter's base ATK / HP by _apply_player_stats().
 var _equipped_memento := ""
-## Per-memento ascension counts (memento id -> int). Each ascension raised the
-## level cap and adds the resource's ascend_hp_gain / ascend_atk_gain to the
-## memento's flat base HP / ATK bonus.
+## Per-memento ascension counts (memento id -> int). Each ascension raises the
+## memento's level cap, and its max_hp / max_atk bonus scales automatically
+## with its current level (max * level / total_max_level).
 var _memento_ascensions: Dictionary = {}
 ## Per-memento Amplify levels (memento id -> int); missing ids fall back to the
 ## editable resource's current `level`.
@@ -4658,6 +4658,23 @@ func _run_charactertest() -> void:
 							failures.append("memento %s max level at ascension %d reads %d instead of %d" % [minfo.id, a, minfo.effective_max_level(a), expect_cap])
 					if minfo.effective_max_level() != 20 or minfo.effective_max_level(6) != 80:
 						failures.append("memento %s resource ascension default / max level caps read %d / %d instead of 20 / 80" % [minfo.id, minfo.effective_max_level(), minfo.effective_max_level(6)])
+					# The resource stores only the max HP / ATK bonus; effective
+					# bonuses scale down automatically with the current level.
+					if minfo.max_hp <= 0.0 or minfo.max_atk <= 0.0:
+						failures.append("memento %s max HP / ATK bonus reads %.2f / %.2f" % [minfo.id, minfo.max_hp, minfo.max_atk])
+					var total_cap := minfo.total_max_level()
+					if total_cap != 80:
+						failures.append("memento %s total max level reads %d instead of 80" % [minfo.id, total_cap])
+					if absf(minfo.effective_hp(6, total_cap) - minfo.max_hp) > 0.001 or absf(minfo.effective_atk(6, total_cap) - minfo.max_atk) > 0.001:
+						failures.append("memento %s did not grant its full max HP / ATK at max level (%.2f / %.2f instead of %.2f / %.2f)" % [minfo.id, minfo.effective_hp(6, total_cap), minfo.effective_atk(6, total_cap), minfo.max_hp, minfo.max_atk])
+					if absf(minfo.effective_hp(0, 1) - minfo.max_hp / float(total_cap)) > 0.001 or absf(minfo.effective_atk(0, 1) - minfo.max_atk / float(total_cap)) > 0.001:
+						failures.append("memento %s level-1 HP / ATK bonus did not scale down proportionally" % minfo.id)
+					if absf(minfo.effective_hp(0, 20) - minfo.max_hp * 0.25) > 0.001 or absf(minfo.effective_atk(0, 20) - minfo.max_atk * 0.25) > 0.001:
+						failures.append("memento %s ascension-0 cap bonus is not a quarter of max" % minfo.id)
+					if absf(minfo.effective_hp(6, 40) - minfo.max_hp * 0.5) > 0.001:
+						failures.append("memento %s level-40 HP bonus is not half of max" % minfo.id)
+					if absf(minfo.effective_hp(1, 20) - minfo.effective_hp(0, 20)) > 0.001:
+						failures.append("memento %s bonus changed on ascension instead of scaling by level only" % minfo.id)
 					seen_rarities[minfo.rarity] = true
 					if minfo.image == "" or not FileAccess.file_exists(minfo.image):
 						failures.append("memento %s illustration is missing (%s)" % [minfo.id, minfo.image])

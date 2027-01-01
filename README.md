@@ -228,8 +228,8 @@ like *Zenless Zone Zero*: the new page fades in with a brief gold flash, the sta
   (`level_cost_base + (level − 1) × level_cost_step`, editable per resource), the **Material
   Cost** panel is hidden and no materials are required; the red lock reads **Insufficient
   blood.** when short. Confirming spends that blood (`_on_memento_amplify_requested`), raises the
-  memento's level by one, adds `level_hp_gain` / `level_atk_gain` to its flat base bonuses and
-  leaves ascension untouched. At the level cap the view flips to **Ascend**: the level preview
+  memento's level by one (its HP / ATK bonus scales up automatically with level) and leaves
+  ascension untouched. At the level cap the view flips to **Ascend**: the level preview
   becomes `Lv. cap/cap → Lv. cap/cap+10`, the HP / ATK rows preview the next ascension, the
   **Material Cost** panel appears with the resource's `ascend_material_name` (Vesper Essence,
   `ascend_material_cost` per ascension, plus owned count) and the **Cost** becomes the ascension
@@ -241,12 +241,14 @@ like *Zenless Zone Zero*: the new page fades in with a brief gold flash, the sta
   blinking for Amplify and at Ascension Complete.
   Confirming spends both blood and Vesper Essence, raises that memento's ascension count by one
   (up to `max_ascensions` = 6), grows its level cap by `ascension_level_step` (10, so max level
-  20 → 80), lights the next ascension diamond, adds `ascend_hp_gain` / `ascend_atk_gain` to its
-  flat base bonuses, and leaves the memento below the new cap again so the view returns to
-  **Amplify** without requiring materials until the next cap. Vesper Essence is banked by
+  20 → 80), lights the next ascension diamond, raises the bonus that further levels can reach,
+  and leaves the memento below the new cap again so the view returns to **Amplify** without
+  requiring materials until the next cap (ascending itself does not change the level-scaled
+  bonus). Vesper Essence is banked by
   absorbing non-boss husks (`HARVEST_ESSENCE_REWARD`, 1 per husk) alongside their blood.
 
-  An equipped memento folds its flat bonuses into the hunter's **BASE ATK and BASE HP**
+  An equipped memento folds its level-scaled bonuses (`max_hp` / `max_atk` scaled down to its
+  current level) into the hunter's **BASE ATK and BASE HP**
   (`PlayerStats.set_memento_bonus`, on top of the editable resource values and separate from
   the STR / CON attribute bonus pools), immediately refreshing the Character stat strip and
   rest-shrine Base Stats; switching replaces the bonus and unequipping restores the exact
@@ -814,20 +816,23 @@ Combat constants live at the top of their scripts:
 - `scripts/memento_data.gd` — `MementoData` resource (`class_name`): exported identity (`id`,
   `display_name`, `rarity` as 3 / 4 / 5 stars, `order`), progression (`level` default 1,
   `max_level` default 20, current `ascension` default 0, `max_ascensions` default 6,
-  `ascension_level_step` 10, `ascend_cost`, `ascend_hp_gain`, `ascend_atk_gain`,
-  `level_cost_base` 20, `level_cost_step` 10, `level_hp_gain` 2, `level_atk_gain` 1,
-  `ascend_material_name` Vesper Essence, `ascend_material_cost` 1), base bonuses
-  (`hp`, `atk`), copy (`skill_name`, `skill_desc`, `flavor`) and `image`, plus
+  `ascension_level_step` 10, `ascend_cost`, `level_cost_base` 20, `level_cost_step` 10,
+  `ascend_material_name` Vesper Essence, `ascend_material_cost` 1), max bonuses (`max_hp`,
+  `max_atk` — the full HP / ATK bonus granted at maximum level, Lv. 80 by default), copy
+  (`skill_name`, `skill_desc`, `flavor`) and `image`, plus
   `color_for_rarity(stars)` / `rarity_color()` (3 = blue, 4 = purple, 5 = yellow),
   `rarity_label()`, `resolve_ascension(asc)` (clamps to 0..max_ascensions, defaults to the
   resource's current `ascension`), `resolve_level(level, asc)` (clamps to
-  1..effective_max_level, defaults to the resource's current `level`), `effective_hp(asc, level)`,
-  `effective_atk(asc, level)`, `effective_max_level(asc)` (`max_level + ascension_level_step * asc`,
-  20 at 0, 80 at 6), `is_max_level(level, asc)`, `amplify_cost_at(level, asc)`,
-  `ascend_cost_at(asc)`, `ascend_material_cost_at(asc)` and `can_ascend(asc, level)` (requires the
-  current level cap). The five editable instances live in
+  1..effective_max_level, defaults to the resource's current `level`), `total_max_level()`
+  (`max_level + ascension_level_step * max_ascensions`, 80 by default), `bonus_scale(asc, level)`
+  (`level / total_max_level`), `effective_hp(asc, level)` (`max_hp * bonus_scale`),
+  `effective_atk(asc, level)` (`max_atk * bonus_scale`), `effective_max_level(asc)`
+  (`max_level + ascension_level_step * asc`, 20 at 0, 80 at 6), `is_max_level(level, asc)`,
+  `amplify_cost_at(level, asc)`, `ascend_cost_at(asc)`, `ascend_material_cost_at(asc)` and
+  `can_ascend(asc, level)` (requires the current level cap). The five editable instances live in
   `resource/mementos/*.tres` and all set `level = 1`, `max_level = 20`, `ascension = 0`,
-  `max_ascensions = 6`, `ascension_level_step = 10` and the Amplify / material costs above.
+  `max_ascensions = 6`, `ascension_level_step = 10`, `max_hp` / `max_atk` and the Amplify /
+  material costs above.
 - `scripts/talent_arc.gd` – `TalentArc` full-screen procedural constellation for the Talents
   page: four circular medallions in spiked rings on a crescent fan (`MAIN_ANGLES_DEG`, ivory
   faces, silver rims, ink blade / revolver / wrath-burst / last-round emblems), drawn as a pair
@@ -1384,15 +1389,16 @@ godot.exe --headless --path . -- --startuptest
 # the detail, Switch and Ascend panels show a 6-diamond ascension row below the memento title
 # (greyed at ascension 0, one gold diamond lit per ascension point, all 6 at max),
 # ENTER equip / unequip
-# folding flat
-# bonuses into BASE ATK and BASE HP dynamically from resource/player.tres and refreshing the
+# folding level-scaled
+# bonuses (max_hp / max_atk scaled by level / total_max_level) into BASE ATK and BASE HP dynamically from resource/player.tres and refreshing the
 # Character stat strip, Switch view (3-column card grid + centre card + details, Equip / Switch /
 # Unequip, Esc back), Amplify / Ascend view (Amplify + Attune nav, level cap and HP / ATK next
 # previews: below the cap Material Cost is hidden and ENTER Amplifies with banked blood only to
-# raise the level / base bonus; at the cap the view flips to Ascend with Material Cost (Vesper
-# Essence owned count), Insufficient materials. / Insufficient blood. locks, ENTER spends blood
-# + Essence to raise ascension count / level cap / base bonus and returns to Amplify below the
-# new cap, Ascension Complete lock at max ascension + level; save round-trip of memento_levels
+# raise the level (and its level-scaled bonus); at the cap the view flips to Ascend with
+# Material Cost (Vesper Essence owned count), Insufficient materials. / Insufficient blood.
+# locks, ENTER spends blood + Essence to raise ascension count / level cap (and the bonus that
+# higher levels can reach) and returns to Amplify below the new cap, Ascension Complete lock at
+# max ascension + level; save round-trip of memento_levels
 # and vesper_essence; rarity stars above the card and rarity-tinted card outlines in every view),
 # unlocked
 # Cleaver's Might, locked Quickened Step 11 / 12), that the stage PSX pass uses shaders/ps2.gdshader
