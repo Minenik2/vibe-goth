@@ -24,7 +24,7 @@ extends Resource
 const MIN_BONUS_SCALE := 0.05
 ## Immediate share of the max HP / ATK bonus granted by each ascension (5% of
 ## max per ascension, 30% at max ascension 6); the level ramp covers the rest.
-const ASCENSION_BONUS_STEP := 0.05
+const ASCENSION_BONUS_STEP := 0.03
 
 ## Rarity tiers by star count: 3 = blue, 4 = purple, 5 = yellow.
 const RARITY_3_COLOR := Color(0.30, 0.58, 0.98)
