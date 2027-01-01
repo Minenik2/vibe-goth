@@ -174,12 +174,12 @@ class RarityStars:
 ## Ascension diamond row shown below a memento title: `count` (max ascensions,
 ## 0-6) diamonds across, greyed out until earned; each ascension point lights
 ## one diamond in gold from left to right. When `blink_next` is on (the Ascend
-## view's confirm button is showing Ascend), the next unearned diamond blinks
-## gold so the upcoming ascension point stands out.
+## view at the level cap, whether or not blood / materials are affordable), the
+## next unearned diamond blinks gold so the upcoming ascension point stands out.
 class AscensionDiamonds:
 	extends Control
 
-	const BLINK_SPEED := 6.2
+	const BLINK_SPEED := 3.6
 	const BLINK_PEAK := 0.94
 
 	var count := 6
@@ -3362,14 +3362,11 @@ func _refresh_memento_views() -> void:
 	if _memento_ascend_title != null:
 		_memento_ascend_title.text = info.display_name
 	var can_ascend := info.can_ascend(ascensions, memento_level)
-	# The next diamond blinks only while the confirm button actually shows the
-	# active Ascend action (at the cap, ascension left, blood + materials owned).
-	var ascend_button_showing := at_max_level and can_ascend \
-		and _blood >= info.ascend_cost_at(ascensions) \
-		and _vesper_essence >= info.ascend_material_cost_at(ascensions)
+	# The next diamond blinks whenever the view is at the level cap with an
+	# ascension still available, even if blood or materials are insufficient.
 	if _memento_ascend_diamonds != null:
 		_memento_ascend_diamonds.set_ascension(ascensions, info.max_ascensions)
-		_memento_ascend_diamonds.set_blink_next(ascend_button_showing)
+		_memento_ascend_diamonds.set_blink_next(at_max_level and can_ascend)
 	var next_asc := mini(ascensions + 1, info.max_ascensions)
 	var next_level := mini(memento_level + 1, max_level_now)
 	var next_hp := hp_bonus
