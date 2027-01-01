@@ -1032,20 +1032,34 @@ A standalone enemy sandbox for trying every enemy in the game without touching t
 Run it from the editor or with `godot.exe --path . res://test.tscn`. It builds a walled,
 moonlit arena and wires the real hunter, HUD, audio, combat FX, lock-on, ultimate freeze,
 death/respawn and scorpion blood absorption systems around an on-screen **Enemy Spawner**
-(`scripts/enemy_spawner.gd`, UI in canvas layer 20).
+(`scripts/enemy_spawner.gd`, UI in canvas layer 20) and a left-hand **Hunter Resources**
+panel (`scripts/test_arena.gd`, canvas layer 21) with the full **Character Menu**.
 
 | Input | Action |
 | --- | --- |
 | **1** | Spawn Ghoul (112 HP, the one standard ghoul; slay it, hold absorb and aim at its blood-suck point to drain its husk) |
 | **2** | Spawn The Thorn Warden (330 HP, 1.34x scale boss; top-centre bar, cannot be drained) |
 | **3** | Spawn Dune Scorpion (82 HP, bursts from the sand; hold absorb and aim at its blood-suck point to drain its husk) |
-| **B** / **0** / **R** | Spawn one of every enemy / clear enemies / reset arena (tallies + hunter) |
-| **Esc** or **F1** | Release or recapture the cursor; click the panel's spawn buttons while released |
+| **B** / **0** / **R** | Spawn one of every enemy / clear enemies / reset arena (tallies, banked blood + Vesper Essence, hunter) |
+| **C** | Open / close the Character Menu (memento Equip, Amplify with blood, Ascend at the cap with blood + Vesper Essence, stats/talents) |
+| **Esc** or **F1** | Release or recapture the cursor; click the panels' buttons while released |
 | **F2** | Toggle the PS2 filter |
 
-The same controls are clickable in the spawner panel (buttons never take keyboard focus, and
+The same controls are clickable in the panels (buttons never take keyboard focus, and
 the hunter ignores raw combat input while the cursor is released so clicking a button never
-swings the sword or recaptures the mouse). Each spawn reads its stats straight from
+swings the sword or recaptures the mouse). The **Hunter Resources** panel shows the banked
+**Blood** and **Vesper Essence**, has an **Amount** field that accepts any whole number
+(1-999,999,999) with **+ ADD BLOOD**, **+ ADD VESPER ESSENCE** (Enter in the field adds
+blood), and a **CHARACTER MENU [C]** button. Typed digits stay in the field and never fire
+the spawner hotkeys. Blood and Vesper Essence earned in the arena (drained non-boss husks
+grant blood + 1 Vesper Essence; the Thorn Warden grants blood only) go into the same bank.
+Opening the Character Menu pauses the arena and frees the cursor; closing it with **C**,
+**Esc**, **Tab** or its close button resumes play. Amplifying spends banked blood only and
+raises a memento's level and hunter bonus; at the level cap the action becomes **Ascend**
+and spends banked blood plus Vesper Essence to raise ascension and the level cap. Memento
+levels/ascensions and stats live only in the testing-ground session (not saved).
+
+Each spawn reads its stats straight from
 `resource/enemies/*.tres` - the same ghoul, Thorn Warden boss and Dune Scorpion resources
 the campaign and Black Spiral use. Non-boss enemies show a floating hp bar above the model
 and leave a harvestable husk on death (blood is banked only when absorbed); the Thorn Warden
@@ -1147,12 +1161,15 @@ scripts/
                        lancet outlines, extruded polygons, lathe, tubes
   test_arena.gd        The Testing Ground (res://test.tscn): procedural moonlit arena,
                        player / HUD / audio / combat-FX wiring, cursor capture gating,
-                       hotkeys and clean quit
+                       hotkeys, Hunter Resources panel (add any amount of Blood / Vesper
+                       Essence), the Character Menu wiring + memento Equip/Amplify/Ascend
+                       progression and clean quit
   enemy_spawner.gd     EnemySpawner: every enemy in the game (the one Ghoul, Thorn
                        Warden boss, Dune Scorpion), spawn buttons + hotkeys 1-3 / B / 0 / R,
                        stats loaded from res://resource/enemies/*.tres, live lock targets,
                        floating world hp bars for non-bosses, boss top-centre bar + lock
-                       hint, non-boss husk blood absorption, SLAIN / BLOOD tallies, CLEAR
+                       hint, non-boss husk blood absorption (blood + Vesper Essence reward
+                       signals to the arena bank), SLAIN / BLOOD / ESSENCE tallies, CLEAR
                        and RESET ARENA, panel UI
   player.gd            CharacterBody3D controller: raised orbit camera above the hunter
                        + spring arm, movement, sprint, coyote time, jump buffering, respawn

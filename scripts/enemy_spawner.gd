@@ -11,8 +11,15 @@ extends Node3D
 ##   - dune_scorpion.tres the Pale Shore ambusher
 
 signal roster_changed
+## Emitted when the arena awards banked resources: draining a non-boss husk
+## grants blood + Vesper Essence, slaying the boss grants blood only.
+signal resources_granted(blood: int, essence: int)
+## Emitted after Reset Arena clears the tallies so the host can clear its bank.
+signal arena_reset
 
 const SPAWN_GROUND_Y := 0.05
+## Vesper Essence granted with each drained non-boss husk (memento Ascension).
+const HARVEST_ESSENCE_REWARD := 1
 const SCORPION_GROUND_Y := 0.06
 const HARVEST_RANGE := 3.8
 const HARVEST_HEIGHT := 2.8
@@ -73,7 +80,18 @@ var enemies_root: Node3D
 var enemies: Array = []
 var enemy_meta: Dictionary = {}
 
-var blood := 0
+## Bank totals mirrored into the status line by the host (test_arena.gd owns
+## the bank so spending in the character menu stays in step with the readout).
+var banked_blood := 0
+var banked_essence := 0
+## Backwards-compatible view of the banked blood total (old probes read/write
+## `spawner.blood`); prefer test_arena.add_blood / get_banked_blood.
+var blood: int:
+	get:
+		return banked_blood
+	set(value):
+		banked_blood = maxi(0, value)
+		_update_status()
 var slain := 0
 
 var _serial := 0
@@ -125,6 +143,19 @@ func configure(p_player: HunterPlayer, p_hud: GameHUD, p_audio: GameAudio, p_fx_
 
 func _configured() -> bool:
 	return is_instance_valid(player) and is_instance_valid(enemies_root) and is_inside_tree()
+
+
+## Updates the banked totals shown in the panel status line.
+func set_bank_totals(blood: int, essence: int) -> void:
+	banked_blood = maxi(0, blood)
+	banked_essence = maxi(0, essence)
+	_update_status()
+
+
+## Public hook so the host can drop any in-progress blood absorption when the
+## character menu opens.
+func cancel_harvest() -> void:
+	_cancel_harvest()
 
 
 # ---------------------------------------------------------------------------
@@ -324,7 +355,6 @@ func clear_all(reset_stats: bool = false) -> void:
 	_spawn_cursor = 0
 	_combat_music_hold = 0.0
 	if reset_stats:
-		blood = 0
 		slain = 0
 		_lock_hint_seen = false
 		_lock_hint_active = false
@@ -332,6 +362,8 @@ func clear_all(reset_stats: bool = false) -> void:
 	_refresh_targets()
 	_update_status()
 	roster_changed.emit()
+	if reset_stats:
+		arena_reset.emit()
 
 
 ## Clear Enemies hotkey/button: empties the arena, keeps the kill tally.
@@ -560,9 +592,9 @@ func _finish_harvest(target: Node3D) -> void:
 	if was_target.has_method("get_blood_reward"):
 		reward = int(was_target.get_blood_reward())
 	was_target.mark_harvested()
-	blood += reward
+	resources_granted.emit(reward, HARVEST_ESSENCE_REWARD)
 	if is_instance_valid(hud):
-		hud.show_felled_note("BLOOD ABSORBED  -  +%d" % reward)
+		hud.show_felled_note("BLOOD ABSORBED  ·  +%d   ·   VESPER ESSENCE +%d" % [reward, HARVEST_ESSENCE_REWARD])
 	if is_instance_valid(audio):
 		audio.play_ui_confirm()
 	_update_status()
@@ -610,7 +642,7 @@ func _on_enemy_died(enemy: Node3D) -> void:
 		# harvestable husks.
 		var award: int = int(enemy.get_blood_reward()) if enemy.has_method("get_blood_reward") else 0
 		var felled := String(enemy.get_felled_text()) if enemy.has_method("get_felled_text") else "BOSS SLAIN"
-		blood += award
+		resources_granted.emit(award, 0)
 		if is_instance_valid(hud):
 			hud.show_banner("BOSS SLAIN", felled,
 				"The Warden's strength is spent. Spawn another to test again.")
@@ -649,6 +681,10 @@ func _input(event: InputEvent) -> void:
 	if not ke.pressed or ke.echo:
 		return
 	if ke.ctrl_pressed or ke.alt_pressed or ke.meta_pressed:
+		return
+	# Leave keys typed into the arena's amount field (or any text input) alone.
+	var focus_owner := get_viewport().gui_get_focus_owner()
+	if focus_owner is LineEdit or focus_owner is TextEdit:
 		return
 	var code := int(ke.physical_keycode) if ke.physical_keycode != 0 else int(ke.keycode)
 	if _hotkeys.has(code):
@@ -838,7 +874,8 @@ func _layout_panel() -> void:
 func _update_status() -> void:
 	if _status_label == null:
 		return
-	_status_label.text = "ALIVE %d   SLAIN %d   BLOOD %d" % [alive_count(), slain, blood]
+	_status_label.text = "ALIVE %d   SLAIN %d   BLOOD %d   ESSENCE %d" % [
+		alive_count(), slain, banked_blood, banked_essence]
 
 
 func _on_spawn_button(id: String) -> void:

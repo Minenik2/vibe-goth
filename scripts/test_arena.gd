@@ -4,10 +4,13 @@ extends Node3D
 ##
 ## Builds a moonlit gothic arena, then wires the hunter, HUD, audio, combat FX
 ## and the EnemySpawner (scripts/enemy_spawner.gd), which owns the roster of
-## every enemy in Crimson Vesper. Controls:
+## every enemy in Crimson Vesper. The left-hand resources panel lets the player
+## type any amount of banked blood and Vesper Essence to add, and opens the
+## full Character Menu (Mementos Amplify / Ascend / Equip). Controls:
 ##   1-3  spawn that enemy        B  spawn one of every enemy
-##   0    clear all enemies       R  reset arena (tallies, hunter, spawn)
-##   ESC / F1  release / capture the cursor (click the panel while released)
+##   0    clear all enemies       R  reset arena (tallies, bank, hunter, spawn)
+##   C    open / close the character menu (see the panel button too)
+##   ESC / F1  release / capture the cursor (click the panels while released)
 ##   F2   toggle the PSX filter
 ## Combat controls are the game's own rebindable defaults (LMB attack,
 ## RMB absorb blood, MMB lock on, Q ultimate, E handgun, Shift dodge/sprint,
@@ -16,6 +19,10 @@ extends Node3D
 const EnemySpawnerScript := preload("res://scripts/enemy_spawner.gd")
 const SPAWN_POINT := Vector3(0.0, 0.08, 10.5)
 const BASE_STATS := {"str": 10, "erosion": 10, "con": 10}
+const LEVEL_UP_COST_BASE := 45
+const LEVEL_UP_COST_STEP := 20
+## Upper bound for one typed "add amount" entry and the banked totals.
+const MAX_BANK_AMOUNT := 999_999_999
 const ARENA_HALF := 23.0
 const WALL_HEIGHT := 5.0
 const WALL_THICK := 1.0
@@ -32,12 +39,34 @@ var hud: GameHUD
 var audio: GameAudio
 var ps2: PS2Post
 var spawner
+var character_menu: CharacterMenu
 var world_env: WorldEnvironment
 var moon_light: DirectionalLight3D
 
 var _torches: Array = []
 var _elapsed := 0.0
 var _quitting := false
+
+# --- Character bank / memento progression (shared with the Character Menu) ---
+var _blood := 0
+var _vesper_essence := 0
+var _level := 1
+var _stats: Dictionary = {"str": 10, "erosion": 10, "con": 10}
+var _equipped_memento := ""
+var _memento_ascensions: Dictionary = {}
+var _memento_levels: Dictionary = {}
+var _character_menu_restore_capture := true
+
+# --- Left-hand resources panel (add any amount of blood / essence, menu) ---
+var _resources_layer: CanvasLayer
+var _resources_root: Control
+var _resources_panel: PanelContainer
+var _blood_value_label: Label
+var _essence_value_label: Label
+var _amount_input: LineEdit
+var _f_title: Font
+var _f_caps: Font
+var _f_body: Font
 
 var mat_stone: StandardMaterial3D
 var mat_stone_dark: StandardMaterial3D
@@ -80,6 +109,8 @@ func _ready() -> void:
 
 	_build_player()
 	_build_spawner()
+	_build_character_menu()
+	_build_resources_ui()
 	_sync_combat_hud()
 
 	audio.play_explore_music()
@@ -369,8 +400,10 @@ func _build_player() -> void:
 
 func _apply_player_stats() -> void:
 	if is_instance_valid(player):
-		player.stats.level = 1
-		player.set_attributes(BASE_STATS)
+		player.stats.level = maxi(1, _level)
+		player.set_attributes(_stats)
+		var bonus := _memento_bonus_for(_equipped_memento)
+		player.set_memento_bonus(bonus.x, bonus.y)
 
 
 func _build_spawner() -> void:
@@ -381,6 +414,19 @@ func _build_spawner() -> void:
 	spawner.name = "EnemySpawner"
 	add_child(spawner)
 	spawner.configure(player, hud, audio, fx_root, enemies_root)
+	spawner.resources_granted.connect(_on_spawner_resources_granted)
+	spawner.arena_reset.connect(_on_spawner_arena_reset)
+	spawner.set_bank_totals(_blood, _vesper_essence)
+
+
+func _build_character_menu() -> void:
+	character_menu = CharacterMenu.new()
+	character_menu.name = "CharacterMenu"
+	add_child(character_menu)
+	character_menu.closed.connect(_on_character_menu_closed)
+	character_menu.memento_equip_requested.connect(_on_memento_equip_requested)
+	character_menu.memento_amplify_requested.connect(_on_memento_amplify_requested)
+	character_menu.memento_ascend_requested.connect(_on_memento_ascend_requested)
 
 
 func _sync_combat_hud() -> void:
@@ -431,12 +477,22 @@ func _capture_cursor() -> void:
 	player.set_process_input(true)
 
 
+func _text_field_focused() -> bool:
+	var focus_owner := get_viewport().gui_get_focus_owner()
+	return focus_owner is LineEdit or focus_owner is TextEdit
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("toggle_filter") and not event.is_echo():
 		get_viewport().set_input_as_handled()
 		_toggle_psx_filter()
 		return
 	if not is_instance_valid(player):
+		return
+	if event.is_action_pressed("character_menu") and not event.is_echo() \
+			and not _text_field_focused() and _can_open_character_menu():
+		get_viewport().set_input_as_handled()
+		_open_character_menu()
 		return
 	if event.is_action_pressed("release_cursor") and not event.is_echo():
 		# When captured, HunterPlayer._input has already toggled the cursor off
@@ -457,8 +513,479 @@ func _toggle_psx_filter() -> void:
 	GameSettings.set_psx_filter(on)
 	if is_instance_valid(ps2):
 		ps2.set_effect_enabled(on)
+	if is_instance_valid(character_menu):
+		character_menu.set_filter_enabled(on)
 	if is_instance_valid(audio):
 		audio.play_ui_confirm()
+
+
+# ---------------------------------------------------------------------------
+# Testing-ground bank (any amount of blood / Vesper Essence) and the
+# Character Menu (Amplify / Ascend / Equip mementos, live hunter stats)
+# ---------------------------------------------------------------------------
+
+## Adds `amount` banked blood to the testing-ground bank (clamped to
+## 0..MAX_BANK_AMOUNT). Used by the panel's Add Blood button and QA helpers.
+func add_blood(amount: int) -> void:
+	if amount <= 0:
+		return
+	_blood = clampi(_blood + amount, 0, MAX_BANK_AMOUNT)
+	_after_bank_changed()
+
+
+## Adds `amount` banked Vesper Essence to the testing-ground bank.
+func add_vesper_essence(amount: int) -> void:
+	if amount <= 0:
+		return
+	_vesper_essence = clampi(_vesper_essence + amount, 0, MAX_BANK_AMOUNT)
+	_after_bank_changed()
+
+
+func get_banked_blood() -> int:
+	return _blood
+
+
+func get_vesper_essence() -> int:
+	return _vesper_essence
+
+
+func get_equipped_memento_id() -> String:
+	return _equipped_memento
+
+
+func _level_up_cost() -> int:
+	return LEVEL_UP_COST_BASE + maxi(0, _level - 1) * LEVEL_UP_COST_STEP
+
+
+func _memento_ascension_for(memento: MementoData) -> int:
+	var fallback := clampi(memento.ascension, 0, memento.max_ascensions)
+	return clampi(int(_memento_ascensions.get(memento.id, fallback)), 0, memento.max_ascensions)
+
+
+func _memento_level_for(memento: MementoData) -> int:
+	var ascensions := _memento_ascension_for(memento)
+	var fallback := clampi(memento.level, 1, memento.effective_max_level(ascensions))
+	return clampi(int(_memento_levels.get(memento.id, fallback)), 1, memento.effective_max_level(ascensions))
+
+
+func _memento_bonus_for(id: String) -> Vector2:
+	var memento := CharacterMenu.find_memento(id)
+	if memento == null:
+		return Vector2.ZERO
+	var ascensions := _memento_ascension_for(memento)
+	var memento_level := _memento_level_for(memento)
+	return Vector2(memento.effective_atk(ascensions, memento_level), memento.effective_hp(ascensions, memento_level))
+
+
+func _sync_character_menu_mementos() -> void:
+	if not is_instance_valid(character_menu):
+		return
+	character_menu.set_memento_ascensions(_memento_ascensions)
+	character_menu.set_memento_levels(_memento_levels)
+	character_menu.set_vesper_essence(_vesper_essence)
+	character_menu.set_equipped_memento(_equipped_memento)
+
+
+func _refresh_character_menu_record() -> void:
+	if not is_instance_valid(character_menu) or not character_menu.is_open() or not is_instance_valid(player):
+		return
+	character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp,
+		player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg,
+		player.stats.break_efficiency)
+
+
+## Keeps the spawner readout, the resources panel and (when open) the Character
+## Menu record in step after any bank change.
+func _after_bank_changed() -> void:
+	if is_instance_valid(spawner):
+		spawner.set_bank_totals(_blood, _vesper_essence)
+	_refresh_resource_ui()
+	if is_instance_valid(character_menu):
+		character_menu.set_vesper_essence(_vesper_essence)
+		_refresh_character_menu_record()
+
+
+func _on_spawner_resources_granted(blood_gain: int, essence_gain: int) -> void:
+	if blood_gain > 0:
+		_blood = clampi(_blood + blood_gain, 0, MAX_BANK_AMOUNT)
+	if essence_gain > 0:
+		_vesper_essence = clampi(_vesper_essence + essence_gain, 0, MAX_BANK_AMOUNT)
+	_after_bank_changed()
+
+
+func _on_spawner_arena_reset() -> void:
+	_blood = 0
+	_vesper_essence = 0
+	_after_bank_changed()
+
+
+func _can_open_character_menu() -> bool:
+	if _quitting or not is_instance_valid(player) or not is_instance_valid(character_menu):
+		return false
+	if character_menu.is_open():
+		return false
+	if player.is_ultimate_active():
+		return false
+	return true
+
+
+func _open_character_menu() -> void:
+	if not _can_open_character_menu():
+		return
+	if is_instance_valid(spawner):
+		spawner.cancel_harvest()
+	_character_menu_restore_capture = player.mouse_captured
+	player.velocity = Vector3.ZERO
+	player.stop_combat()
+	player.lock_target = null
+	player.set_control_enabled(false)
+	player.set_mouse_captured(false)
+	if is_instance_valid(hud):
+		hud.set_interact_prompt(false)
+		hud.set_harvest_prompt(false)
+		hud.set_lock_target(null)
+		hud.set_enemy_bar("", 0.0, false)
+		hud.set_lock_hint(false)
+	get_tree().paused = true
+	_apply_player_stats()
+	_sync_character_menu_mementos()
+	character_menu.open(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp,
+		player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg,
+		player.stats.break_efficiency)
+
+
+func _on_character_menu_closed() -> void:
+	if not is_instance_valid(character_menu) or character_menu.is_open():
+		return
+	get_tree().paused = false
+	if is_instance_valid(player):
+		player.set_control_enabled(true)
+		player.set_mouse_captured(_character_menu_restore_capture)
+	_sync_combat_hud()
+
+
+func _on_memento_equip_requested(id: String) -> void:
+	var next_id := id
+	if next_id != "" and CharacterMenu.find_memento(next_id) == null:
+		return
+	_equipped_memento = next_id
+	_apply_player_stats()
+	_sync_character_menu_mementos()
+	_refresh_character_menu_record()
+	_sync_combat_hud()
+
+
+func _on_memento_amplify_requested(id: String) -> void:
+	var memento := CharacterMenu.find_memento(id)
+	if memento == null:
+		return
+	var ascensions := _memento_ascension_for(memento)
+	var memento_level := _memento_level_for(memento)
+	if memento.is_max_level(memento_level, ascensions):
+		return
+	var cost := memento.amplify_cost_at(memento_level, ascensions)
+	if _blood < cost:
+		return
+	_blood -= cost
+	_memento_levels[memento.id] = mini(memento_level + 1, memento.effective_max_level(ascensions))
+	_apply_player_stats()
+	_sync_character_menu_mementos()
+	_refresh_character_menu_record()
+	_after_bank_changed()
+	_sync_combat_hud()
+	if is_instance_valid(hud):
+		hud.show_felled_note("%s  AMPLIFIED  ·  Lv. %d" % [memento.display_name, memento_level + 1])
+
+
+func _on_memento_ascend_requested(id: String) -> void:
+	var memento := CharacterMenu.find_memento(id)
+	if memento == null:
+		return
+	var ascensions := _memento_ascension_for(memento)
+	var memento_level := _memento_level_for(memento)
+	if not memento.can_ascend(ascensions, memento_level):
+		return
+	var cost := memento.ascend_cost_at(ascensions)
+	var material_cost := memento.ascend_material_cost_at(ascensions)
+	if _blood < cost or _vesper_essence < material_cost:
+		return
+	_blood -= cost
+	_vesper_essence -= material_cost
+	_memento_ascensions[memento.id] = ascensions + 1
+	_apply_player_stats()
+	_sync_character_menu_mementos()
+	_refresh_character_menu_record()
+	_after_bank_changed()
+	_sync_combat_hud()
+	if is_instance_valid(hud):
+		hud.show_felled_note("%s  ASCENDED  ·  Lv. %d/%d" % [
+			memento.display_name, memento_level, memento.effective_max_level(ascensions + 1)])
+
+
+# ---------------------------------------------------------------------------
+# Left-hand resources panel: add any amount of blood / Vesper Essence and open
+# the Character Menu (also bound to the `character_menu` action, C by default)
+# ---------------------------------------------------------------------------
+
+func _ui_flat(bg: Color, border: Color, width: int = 1, radius: int = 3, pad_h: int = 12, pad_v: int = 6) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = border
+	sb.set_border_width_all(width)
+	sb.set_corner_radius_all(radius)
+	sb.content_margin_left = pad_h
+	sb.content_margin_right = pad_h
+	sb.content_margin_top = pad_v
+	sb.content_margin_bottom = pad_v
+	return sb
+
+
+func _ui_label(text: String, font: Font, size: int, color: Color, outline: int = 2) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_override("font", font)
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", color)
+	l.add_theme_color_override("font_outline_color", Color(0.02, 0.01, 0.035, 0.8))
+	l.add_theme_constant_override("outline_size", outline)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
+
+
+func _make_resources_button(text: String, tooltip: String, accent: bool = false, height: float = 36.0) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.tooltip_text = tooltip
+	b.focus_mode = Control.FOCUS_NONE
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.custom_minimum_size = Vector2(0.0, height)
+	b.add_theme_font_override("font", _f_caps)
+	b.add_theme_font_size_override("font_size", 14)
+	b.add_theme_color_override("font_color", Color(0.94, 0.88, 0.80, 1.0))
+	b.add_theme_color_override("font_hover_color", Color(1.0, 0.94, 0.84, 1.0))
+	b.add_theme_color_override("font_pressed_color", Color(1.0, 0.80, 0.72, 1.0))
+	var border := Color(0.66, 0.22, 0.19, 0.9) if accent else Color(0.38, 0.31, 0.24, 0.9)
+	b.add_theme_stylebox_override("normal", _ui_flat(Color(0.062, 0.048, 0.088, 0.92), border, 1, 3, 12, 6))
+	b.add_theme_stylebox_override("hover", _ui_flat(Color(0.17, 0.06, 0.075, 0.96), Color(0.86, 0.42, 0.34, 0.95), 1, 3, 12, 6))
+	b.add_theme_stylebox_override("pressed", _ui_flat(Color(0.27, 0.085, 0.085, 0.98), Color(1.0, 0.62, 0.46, 1.0), 1, 3, 12, 6))
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	b.mouse_entered.connect(func() -> void:
+		if is_instance_valid(audio):
+			audio.play_ui_hover())
+	return b
+
+
+func _build_resources_ui() -> void:
+	_f_title = load("res://assets/fonts/CinzelDecorative-Bold.ttf") as Font
+	_f_caps = load("res://assets/fonts/Cinzel-Regular.ttf") as Font
+	_f_body = load("res://assets/fonts/CormorantGaramond-Regular.ttf") as Font
+
+	_resources_layer = CanvasLayer.new()
+	_resources_layer.name = "ArenaResourcesUI"
+	_resources_layer.layer = 21
+	add_child(_resources_layer)
+
+	_resources_root = Control.new()
+	_resources_root.name = "Root"
+	_resources_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_resources_layer.add_child(_resources_root)
+	_resources_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	_resources_panel = PanelContainer.new()
+	_resources_panel.name = "ResourcesPanel"
+	_resources_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_resources_panel.add_theme_stylebox_override("panel",
+		_ui_flat(Color(0.028, 0.022, 0.045, 0.92), Color(0.48, 0.38, 0.27, 0.9), 1, 4, 16, 13))
+	_resources_root.add_child(_resources_panel)
+
+	var col := VBoxContainer.new()
+	col.name = "Resources"
+	col.add_theme_constant_override("separation", 7)
+	_resources_panel.add_child(col)
+
+	var tag := _ui_label("THE TESTING GROUND", _f_caps, 11, Color(0.86, 0.70, 0.48, 0.95))
+	col.add_child(tag)
+	var title := _ui_label("HUNTER RESOURCES", _f_title, 21, Color(0.94, 0.88, 0.80, 1.0), 4)
+	col.add_child(title)
+	var rule := ColorRect.new()
+	rule.name = "Rule"
+	rule.color = Color(0.62, 0.48, 0.32, 0.65)
+	rule.custom_minimum_size = Vector2(0.0, 1.0)
+	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(rule)
+
+	_blood_value_label = _ui_label("", _f_caps, 13, Color(0.96, 0.66, 0.62, 1.0), 3)
+	_blood_value_label.name = "BloodValue"
+	col.add_child(_blood_value_label)
+	_essence_value_label = _ui_label("", _f_caps, 13, Color(0.86, 0.80, 0.96, 1.0), 3)
+	_essence_value_label.name = "EssenceValue"
+	col.add_child(_essence_value_label)
+
+	var rule2 := ColorRect.new()
+	rule2.name = "Rule2"
+	rule2.color = Color(0.62, 0.48, 0.32, 0.35)
+	rule2.custom_minimum_size = Vector2(0.0, 1.0)
+	rule2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(rule2)
+
+	var amount_head := _ui_label("ADD ANY AMOUNT", _f_caps, 10, Color(0.72, 0.64, 0.58, 0.9))
+	col.add_child(amount_head)
+
+	var amount_row := HBoxContainer.new()
+	amount_row.name = "AmountRow"
+	amount_row.add_theme_constant_override("separation", 8)
+	col.add_child(amount_row)
+	var amount_lbl := _ui_label("AMOUNT", _f_caps, 11, Color(0.80, 0.74, 0.68, 0.9), 2)
+	amount_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	amount_row.add_child(amount_lbl)
+	_amount_input = LineEdit.new()
+	_amount_input.name = "AmountInput"
+	_amount_input.text = "100"
+	_amount_input.placeholder_text = "0"
+	_amount_input.max_length = 9
+	_amount_input.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_amount_input.caret_blink = true
+	_amount_input.context_menu_enabled = true
+	_amount_input.tooltip_text = "Type any amount (1 - 999,999,999), then press Enter or click an Add button."
+	_amount_input.custom_minimum_size = Vector2(0.0, 36.0)
+	_amount_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_amount_input.add_theme_font_override("font", _f_body)
+	_amount_input.add_theme_font_size_override("font_size", 19)
+	_amount_input.add_theme_color_override("font_color", Color(0.96, 0.90, 0.82, 1.0))
+	_amount_input.add_theme_color_override("font_placeholder_color", Color(0.55, 0.50, 0.48, 0.8))
+	_amount_input.add_theme_color_override("caret_color", Color(0.94, 0.74, 0.48, 1.0))
+	_amount_input.add_theme_color_override("selection_color", Color(0.50, 0.16, 0.18, 0.65))
+	_amount_input.add_theme_stylebox_override("normal",
+		_ui_flat(Color(0.055, 0.043, 0.078, 0.95), Color(0.40, 0.32, 0.24, 0.9), 1, 3, 10, 7))
+	_amount_input.add_theme_stylebox_override("focus",
+		_ui_flat(Color(0.075, 0.05, 0.085, 0.98), Color(0.88, 0.56, 0.38, 0.95), 1, 3, 10, 7))
+	_amount_input.text_changed.connect(_on_amount_text_changed)
+	_amount_input.text_submitted.connect(_on_amount_text_submitted)
+	_amount_input.gui_input.connect(_on_amount_gui_input)
+	amount_row.add_child(_amount_input)
+
+	var add_blood_btn := _make_resources_button("+ ADD BLOOD",
+		"Add the typed amount to your banked blood. Spend it on Memento Amplify / Ascend (and Ascension blood costs) in the character menu.", true)
+	add_blood_btn.name = "AddBlood"
+	add_blood_btn.pressed.connect(_on_add_blood_pressed)
+	col.add_child(add_blood_btn)
+	var add_essence_btn := _make_resources_button("+ ADD VESPER ESSENCE",
+		"Add the typed amount of Vesper Essence to your bank. Required alongside blood to Ascend a memento at its level cap.")
+	add_essence_btn.name = "AddEssence"
+	add_essence_btn.pressed.connect(_on_add_essence_pressed)
+	col.add_child(add_essence_btn)
+
+	var rule3 := ColorRect.new()
+	rule3.name = "Rule3"
+	rule3.color = Color(0.62, 0.48, 0.32, 0.35)
+	rule3.custom_minimum_size = Vector2(0.0, 1.0)
+	rule3.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(rule3)
+
+	var menu_btn := _make_resources_button("CHARACTER MENU  [C]",
+		"Open the Character Menu: MEMENTOS (equip, Amplify with blood, Ascend at the cap with blood + Vesper Essence), stats and talents.", true, 38.0)
+	menu_btn.name = "OpenCharacterMenu"
+	menu_btn.pressed.connect(_on_menu_button_pressed)
+	col.add_child(menu_btn)
+
+	var hint := _ui_label("Type any amount, then add it. Banked blood and Vesper Essence are spent in the Character Menu (C).",
+		_f_body, 15, Color(0.74, 0.68, 0.62, 0.86), 2)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(hint)
+
+	_refresh_resource_ui()
+	if not get_viewport().size_changed.is_connected(_layout_resources_panel):
+		get_viewport().size_changed.connect(_layout_resources_panel)
+	call_deferred("_layout_resources_panel")
+
+
+func _layout_resources_panel() -> void:
+	if _resources_panel == null or _resources_root == null:
+		return
+	var area := _resources_root.size
+	if area.x <= 0.0 or area.y <= 0.0:
+		area = get_viewport().get_visible_rect().size
+	var min_size := _resources_panel.get_combined_minimum_size()
+	_resources_panel.size = Vector2(maxf(340.0, min_size.x), min_size.y)
+	_resources_panel.position = Vector2(24.0, 24.0)
+
+
+func _refresh_resource_ui() -> void:
+	if _blood_value_label != null:
+		_blood_value_label.text = "BANKED BLOOD   %d" % _blood
+	if _essence_value_label != null:
+		_essence_value_label.text = "VESPER ESSENCE   %d" % _vesper_essence
+
+
+func _on_amount_text_changed(new_text: String) -> void:
+	var filtered := ""
+	for i in range(new_text.length()):
+		var ch := new_text.substr(i, 1)
+		if ch >= "0" and ch <= "9":
+			filtered += ch
+	if filtered.length() > 9:
+		filtered = filtered.substr(0, 9)
+	if filtered != new_text:
+		var removed := new_text.length() - filtered.length()
+		var caret := _amount_input.caret_column
+		_amount_input.text = filtered
+		_amount_input.caret_column = clampi(caret - removed, 0, filtered.length())
+
+
+func _on_amount_gui_input(event: InputEvent) -> void:
+	if event is InputEventKey:
+		var key := event as InputEventKey
+		if key.pressed and key.keycode == KEY_ESCAPE:
+			_amount_input.release_focus()
+			get_viewport().set_input_as_handled()
+
+
+func _on_amount_text_submitted(_text: String) -> void:
+	_on_add_blood_pressed()
+
+
+func _read_amount() -> int:
+	if _amount_input == null:
+		return 0
+	var raw := _amount_input.text.strip_edges()
+	var digits := ""
+	for i in range(raw.length()):
+		var ch := raw.substr(i, 1)
+		if ch >= "0" and ch <= "9":
+			digits += ch
+	if digits == "":
+		return 0
+	return clampi(int(digits), 0, MAX_BANK_AMOUNT)
+
+
+func _add_typed_amount(to_blood: bool) -> bool:
+	var amount := _read_amount()
+	if _amount_input != null:
+		_amount_input.release_focus()
+	if amount <= 0:
+		return false
+	if to_blood:
+		add_blood(amount)
+	else:
+		add_vesper_essence(amount)
+	return true
+
+
+func _on_add_blood_pressed() -> void:
+	if _add_typed_amount(true) and is_instance_valid(audio):
+		audio.play_ui_confirm()
+
+
+func _on_add_essence_pressed() -> void:
+	if _add_typed_amount(false) and is_instance_valid(audio):
+		audio.play_ui_confirm()
+
+
+func _on_menu_button_pressed() -> void:
+	if is_instance_valid(audio):
+		audio.play_ui_confirm()
+	_open_character_menu()
 
 
 # ---------------------------------------------------------------------------
@@ -555,6 +1082,8 @@ func _quit_clean(code: int = 0) -> void:
 	if _quitting:
 		return
 	_quitting = true
+	if get_tree().paused:
+		get_tree().paused = false
 	if is_instance_valid(audio):
 		audio.shutdown()
 	await get_tree().process_frame
