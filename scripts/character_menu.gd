@@ -173,16 +173,24 @@ class RarityStars:
 
 ## Ascension diamond row shown below a memento title: `count` (max ascensions,
 ## 0-6) diamonds across, greyed out until earned; each ascension point lights
-## one diamond in gold from left to right.
+## one diamond in gold from left to right. When `blink_next` is on (the Ascend
+## view's confirm button is showing Ascend), the next unearned diamond blinks
+## gold so the upcoming ascension point stands out.
 class AscensionDiamonds:
 	extends Control
 
+	const BLINK_SPEED := 6.2
+	const BLINK_PEAK := 0.94
+
 	var count := 6
 	var current_ascension := 0
+	var blink_next := false
+	var _blink_t := 0.0
 
 	func _init(p_count: int = 6, p_current: int = 0) -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		resized.connect(queue_redraw)
+		set_process(false)
 		set_ascension(p_current, p_count)
 
 	func set_ascension(p_current: int, p_count: int = -1) -> void:
@@ -192,13 +200,42 @@ class AscensionDiamonds:
 		custom_minimum_size = Vector2(float(count) * 17.0 + 4.0, 18.0)
 		queue_redraw()
 
+	## Turns the next unearned diamond's blink on/off. `blink_next` only
+	## affects the diamond at index `current_ascension` (never a lit one or a
+	## completed row).
+	func set_blink_next(enabled: bool) -> void:
+		var next_enabled := enabled and current_ascension < count
+		if blink_next == next_enabled:
+			return
+		blink_next = next_enabled
+		if not blink_next:
+			_blink_t = 0.0
+		set_process(blink_next)
+		queue_redraw()
+
+	## Blink phase 0..1 (1 = brightest). Exposed for tests.
+	func blink_pulse() -> float:
+		if not blink_next:
+			return 0.0
+		return 0.5 + 0.5 * sin(_blink_t * BLINK_SPEED)
+
+	func _process(delta: float) -> void:
+		if not blink_next or not is_visible_in_tree():
+			return
+		_blink_t += delta
+		queue_redraw()
+
 	func _draw() -> void:
 		if size.x <= 0.0 or size.y <= 0.0:
 			return
 		for i in range(count):
 			var c := Vector2(9.0 + float(i) * 17.0, size.y * 0.5)
 			var lit := i < current_ascension
+			var blinking := blink_next and i == current_ascension
+			var pulse := blink_pulse() if blinking else 0.0
 			var r := 6.2 if lit else 5.6
+			if blinking:
+				r = lerpf(5.6, 6.6, pulse)
 			var pts := PackedVector2Array([
 				c + Vector2(0.0, -r), c + Vector2(r, 0.0),
 				c + Vector2(0.0, r), c + Vector2(-r, 0.0),
@@ -212,6 +249,24 @@ class AscensionDiamonds:
 					c + Vector2(0.0, -glint), c + Vector2(glint, 0.0),
 					c + Vector2(0.0, glint), c + Vector2(-glint, 0.0),
 				]), Color(1.0, 0.97, 0.86, 0.85))
+			elif blinking:
+				# Soft halo behind the next diamond, breathing with the blink.
+				var halo := lerpf(7.4, 11.2, pulse)
+				var halo_pts := PackedVector2Array([
+					c + Vector2(0.0, -halo), c + Vector2(halo, 0.0),
+					c + Vector2(0.0, halo), c + Vector2(-halo, 0.0),
+				])
+				draw_colored_polygon(halo_pts, Color(0.98, 0.82, 0.46, 0.05 + 0.26 * pulse))
+				var fill := Color(0.19, 0.20, 0.27, 0.82).lerp(Color(0.98, 0.80, 0.42, 0.98), pulse * BLINK_PEAK)
+				var rim := Color(0.50, 0.53, 0.64, 0.62).lerp(Color(1.0, 0.94, 0.76, 1.0), pulse * BLINK_PEAK)
+				draw_colored_polygon(pts, fill)
+				draw_polyline(outline, rim, 1.2 + 0.7 * pulse, true)
+				if pulse > 0.35:
+					var glint := 2.2 * pulse
+					draw_colored_polygon(PackedVector2Array([
+						c + Vector2(0.0, -glint), c + Vector2(glint, 0.0),
+						c + Vector2(0.0, glint), c + Vector2(-glint, 0.0),
+					]), Color(1.0, 0.97, 0.86, 0.85 * pulse))
 			else:
 				draw_colored_polygon(pts, Color(0.19, 0.20, 0.27, 0.82))
 				draw_polyline(outline, Color(0.50, 0.53, 0.64, 0.62), 1.2, true)
@@ -3306,9 +3361,15 @@ func _refresh_memento_views() -> void:
 		_memento_ascend_stars.set_stars(info.rarity, rarity_color)
 	if _memento_ascend_title != null:
 		_memento_ascend_title.text = info.display_name
+	var can_ascend := info.can_ascend(ascensions, memento_level)
+	# The next diamond blinks only while the confirm button actually shows the
+	# active Ascend action (at the cap, ascension left, blood + materials owned).
+	var ascend_button_showing := at_max_level and can_ascend \
+		and _blood >= info.ascend_cost_at(ascensions) \
+		and _vesper_essence >= info.ascend_material_cost_at(ascensions)
 	if _memento_ascend_diamonds != null:
 		_memento_ascend_diamonds.set_ascension(ascensions, info.max_ascensions)
-	var can_ascend := info.can_ascend(ascensions, memento_level)
+		_memento_ascend_diamonds.set_blink_next(ascend_button_showing)
 	var next_asc := mini(ascensions + 1, info.max_ascensions)
 	var next_level := mini(memento_level + 1, max_level_now)
 	var next_hp := hp_bonus

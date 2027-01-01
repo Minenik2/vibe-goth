@@ -236,6 +236,8 @@ like *Zenless Zone Zero*: the new page fades in with a brief gold flash, the sta
   blood cost (`ascend_cost × (ascension + 1)`). The button is locked red reading **Insufficient
   materials.** when Vesper Essence is short, **Insufficient blood.** when blood is short, locked
   as **Ascension Complete** at max ascensions (6), or active blue when both are affordable.
+  While that active **Ascend** button is showing, the next unearned diamond in the row blinks
+  gold; it stops blinking for Amplify, the locked red states and Ascension Complete.
   Confirming spends both blood and Vesper Essence, raises that memento's ascension count by one
   (up to `max_ascensions` = 6), grows its level cap by `ascension_level_step` (10, so max level
   20 → 80), lights the next ascension diamond, adds `ascend_hp_gain` / `ascend_atk_gain` to its
@@ -799,7 +801,9 @@ Combat constants live at the top of their scripts:
   `_memento_use_btn` (shown when `_equipped_memento == ""`, hiding `_memento_detail_stage`,
   `_memento_detail_panel` and `_memento_detail_footer`), `_sync_memento_selection_to_equipped`,
   `AscensionDiamonds` (`_memento_diamonds`, `_memento_switch_diamonds`,
-  `_memento_ascend_diamonds` with `count` / `current_ascension` / `set_ascension`),
+  `_memento_ascend_diamonds` with `count` / `current_ascension` / `blink_next` /
+  `set_blink_next` / `set_ascension`; the next unearned diamond blinks while the active Ascend
+  button shows),
   `_memento_art_btn`, `_memento_switch_btn`, `_memento_ascend_btn`, `_memento_ascend_header_title`,
   `_memento_ascend_header_sub`, `_memento_ascend_material_bar`, `_memento_ascend_material_panel`,
   `_memento_switch_action_btn`, `_memento_ascend_confirm_btn`, `set_equipped_memento`,

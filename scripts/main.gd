@@ -5240,6 +5240,8 @@ func _run_charactertest() -> void:
 				character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency)
 				if character_menu._memento_ascend_confirm_btn == null or character_menu._memento_ascend_confirm_btn.disabled or character_menu._memento_ascend_confirm_btn.text != "Amplify":
 					failures.append("Amplify confirm did not become an active Amplify button with enough blood")
+				if character_menu._memento_ascend_diamonds != null and character_menu._memento_ascend_diamonds.blink_next:
+					failures.append("Ascend diamond row blinked while the confirm button showed Amplify")
 				await _send_key(KEY_ENTER)
 				if int(_memento_levels.get(m0_id, 0)) != m0.level + 1 or character_menu.get_memento_level(m0_id) != m0.level + 1:
 					failures.append("Amplify did not raise %s to level %d (main %d, menu %d)" % [m0_id, m0.level + 1, int(_memento_levels.get(m0_id, 0)), character_menu.get_memento_level(m0_id)])
@@ -5336,6 +5338,8 @@ func _run_charactertest() -> void:
 				character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency)
 				if character_menu._memento_ascend_confirm_btn == null or not character_menu._memento_ascend_confirm_btn.disabled or character_menu._memento_ascend_confirm_btn.text != "Insufficient materials.":
 					failures.append("Ascend confirm should read 'Insufficient materials.' with no Vesper Essence (disabled=%s text='%s')" % [str(character_menu._memento_ascend_confirm_btn.disabled if character_menu._memento_ascend_confirm_btn != null else "n/a"), character_menu._memento_ascend_confirm_btn.text if character_menu._memento_ascend_confirm_btn != null else "<null>"])
+				if character_menu._memento_ascend_diamonds != null and character_menu._memento_ascend_diamonds.blink_next:
+					failures.append("Ascend diamond row blinked while the confirm button was locked as Insufficient materials.")
 				# With materials but short blood, Ascend reports Insufficient blood.
 				_vesper_essence = asc_mat0
 				_blood = maxi(0, asc_cost0 - 1)
@@ -5343,6 +5347,8 @@ func _run_charactertest() -> void:
 				character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency)
 				if character_menu._memento_ascend_confirm_btn == null or not character_menu._memento_ascend_confirm_btn.disabled or character_menu._memento_ascend_confirm_btn.text != "Insufficient blood.":
 					failures.append("Ascend confirm should read 'Insufficient blood.' when materials are owned but blood is short")
+				if character_menu._memento_ascend_diamonds != null and character_menu._memento_ascend_diamonds.blink_next:
+					failures.append("Ascend diamond row blinked while the confirm button was locked as Insufficient blood.")
 				# Both resources enough: active Ascend; ENTER spends blood +
 				# essence, raises ascension and expands the level cap.
 				_blood = asc_cost0 + 17
@@ -5352,6 +5358,16 @@ func _run_charactertest() -> void:
 					failures.append("Ascend material count did not show the owned %d Vesper Essence" % asc_mat0)
 				if character_menu._memento_ascend_confirm_btn == null or character_menu._memento_ascend_confirm_btn.disabled or character_menu._memento_ascend_confirm_btn.text != "Ascend":
 					failures.append("Ascend confirm did not become an active Ascend button with enough blood and materials")
+				if character_menu._memento_ascend_diamonds == null or not character_menu._memento_ascend_diamonds.blink_next:
+					failures.append("Ascend diamond row did not blink the next diamond while the Ascend button was showing")
+				elif character_menu._memento_ascend_diamonds.current_ascension != 0:
+					failures.append("Ascend diamond row blinked with current ascension %d instead of 0" % character_menu._memento_ascend_diamonds.current_ascension)
+				else:
+					var blink_p0 := character_menu._memento_ascend_diamonds.blink_pulse()
+					character_menu._memento_ascend_diamonds._process(0.11)
+					var blink_p1 := character_menu._memento_ascend_diamonds.blink_pulse()
+					if is_equal_approx(blink_p0, blink_p1):
+						failures.append("Ascend next-diamond blink did not change intensity over time (%.3f -> %.3f)" % [blink_p0, blink_p1])
 				await _send_key(KEY_ENTER)
 				if int(_memento_ascensions.get(m0_id, 0)) != 1 or character_menu.get_memento_ascension(m0_id) != 1:
 					failures.append("Ascend did not raise %s to ascension 1 (main %d, menu %d)" % [m0_id, int(_memento_ascensions.get(m0_id, 0)), character_menu.get_memento_ascension(m0_id)])
@@ -5382,6 +5398,8 @@ func _run_charactertest() -> void:
 					failures.append("Ascend view header did not return to Amplify after ascending below the new cap (reads '%s')" % (character_menu._memento_ascend_header_title.text if character_menu._memento_ascend_header_title != null else "<null>"))
 				if character_menu._memento_ascend_confirm_btn == null or not character_menu._memento_ascend_confirm_btn.disabled or character_menu._memento_ascend_confirm_btn.text != "Insufficient blood.":
 					failures.append("After ascending below the new cap the confirm should read 'Insufficient blood.' rather than requiring materials (disabled=%s text='%s')" % [str(character_menu._memento_ascend_confirm_btn.disabled if character_menu._memento_ascend_confirm_btn != null else "n/a"), character_menu._memento_ascend_confirm_btn.text if character_menu._memento_ascend_confirm_btn != null else "<null>"])
+				if character_menu._memento_ascend_diamonds != null and character_menu._memento_ascend_diamonds.blink_next:
+					failures.append("Ascend diamond row kept blinking after ascending below the new cap (Amplify showing)")
 				if character_menu._memento_ascend_hp_now == null or character_menu._memento_ascend_hp_now.text != "+%d" % roundi(m0_hp1) or character_menu._memento_ascend_hp_next == null or character_menu._memento_ascend_hp_next.text != "+%d ▲" % roundi(m0.effective_hp(1, m0_cap0 + 1)):
 					failures.append("Ascended HP preview did not show the next Amplify level")
 				if character_menu._memento_ascend_cost_label == null or character_menu._memento_ascend_cost_label.text != str(m0.amplify_cost_at(m0_cap0, 1)):
@@ -5410,6 +5428,8 @@ func _run_charactertest() -> void:
 					failures.append("Maxed memento did not lock the Ascend button as Ascension Complete")
 				if character_menu._memento_ascend_diamonds == null or character_menu._memento_ascend_diamonds.current_ascension != m0.max_ascensions or character_menu._memento_ascend_diamonds.count != 6:
 					failures.append("Maxed ascension diamond row did not light all %d diamonds (reads %d/%d)" % [m0.max_ascensions, character_menu._memento_ascend_diamonds.current_ascension if character_menu._memento_ascend_diamonds != null else -1, character_menu._memento_ascend_diamonds.count if character_menu._memento_ascend_diamonds != null else -1])
+				if character_menu._memento_ascend_diamonds != null and character_menu._memento_ascend_diamonds.blink_next:
+					failures.append("Maxed ascension diamond row should not blink at Ascension Complete")
 				if character_menu._memento_ascend_material_bar == null or not character_menu._memento_ascend_material_bar.visible:
 					failures.append("Maxed memento Ascend view does not show the Material Cost panel")
 				await _send_key(KEY_ESCAPE)
