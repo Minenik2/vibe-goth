@@ -803,8 +803,12 @@ func set_equipped_memento(id: String) -> void:
 	var next_id := id
 	if next_id != "" and find_memento(next_id) == null:
 		next_id = ""
+	var changed := next_id != _equipped_memento
 	_equipped_memento = next_id
-	if next_id != "":
+	# Only jump the selection when the equipped memento actually changes. The
+	# host re-syncs mementos after Amplify / Ascend, which must keep the card
+	# currently open in the progression view even if it is not the equipped one.
+	if changed and next_id != "":
 		var equipped_idx := _equipped_memento_index()
 		if equipped_idx >= 0:
 			_memento_index = equipped_idx

@@ -5453,6 +5453,39 @@ func _run_charactertest() -> void:
 				if character_menu._memento_ascend_material_bar == null or not character_menu._memento_ascend_material_bar.visible:
 					failures.append("Maxed memento Ascend view does not show the Material Cost panel")
 				await _send_key(KEY_ESCAPE)
+				# Regression: Amplifying an UNEQUIPPED memento from Switch must
+				# stay on that memento's Amplify view, not jump back to the
+				# equipped memento when the host re-syncs mementos.
+				if character_menu._memento_switch_btn != null:
+					character_menu._memento_switch_btn.pressed.emit()
+				await _wait_frames(1)
+				await _send_key(KEY_S)
+				if character_menu._memento_index != 1 or character_menu.get_selected_memento_id() != m1_id:
+					failures.append("Switch did not select unequipped %s for the amplify regression (index %d, selected '%s')" % [m1_id, character_menu._memento_index, character_menu.get_selected_memento_id()])
+				if character_menu._memento_switch_ascend_btn != null:
+					character_menu._memento_switch_ascend_btn.pressed.emit()
+				await _wait_frames(1)
+				if character_menu.get_memento_mode() != "ascend" or character_menu.get_selected_memento_id() != m1_id:
+					failures.append("Switch Amplify button did not open the Amplify view on unequipped %s (mode '%s', selected '%s')" % [m1_id, character_menu.get_memento_mode(), character_menu.get_selected_memento_id()])
+				var m1_lvl_before := character_menu.get_memento_level(m1_id)
+				_blood = maxi(_blood, m1.amplify_cost_at(m1_lvl_before, 0))
+				character_menu.refresh(_level, _blood, _stats, _level_up_cost(), player.hp, player.max_hp, player.stats.atk, player.stats.def, player.stats.crit_rate, player.stats.crit_dmg, player.stats.break_efficiency)
+				if character_menu._memento_ascend_confirm_btn != null:
+					character_menu._memento_ascend_confirm_btn.pressed.emit()
+				await _wait_frames(1)
+				if _equipped_memento != m0_id:
+					failures.append("Amplifying unequipped %s changed the equipped memento to '%s'" % [m1_id, _equipped_memento])
+				if character_menu.get_memento_mode() != "ascend" or character_menu._memento_index != 1 or character_menu.get_selected_memento_id() != m1_id:
+					failures.append("Amplifying unequipped %s jumped to '%s' (mode '%s', index %d) instead of staying on it" % [m1_id, character_menu.get_selected_memento_id(), character_menu.get_memento_mode(), character_menu._memento_index])
+				if character_menu._memento_ascend_title == null or character_menu._memento_ascend_title.text != m1.display_name:
+					failures.append("Amplify view after amplifying unequipped %s shows '%s' instead of its own title" % [m1_id, character_menu._memento_ascend_title.text if character_menu._memento_ascend_title != null else "<null>"])
+				if character_menu.get_memento_level(m1_id) != m1_lvl_before + 1:
+					failures.append("Amplifying unequipped %s did not raise its level (menu reads %d instead of %d)" % [m1_id, character_menu.get_memento_level(m1_id), m1_lvl_before + 1])
+				if character_menu.get_memento_level(m0_id) != m0.effective_max_level(m0.max_ascensions):
+					failures.append("Amplifying unequipped %s changed equipped %s's level" % [m1_id, m0_id])
+				await _send_key(KEY_ESCAPE)
+				if character_menu.get_memento_mode() != "detail" or character_menu._memento_index != 0 or character_menu.get_selected_memento_id() != m0_id:
+					failures.append("Esc after amplifying unequipped %s did not return to the equipped %s detail view" % [m1_id, m0_id])
 				# Restore the pre-test state: clear ascensions, unequip with ENTER
 				# on the detail view and put banked blood back.
 				_memento_ascensions.clear()
