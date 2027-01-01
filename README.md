@@ -814,6 +814,7 @@ Combat constants live at the top of their scripts:
   `memento_equip_requested`, `memento_amplify_requested`, `memento_ascend_requested`) is built in the
   same script; its illustrations live in `assets/mementos/`.
 - `scripts/memento_data.gd` — `MementoData` resource (`class_name`): exported identity (`id`,
+  `MIN_BONUS_SCALE` 0.05 (level-1 minimum share of max HP / ATK),
   `display_name`, `rarity` as 3 / 4 / 5 stars, `order`), progression (`level` default 1,
   `max_level` default 20, current `ascension` default 0, `max_ascensions` default 6,
   `ascension_level_step` 10, `ascend_cost`, `level_cost_base` 20, `level_cost_step` 10,
@@ -825,7 +826,8 @@ Combat constants live at the top of their scripts:
   resource's current `ascension`), `resolve_level(level, asc)` (clamps to
   1..effective_max_level, defaults to the resource's current `level`), `total_max_level()`
   (`max_level + ascension_level_step * max_ascensions`, 80 by default), `bonus_scale(asc, level)`
-  (`level / total_max_level`), `effective_hp(asc, level)` (`max_hp * bonus_scale`),
+  (5% `MIN_BONUS_SCALE` at level 1, ramping linearly to 100% at `total_max_level`),
+  `effective_hp(asc, level)` (`max_hp * bonus_scale`),
   `effective_atk(asc, level)` (`max_atk * bonus_scale`), `effective_max_level(asc)`
   (`max_level + ascension_level_step * asc`, 20 at 0, 80 at 6), `is_max_level(level, asc)`,
   `amplify_cost_at(level, asc)`, `ascend_cost_at(asc)`, `ascend_material_cost_at(asc)` and
@@ -1390,7 +1392,8 @@ godot.exe --headless --path . -- --startuptest
 # (greyed at ascension 0, one gold diamond lit per ascension point, all 6 at max),
 # ENTER equip / unequip
 # folding level-scaled
-# bonuses (max_hp / max_atk scaled by level / total_max_level) into BASE ATK and BASE HP dynamically from resource/player.tres and refreshing the
+# bonuses (max_hp / max_atk, 5% of max at Lv. 1 ramping linearly to 100% at Lv. 80) into
+# BASE ATK and BASE HP dynamically from resource/player.tres and refreshing the
 # Character stat strip, Switch view (3-column card grid + centre card + details, Equip / Switch /
 # Unequip, Esc back), Amplify / Ascend view (Amplify + Attune nav, level cap and HP / ATK next
 # previews: below the cap Material Cost is hidden and ENTER Amplifies with banked blood only to

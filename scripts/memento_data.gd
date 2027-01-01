@@ -8,14 +8,18 @@ extends Resource
 ## While a memento is in use, its flat HP / ATK bonus is folded into the hunter's
 ## BASE HP / BASE ATK on top of resource/player.tres. Each resource stores only
 ## the maximum bonus (`max_hp` / `max_atk`, reached at the maximum level) and
-## the effective bonus scales down automatically with the current level:
-## `max * level / total_max_level` (total_max_level = max_level +
-## ascension_level_step * max_ascensions, 80 by default). Below its current
+## the effective bonus scales down automatically with the current level: level
+## 1 grants `MIN_BONUS_SCALE` (5%) of the max, ramping linearly up to 100% at
+## total_max_level (max_level + ascension_level_step * max_ascensions, 80 by
+## default). Below its current
 ## level cap a memento is Amplified with banked blood only; every level raises
 ## its scaled bonus. Once it reaches the cap it is Ascended with banked blood
 ## plus `ascend_material_cost` of `ascend_material_name`: ascension runs from 0
 ## up to `max_ascensions` (6) and raises the level cap by `ascension_level_step`
 ## (max level 20 at ascension 0, +10 per ascension, 80 at ascension 6).
+
+## Minimum share of the max HP / ATK bonus granted at level 1 (5%).
+const MIN_BONUS_SCALE := 0.05
 
 ## Rarity tiers by star count: 3 = blue, 4 = purple, 5 = yellow.
 const RARITY_3_COLOR := Color(0.30, 0.58, 0.98)
@@ -55,7 +59,7 @@ const RARITY_5_COLOR := Color(0.98, 0.82, 0.32)
 ## Maximum flat bonus added to the hunter's BASE HP / BASE ATK while in use,
 ## reached at the maximum level (`max_level + ascension_level_step *
 ## max_ascensions`, Lv. 80 by default). The bonus applied at any lower level is
-## scaled down automatically: `max * level / total_max_level`.
+## scaled down automatically from 5% at level 1 up to 100% at max level.
 @export var max_hp := 0.0
 @export var max_atk := 0.0
 
@@ -106,10 +110,15 @@ func total_max_level() -> int:
 	return maxi(1, max_level + ascension_level_step * maxi(0, max_ascensions))
 
 
-## Level progress 0..1 toward the full `max_hp` / `max_atk` bonus.
+## Share of the full `max_hp` / `max_atk` bonus granted at a level: 5% at
+## level 1, ramping linearly to 100% at total_max_level().
 func bonus_scale(ascensions: int = -1, level_override: int = -1) -> float:
 	var lvl := resolve_level(level_override, ascensions)
-	return float(lvl) / float(total_max_level())
+	var max_lvl := total_max_level()
+	if max_lvl <= 1:
+		return 1.0
+	var progress := float(lvl - 1) / float(max_lvl - 1)
+	return MIN_BONUS_SCALE + (1.0 - MIN_BONUS_SCALE) * progress
 
 
 ## Effective base HP bonus at `ascensions` ascensions and `level_override` level:
