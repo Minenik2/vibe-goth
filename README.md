@@ -185,7 +185,8 @@ like *Zenless Zone Zero*: the new page fades in with a brief gold flash, the sta
   (yellow)**. The number of stars is shown in the rarity colour in a star row left-aligned
   directly above the illustration in the detail, Switch and Ascend views, and the framed card's
   outline, ornament tint and glow follow the memento's rarity colour; switch-grid tiles use
-  the same rarity outline.
+  the same rarity outline, and the currently equipped memento's tile carries a small gold check
+  badge in its top-right corner.
 
   The default view always shows the **currently equipped memento** (also on tab re-entry and
   after closing the Switch or Full Art views). When nothing is equipped it instead shows the
@@ -241,8 +242,8 @@ like *Zenless Zone Zero*: the new page fades in with a brief gold flash, the sta
   blinking for Amplify and at Ascension Complete.
   Confirming spends both blood and Vesper Essence, raises that memento's ascension count by one
   (up to `max_ascensions` = 6), grows its level cap by `ascension_level_step` (10, so max level
-  20 → 80), lights the next ascension diamond, adds an immediate `ASCENSION_BONUS_STEP` (5% of
-  max) spike to its HP / ATK scaling ramp, and leaves the memento below the new cap again so the
+  20 → 80), lights the next ascension diamond, adds an immediate `ASCENSION_BONUS_STEP` spike to
+  its HP / ATK scaling ramp, and leaves the memento below the new cap again so the
   view returns to **Amplify** without requiring materials until the next cap. Vesper Essence is banked by
   absorbing non-boss husks (`HARVEST_ESSENCE_REWARD`, 1 per husk) alongside their blood.
 
@@ -813,7 +814,7 @@ Combat constants live at the top of their scripts:
   `memento_equip_requested`, `memento_amplify_requested`, `memento_ascend_requested`) is built in the
   same script; its illustrations live in `assets/mementos/`.
 - `scripts/memento_data.gd` — `MementoData` resource (`class_name`): exported identity (`id`,
-  `MIN_BONUS_SCALE` 0.05 (level-1 minimum share of max HP / ATK), `ASCENSION_BONUS_STEP` 0.05
+  `MIN_BONUS_SCALE` 0.05 (level-1 minimum share of max HP / ATK), `ASCENSION_BONUS_STEP`
   (immediate share of max HP / ATK granted per ascension),
   `display_name`, `rarity` as 3 / 4 / 5 stars, `order`), progression (`level` default 1,
   `max_level` default 20, current `ascension` default 0, `max_ascensions` default 6,

@@ -171,6 +171,32 @@ class RarityStars:
 			draw_polyline(outline, Color(1.0, 1.0, 1.0, 0.72), 1.1, true)
 
 
+## Small gold check medallion shown in the top-right corner of a Switch-grid
+## memento tile to mark the currently equipped memento.
+class EquippedBadge:
+	extends Control
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		custom_minimum_size = Vector2(18, 18)
+		resized.connect(queue_redraw)
+
+	func _draw() -> void:
+		if size.x <= 0.0 or size.y <= 0.0:
+			return
+		var c := size * 0.5
+		var r := minf(size.x, size.y) * 0.42
+		draw_circle(c, r + 1.4, Color(0.04, 0.035, 0.05, 0.90))
+		draw_circle(c, r, Color(0.98, 0.80, 0.42, 0.98))
+		draw_arc(c, r, 0.0, TAU, 24, Color(1.0, 0.94, 0.76, 0.96), 1.2, true)
+		var check := PackedVector2Array([
+			c + Vector2(-r * 0.46, 0.02),
+			c + Vector2(-r * 0.12, r * 0.36),
+			c + Vector2(r * 0.50, -r * 0.34),
+		])
+		draw_polyline(check, Color(0.12, 0.09, 0.06, 0.96), maxf(1.6, r * 0.24), true)
+
+
 ## Ascension diamond row shown below a memento title: `count` (max ascensions,
 ## 0-6) diamonds across, greyed out until earned; each ascension point lights
 ## one diamond in gold from left to right. When `blink_next` is on (the Ascend
@@ -677,6 +703,7 @@ var _memento_switch_action_btn: Button
 var _memento_switch_ascend_btn: Button
 var _memento_grid_buttons: Array[Button] = []
 var _memento_grid_stars: Array[RarityStars] = []
+var _memento_grid_equipped_badges: Array[EquippedBadge] = []
 var _memento_grid_levels: Array[Label] = []
 var _memento_back_switch_btn: Button
 
@@ -2812,6 +2839,19 @@ func _build_memento_switch_view() -> void:
 		stars.offset_bottom = -1.0
 		tile.add_child(stars)
 		_memento_grid_stars.append(stars)
+		var equipped_badge := EquippedBadge.new()
+		equipped_badge.name = "EquippedBadge"
+		equipped_badge.visible = false
+		equipped_badge.anchor_left = 1.0
+		equipped_badge.anchor_top = 0.0
+		equipped_badge.anchor_right = 1.0
+		equipped_badge.anchor_bottom = 0.0
+		equipped_badge.offset_left = -22.0
+		equipped_badge.offset_top = 3.0
+		equipped_badge.offset_right = -4.0
+		equipped_badge.offset_bottom = 21.0
+		tile.add_child(equipped_badge)
+		_memento_grid_equipped_badges.append(equipped_badge)
 		var lvl := _label("Lv. %d" % info.level, f_caps_med, 11, C_IVORY, 3, HORIZONTAL_ALIGNMENT_CENTER)
 		lvl.name = "LevelLabel"
 		lvl.anchor_left = 0.0
@@ -3350,6 +3390,8 @@ func _refresh_memento_views() -> void:
 		tile.modulate = Color(1, 1, 1, 1) if selected else Color(0.90, 0.90, 0.95, 0.94)
 		if i < _memento_grid_stars.size():
 			_memento_grid_stars[i].set_stars(_mementos[i].rarity, tile_color)
+		if i < _memento_grid_equipped_badges.size():
+			_memento_grid_equipped_badges[i].visible = equipped
 		if i < _memento_grid_levels.size():
 			_memento_grid_levels[i].text = "Lv. %d" % get_memento_level(tile_id)
 

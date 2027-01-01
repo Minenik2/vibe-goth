@@ -4679,7 +4679,7 @@ func _run_charactertest() -> void:
 					if minfo.effective_hp(0, 20) <= minfo.effective_hp(0, 1) or minfo.effective_hp(0, 20) >= minfo.max_hp:
 						failures.append("memento %s ascension-0 cap bonus is not between the 5%% minimum and max" % minfo.id)
 					# Each ascension gives an immediate spike in the scaling ramp
-					# at the same level (5% of max per ascension by default).
+					# at the same level (ASCENSION_BONUS_STEP of max).
 					var want_spike := minfo.max_hp * asc_total / float(maxi(1, minfo.max_ascensions))
 					var hp_spike := minfo.effective_hp(1, 20) - minfo.effective_hp(0, 20)
 					if hp_spike <= 0.0 or absf(hp_spike - want_spike) > 0.001:
@@ -5083,6 +5083,8 @@ func _run_charactertest() -> void:
 					failures.append("Switch view still shows rank badges")
 				if character_menu._memento_grid_stars.size() != mementos.size():
 					failures.append("Switch grid tiles are missing rarity stars (%d of %d)" % [character_menu._memento_grid_stars.size(), mementos.size()])
+				if character_menu._memento_grid_equipped_badges.size() != mementos.size():
+					failures.append("Switch grid tiles are missing equipped badges (%d of %d)" % [character_menu._memento_grid_equipped_badges.size(), mementos.size()])
 				else:
 					for gi in range(mementos.size()):
 						var ginfo: MementoData = mementos[gi]
@@ -5100,6 +5102,21 @@ func _run_charactertest() -> void:
 							var gpic_rect := gpic.get_global_rect()
 							if gstars_rect.size.x <= 0.0 or gstars_rect.end.y > gpic_rect.position.y + 2.0:
 								failures.append("Switch grid tile %s rarity stars are not above its image" % ginfo.id)
+						# Equipped memento wears a small check badge in the tile's
+						# top-right corner; every other tile leaves it hidden.
+						var gbadge := character_menu._memento_grid_equipped_badges[gi]
+						var should_show_badge := ginfo.id == character_menu._equipped_memento
+						if gbadge.visible != should_show_badge:
+							failures.append("Switch grid tile %s equipped badge visible=%s instead of %s" % [ginfo.id, str(gbadge.visible), str(should_show_badge)])
+						if gbadge.name != "EquippedBadge":
+							failures.append("Switch grid tile %s equipped badge is not named EquippedBadge" % ginfo.id)
+						if should_show_badge:
+							var gtile_rect := gtile.get_global_rect()
+							var gbadge_rect := gbadge.get_global_rect()
+							if gbadge_rect.size.x <= 0.0 or gbadge_rect.size.y <= 0.0:
+								failures.append("Switch grid tile %s equipped badge has no size" % ginfo.id)
+							elif gbadge_rect.position.x < gtile_rect.position.x + gtile_rect.size.x * 0.6 or gbadge_rect.end.x > gtile_rect.end.x + 1.0 or gbadge_rect.position.y < gtile_rect.position.y - 1.0 or gbadge_rect.position.y > gtile_rect.position.y + 8.0:
+								failures.append("Switch grid tile %s equipped badge is not in the top-right corner (badge %s, tile %s)" % [ginfo.id, str(gbadge_rect), str(gtile_rect)])
 				if character_menu._memento_switch_action_btn == null or character_menu._memento_switch_action_btn.text != "Unequip":
 					failures.append("Switch action reads '%s' on the equipped memento instead of Unequip" % (character_menu._memento_switch_action_btn.text if character_menu._memento_switch_action_btn != null else "<null>"))
 				# Switch: select the second card and press the action button; its
@@ -5157,6 +5174,11 @@ func _run_charactertest() -> void:
 				await _wait_frames(2)
 				if character_menu.get_memento_mode() != "switch" or character_menu._memento_index != 1 or character_menu._memento_switch_action_btn == null or character_menu._memento_switch_action_btn.text != "Unequip" or character_menu._memento_switch_status_label == null or character_menu._memento_switch_status_label.text != "In Use":
 					failures.append("reopening Switch after switching did not show %s as In Use with an Unequip action" % m1_id)
+				if character_menu._memento_grid_equipped_badges.size() == mementos.size():
+					for gi in range(mementos.size()):
+						var expect_badge := mementos[gi].id == m1_id
+						if character_menu._memento_grid_equipped_badges[gi].visible != expect_badge:
+							failures.append("after switching, Switch grid tile %s equipped badge visible=%s instead of %s" % [mementos[gi].id, str(character_menu._memento_grid_equipped_badges[gi].visible), str(expect_badge)])
 				if character_menu._memento_switch_action_btn != null:
 					character_menu._memento_switch_action_btn.pressed.emit()
 				if _equipped_memento != "":
