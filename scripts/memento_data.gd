@@ -11,7 +11,9 @@ extends Resource
 ## the effective bonus scales down automatically with the current level: level
 ## 1 grants `MIN_BONUS_SCALE` (5%) of the max, ramping linearly up to 100% at
 ## total_max_level (max_level + ascension_level_step * max_ascensions, 80 by
-## default). Below its current
+## default). Every ascension also adds an immediate spike of
+## `ASCENSION_BONUS_STEP` (5% of max) to the ramp, with the level ramp filling
+## the remaining share so Lv. 80 at max ascension still grants 100%. Below its current
 ## level cap a memento is Amplified with banked blood only; every level raises
 ## its scaled bonus. Once it reaches the cap it is Ascended with banked blood
 ## plus `ascend_material_cost` of `ascend_material_name`: ascension runs from 0
@@ -20,6 +22,9 @@ extends Resource
 
 ## Minimum share of the max HP / ATK bonus granted at level 1 (5%).
 const MIN_BONUS_SCALE := 0.05
+## Immediate share of the max HP / ATK bonus granted by each ascension (5% of
+## max per ascension, 30% at max ascension 6); the level ramp covers the rest.
+const ASCENSION_BONUS_STEP := 0.05
 
 ## Rarity tiers by star count: 3 = blue, 4 = purple, 5 = yellow.
 const RARITY_3_COLOR := Color(0.30, 0.58, 0.98)
@@ -110,15 +115,24 @@ func total_max_level() -> int:
 	return maxi(1, max_level + ascension_level_step * maxi(0, max_ascensions))
 
 
-## Share of the full `max_hp` / `max_atk` bonus granted at a level: 5% at
-## level 1, ramping linearly to 100% at total_max_level().
+## Share of the full `max_hp` / `max_atk` bonus granted at an ascension /
+## level: 5% at level 1, ramping linearly with the remaining share up to 100%
+## at total_max_level(), plus an immediate `ASCENSION_BONUS_STEP` spike for
+## every ascension.
 func bonus_scale(ascensions: int = -1, level_override: int = -1) -> float:
+	var asc := resolve_ascension(ascensions)
 	var lvl := resolve_level(level_override, ascensions)
 	var max_lvl := total_max_level()
-	if max_lvl <= 1:
-		return 1.0
-	var progress := float(lvl - 1) / float(max_lvl - 1)
-	return MIN_BONUS_SCALE + (1.0 - MIN_BONUS_SCALE) * progress
+	var max_asc := maxi(0, max_ascensions)
+	var asc_total := minf(ASCENSION_BONUS_STEP * float(max_asc), 1.0 - MIN_BONUS_SCALE)
+	var asc_share := 0.0
+	if max_asc > 0:
+		asc_share = asc_total * float(asc) / float(max_asc)
+	var level_span := maxf(0.0, 1.0 - MIN_BONUS_SCALE - asc_total)
+	var progress := 0.0
+	if max_lvl > 1:
+		progress = float(lvl - 1) / float(max_lvl - 1)
+	return clampf(MIN_BONUS_SCALE + level_span * progress + asc_share, MIN_BONUS_SCALE, 1.0)
 
 
 ## Effective base HP bonus at `ascensions` ascensions and `level_override` level:

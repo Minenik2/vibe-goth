@@ -140,8 +140,8 @@ var _stats: Dictionary = {"str": 10, "erosion": 10, "con": 10}
 ## bonuses are folded into the hunter's base ATK / HP by _apply_player_stats().
 var _equipped_memento := ""
 ## Per-memento ascension counts (memento id -> int). Each ascension raises the
-## memento's level cap, and its max_hp / max_atk bonus scales automatically
-## with its current level (5% at level 1 up to 100% at total_max_level).
+## memento's level cap and adds an immediate spike to its max_hp / max_atk
+## scaling ramp (5% at level 1, up to 100% at total_max_level).
 var _memento_ascensions: Dictionary = {}
 ## Per-memento Amplify levels (memento id -> int); missing ids fall back to the
 ## editable resource's current `level`.
@@ -4671,13 +4671,25 @@ func _run_charactertest() -> void:
 						failures.append("memento %s level-1 HP / ATK bonus is not the 5%% minimum of max (%.2f / %.2f)" % [minfo.id, minfo.effective_hp(0, 1), minfo.effective_atk(0, 1)])
 					if MementoData.MIN_BONUS_SCALE < 0.05 - 0.0001:
 						failures.append("MementoData minimum bonus scale is %.3f instead of at least 0.05" % MementoData.MIN_BONUS_SCALE)
-					var want_lv40 := MementoData.MIN_BONUS_SCALE + (1.0 - MementoData.MIN_BONUS_SCALE) * 39.0 / float(total_cap - 1)
+					var asc_total := minf(MementoData.ASCENSION_BONUS_STEP * float(minfo.max_ascensions), 1.0 - MementoData.MIN_BONUS_SCALE)
+					var level_span := 1.0 - MementoData.MIN_BONUS_SCALE - asc_total
+					var want_lv40 := MementoData.MIN_BONUS_SCALE + asc_total + level_span * 39.0 / float(total_cap - 1)
 					if absf(minfo.effective_hp(6, 40) - minfo.max_hp * want_lv40) > 0.001:
-						failures.append("memento %s level-40 HP bonus did not ramp linearly from the 5%% minimum (%.2f instead of %.2f)" % [minfo.id, minfo.effective_hp(6, 40), minfo.max_hp * want_lv40])
+						failures.append("memento %s level-40 HP bonus did not follow the level ramp with the ascension spike (%.2f instead of %.2f)" % [minfo.id, minfo.effective_hp(6, 40), minfo.max_hp * want_lv40])
 					if minfo.effective_hp(0, 20) <= minfo.effective_hp(0, 1) or minfo.effective_hp(0, 20) >= minfo.max_hp:
 						failures.append("memento %s ascension-0 cap bonus is not between the 5%% minimum and max" % minfo.id)
-					if absf(minfo.effective_hp(1, 20) - minfo.effective_hp(0, 20)) > 0.001:
-						failures.append("memento %s bonus changed on ascension instead of scaling by level only" % minfo.id)
+					# Each ascension gives an immediate spike in the scaling ramp
+					# at the same level (5% of max per ascension by default).
+					var want_spike := minfo.max_hp * asc_total / float(maxi(1, minfo.max_ascensions))
+					var hp_spike := minfo.effective_hp(1, 20) - minfo.effective_hp(0, 20)
+					if hp_spike <= 0.0 or absf(hp_spike - want_spike) > 0.001:
+						failures.append("memento %s ascension HP spike reads %.2f instead of %.2f (%.2f -> %.2f)" % [minfo.id, hp_spike, want_spike, minfo.effective_hp(0, 20), minfo.effective_hp(1, 20)])
+					var want_atk_spike := minfo.max_atk * asc_total / float(maxi(1, minfo.max_ascensions))
+					var atk_spike := minfo.effective_atk(1, 20) - minfo.effective_atk(0, 20)
+					if atk_spike <= 0.0 or absf(atk_spike - want_atk_spike) > 0.001:
+						failures.append("memento %s ascension ATK spike reads %.2f instead of %.2f (%.2f -> %.2f)" % [minfo.id, atk_spike, want_atk_spike, minfo.effective_atk(0, 20), minfo.effective_atk(1, 20)])
+					if minfo.effective_hp(2, 20) <= minfo.effective_hp(1, 20) or minfo.effective_hp(6, 20) >= minfo.max_hp:
+						failures.append("memento %s ascension spikes did not stack monotonically below max level" % minfo.id)
 					seen_rarities[minfo.rarity] = true
 					if minfo.image == "" or not FileAccess.file_exists(minfo.image):
 						failures.append("memento %s illustration is missing (%s)" % [minfo.id, minfo.image])

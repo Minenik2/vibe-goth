@@ -241,10 +241,9 @@ like *Zenless Zone Zero*: the new page fades in with a brief gold flash, the sta
   blinking for Amplify and at Ascension Complete.
   Confirming spends both blood and Vesper Essence, raises that memento's ascension count by one
   (up to `max_ascensions` = 6), grows its level cap by `ascension_level_step` (10, so max level
-  20 → 80), lights the next ascension diamond, raises the bonus that further levels can reach,
-  and leaves the memento below the new cap again so the view returns to **Amplify** without
-  requiring materials until the next cap (ascending itself does not change the level-scaled
-  bonus). Vesper Essence is banked by
+  20 → 80), lights the next ascension diamond, adds an immediate `ASCENSION_BONUS_STEP` (5% of
+  max) spike to its HP / ATK scaling ramp, and leaves the memento below the new cap again so the
+  view returns to **Amplify** without requiring materials until the next cap. Vesper Essence is banked by
   absorbing non-boss husks (`HARVEST_ESSENCE_REWARD`, 1 per husk) alongside their blood.
 
   An equipped memento folds its level-scaled bonuses (`max_hp` / `max_atk` scaled down to its
@@ -814,7 +813,8 @@ Combat constants live at the top of their scripts:
   `memento_equip_requested`, `memento_amplify_requested`, `memento_ascend_requested`) is built in the
   same script; its illustrations live in `assets/mementos/`.
 - `scripts/memento_data.gd` — `MementoData` resource (`class_name`): exported identity (`id`,
-  `MIN_BONUS_SCALE` 0.05 (level-1 minimum share of max HP / ATK),
+  `MIN_BONUS_SCALE` 0.05 (level-1 minimum share of max HP / ATK), `ASCENSION_BONUS_STEP` 0.05
+  (immediate share of max HP / ATK granted per ascension),
   `display_name`, `rarity` as 3 / 4 / 5 stars, `order`), progression (`level` default 1,
   `max_level` default 20, current `ascension` default 0, `max_ascensions` default 6,
   `ascension_level_step` 10, `ascend_cost`, `level_cost_base` 20, `level_cost_step` 10,
@@ -826,7 +826,8 @@ Combat constants live at the top of their scripts:
   resource's current `ascension`), `resolve_level(level, asc)` (clamps to
   1..effective_max_level, defaults to the resource's current `level`), `total_max_level()`
   (`max_level + ascension_level_step * max_ascensions`, 80 by default), `bonus_scale(asc, level)`
-  (5% `MIN_BONUS_SCALE` at level 1, ramping linearly to 100% at `total_max_level`),
+  (5% `MIN_BONUS_SCALE` at level 1 plus `ASCENSION_BONUS_STEP` × ascension spike, with the level
+  ramp filling the remaining span to 100% at `total_max_level`),
   `effective_hp(asc, level)` (`max_hp * bonus_scale`),
   `effective_atk(asc, level)` (`max_atk * bonus_scale`), `effective_max_level(asc)`
   (`max_level + ascension_level_step * asc`, 20 at 0, 80 at 6), `is_max_level(level, asc)`,
