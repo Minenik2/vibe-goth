@@ -142,9 +142,11 @@ like *Zenless Zone Zero*: the new page fades in with a brief gold flash, the sta
   behind his shoulder. The page shows soul level, banked blood and a bar toward the next
   offering cost (`45 + (level − 1) × 20`), then a horizontal **stat strip** of five icons with
   live values: **HP**, **ATK**, **DEF**, **CRIT RATE** and **CRIT DMG**, followed by a `...`
-  more button. Clicking the strip (or the button) opens the **stat sheet** overlay: a dark
-  centered panel with **Base Stats** rows (HP, ATK, DEF, CRIT Rate, CRIT DMG — icon, label,
-  base value and bonus) and an **Advanced Stats** section containing only
+  more button. Clicking the strip (or the button) opens the **stat sheet** overlay: a full-screen
+  frosted-glass menu over a blurred, translucent backdrop (`shaders/ui_blur.gdshader`) with
+  **Base Stats** rows (HP, ATK, DEF, CRIT Rate, CRIT DMG — icon, label,
+  base value and bonus) inside a vertical scroll area whose scroll bar only appears once the
+  stats/breakdowns outgrow the panel height, and an **Advanced Stats** section containing only
   **Break Efficiency**, with a circled **i** button that reveals (and hides on a second click) the
   explanation *"The higher the character's break efficiency, the faster you build up the enemy's stun bar."* Clicking anywhere on a Base Stats row (or its trailing **▼ / ▲** chevron) toggles its breakdown; inside the sheet **W** / **S**
   (or **Up** / **Down**) select a row and **Right** / **Left** (or **D** / **A**, or **Enter** /
@@ -1256,6 +1258,7 @@ scripts/
                        driven by GameSettings.psx_filter
 shaders/
   ps2.gdshader         Screen-space pixelization, colour posterization, 4x4 Bayer dither
+  ui_blur.gdshader     Frosted-glass menu backdrop: gaussian-blurred screen sample + tint/dim
   sky.gdshader         Blood moon, halo, clouds, stars, crimson horizon
   stone.gdshader       Procedural gothic masonry with moss and rim light
   ground.gdshader      Soil, heather and wet patches
@@ -1384,10 +1387,13 @@ godot.exe --headless --path . -- --startuptest
 # locked) and checks the live record on the Character page (level 3 / 95 blood
 # / 85 cost, hunter base stats mirror resource/player.tres, stat strip (HP/ATK
 # from the resource plus attribute bonuses, with default CRIT RATE 5.5% /
-# CRIT DMG 150.0%), clicking it opens the stat sheet with Base Stats rows and Advanced
-# Stats Break Efficiency 11 plus the click-toggled info explanation, expandable ▼/▲
-# breakdowns (Base Level ATK / Base Memento ATK / Overworld Bonus ATK via chevron and
-# arrow keys, with overworld field ATK feeding live ATK, strikes and the breakdown),
+# CRIT DMG 150.0%), clicking it opens the full-screen stat sheet with its blurred
+# frosted-glass backdrop (ui_blur shader), scrollable stats body (auto scrollbar that
+# appears only when a tall filler row overflows and hides again when removed), Base
+# Stats rows and Advanced Stats Break Efficiency 11 plus the click-toggled info
+# explanation, expandable ▼/▲ breakdowns (Base Level ATK / Base Memento ATK /
+# Overworld Bonus ATK via whole-row click, chevron and arrow keys, with overworld
+# field ATK feeding live ATK, strikes and the breakdown),
 # closed by Esc / the close button, three attribute rows Strength 12 / Erosion 11 / Constitution 10 with
 # only full names + scores and simple hover explanations,
 # PlayerStats level 3 and ATK/HP/DEF/CRIT/Break Efficiency totals, ATK-scaled strike damage,
@@ -1520,8 +1526,8 @@ godot.exe --path . --resolution 1280x720 -- --shots=C:\temp\cv_shots --only=star
 # (passive medallion clicked, detail panel expanded on ABOUT) and
 # 65_talents_details (panel switched to DETAILS), then 66_talents_strike_about
 # and 67_talents_strike_details (Basic Attack ABOUT / DMG percentages), and
-# 68_character_stat_sheet / 69_character_stat_sheet_tip (the Character stat
-# sheet overlay open, then with the Break Efficiency explanation clicked open) –
+# 68_character_stat_sheet / 69_character_stat_sheet_tip (the full-screen frosted-glass
+# Character stat sheet overlay open, then with the Break Efficiency explanation clicked open) –
 # at showcase level 4 / 118 blood / mixed attributes (STR 13, ERO 12, CON 11,
 # with HP / ATK / DEF from resource/player.tres plus their attribute bonuses and
 # CRIT Rate 6.0% / CRIT DMG 150.0% / Break Efficiency 12).
@@ -1581,8 +1587,9 @@ view with the hunter top-centre above the ornate curved four-medallion constella
 64_talents_detail (Last Shot medallion clicked: arc slid left, detail panel expanded on ABOUT),
 65_talents_details (the same panel on its DETAILS rank-effects tab), 66_talents_strike_about
 (Basic Attack expanded on its five-strike Ammunition rules), 67_talents_strike_details (Basic
-Attack DETAILS listing the five strike DMG percentages), 68_character_stat_sheet (the stat
-sheet overlay with ATK breakdown expanded: Base Level ATK / Base Memento ATK / Overworld Bonus
+Attack DETAILS listing the five strike DMG percentages), 68_character_stat_sheet (the full-screen
+frosted-glass stat sheet overlay over the blurred menu with ATK breakdown expanded: Base Level
+ATK / Base Memento ATK / Overworld Bonus
 ATK, a memento equipped and sample field bonus applied, plus Advanced Stats Break Efficiency)
 and 69_character_stat_sheet_tip (the same sheet with the Break Efficiency info-circle
 explanation clicked open); in the default

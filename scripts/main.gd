@@ -4599,6 +4599,62 @@ func _run_charactertest() -> void:
 							failures.append("clearing Overworld Bonus ATK did not restore live ATK (got %.2f instead of %.2f)" % [player.stats.atk, atk_before_overworld])
 						if atk_detail_rows.has("overworld_bonus_atk") and (atk_detail_rows["overworld_bonus_atk"]["value"] as Label).text != "%d" % roundi(player.stats.bonus_atk):
 							failures.append("clearing Overworld Bonus ATK did not restore the field bonus row")
+				# Full-screen frosted-glass stat menu: blurred translucent backdrop
+				# over the menu, panel filling the viewport, and an auto scrollbar
+				# that only appears once the stats outgrow the available height.
+				if character_menu._stat_sheet_backdrop == null:
+					failures.append("stat sheet is missing its blurred backdrop")
+				else:
+					var bd := character_menu._stat_sheet_backdrop
+					if bd.anchor_left != 0.0 or bd.anchor_top != 0.0 or bd.anchor_right != 1.0 or bd.anchor_bottom != 1.0:
+						failures.append("stat sheet blur backdrop does not cover the full screen")
+					if not (bd.material is ShaderMaterial) or (bd.material as ShaderMaterial).shader == null:
+						failures.append("stat sheet backdrop does not use a blur ShaderMaterial")
+					elif not (bd.material as ShaderMaterial).shader.resource_path.ends_with("ui_blur.gdshader"):
+						failures.append("stat sheet backdrop shader is not shaders/ui_blur.gdshader")
+				if character_menu._stat_sheet_panel == null:
+					failures.append("stat sheet has no panel")
+				elif character_menu._stat_sheet_panel.anchor_right != 1.0 or character_menu._stat_sheet_panel.anchor_bottom != 1.0:
+					failures.append("stat sheet panel is not anchored as a full-screen menu")
+				if character_menu._stat_sheet_scroll == null or not (character_menu._stat_sheet_scroll is ScrollContainer):
+					failures.append("stat sheet has no scroll container for long stat lists")
+				elif character_menu._stat_sheet_body == null:
+					failures.append("stat sheet scroll has no content container")
+				else:
+					var sheet_scroll: ScrollContainer = character_menu._stat_sheet_scroll
+					var sheet_body: VBoxContainer = character_menu._stat_sheet_body
+					if sheet_scroll.vertical_scroll_mode != ScrollContainer.SCROLL_MODE_AUTO:
+						failures.append("stat sheet scroll does not auto-hide its bar when the stats fit")
+					if sheet_scroll.horizontal_scroll_mode != ScrollContainer.SCROLL_MODE_DISABLED:
+						failures.append("stat sheet scroll should not scroll horizontally")
+					for bi in range(character_menu._stat_sheet_base_rows.size()):
+						var bp: Control = character_menu._stat_sheet_base_rows[bi]["panel"]
+						if not sheet_scroll.is_ancestor_of(bp):
+							failures.append("stat sheet base row %d is not inside the scroll container" % bi)
+					if character_menu._stat_sheet_advanced_rows.size() > 0:
+						var ap: Control = character_menu._stat_sheet_advanced_rows[0]["panel"]
+						if not sheet_scroll.is_ancestor_of(ap):
+							failures.append("stat sheet advanced row is not inside the scroll container")
+					await _wait_frames(2)
+					var vp_rect := get_viewport().get_visible_rect().size
+					if character_menu._stat_sheet_panel != null:
+						var panel_rect := character_menu._stat_sheet_panel.get_global_rect()
+						if panel_rect.size.x < vp_rect.x - 160.0 or panel_rect.size.y < vp_rect.y - 120.0:
+							failures.append("stat sheet panel does not fill the menu screen (%.0fx%.0f in %.0fx%.0f)" % [panel_rect.size.x, panel_rect.size.y, vp_rect.x, vp_rect.y])
+					var vbar := sheet_scroll.get_v_scroll_bar()
+					if vbar.visible or vbar.max_value > vbar.page + 0.5:
+						failures.append("stat sheet shows a scrollbar while the stats fit (visible=%s, max=%.1f, page=%.1f)" % [str(vbar.visible), vbar.max_value, vbar.page])
+					var filler := Control.new()
+					filler.custom_minimum_size = Vector2(0, 1600)
+					filler.mouse_filter = Control.MOUSE_FILTER_IGNORE
+					sheet_body.add_child(filler)
+					await _wait_frames(2)
+					if not vbar.visible or vbar.max_value <= vbar.page + 0.5:
+						failures.append("stat sheet did not add a scrollbar when the stats grew long (visible=%s, max=%.1f, page=%.1f)" % [str(vbar.visible), vbar.max_value, vbar.page])
+					filler.queue_free()
+					await _wait_frames(2)
+					if vbar.visible:
+						failures.append("stat sheet scrollbar stayed visible after the stats fit again")
 			# Esc closes the stat sheet first, leaving the character menu open.
 			await _send_key(KEY_ESCAPE)
 			await _wait_frames(2)

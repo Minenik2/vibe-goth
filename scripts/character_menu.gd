@@ -606,6 +606,10 @@ var _stat_strip_labels: Dictionary = {}
 var _stat_strip_hovered := false
 # Full stat sheet opened by clicking the Character page summary strip.
 var _stat_sheet: Control
+var _stat_sheet_backdrop: ColorRect
+var _stat_sheet_scroll: ScrollContainer
+var _stat_sheet_body: VBoxContainer
+var _stat_sheet_hint: Label
 var _stat_sheet_panel: PanelContainer
 var _stat_sheet_close_btn: Button
 var _stat_sheet_base_rows: Array[Dictionary] = []
@@ -1124,6 +1128,8 @@ func _refresh_hint() -> void:
 	if _stat_sheet_open:
 		_hint_label.visible = true
 		_hint_label.text = "W / S  ·  SELECT STAT        →  ·  EXPAND        ←  ·  COLLAPSE        ESC  ·  CLOSE"
+		if _stat_sheet_hint != null:
+			_stat_sheet_hint.text = _hint_label.text
 		return
 	var close_key := GameSettings.binding_text_short("character_menu")
 	if close_key == "UNBOUND" or close_key == "":
@@ -2137,6 +2143,7 @@ func _select_stat_sheet_row(index: int, silent: bool = false) -> void:
 		return
 	_stat_sheet_selected = next
 	_paint_stat_sheet_selection()
+	_ensure_stat_sheet_row_visible(str(_stat_sheet_base_rows[next].get("id", "")))
 	if not silent:
 		_play_ui("play_ui_hover")
 
@@ -2188,9 +2195,11 @@ func _on_break_info_pressed() -> void:
 		_play_ui("play_ui_hover")
 
 
-## Builds the stat sheet overlay: a dark centered panel showing Base Stats
-## (HP / ATK / DEF / CRIT Rate / CRIT DMG) and Advanced Stats (Break Efficiency
-## only, with a circled info button that toggles the break-meter explanation on click).
+## Builds the stat sheet overlay: a full-screen frosted-glass menu (blurred
+## translucent backdrop) showing Base Stats (HP / ATK / DEF / CRIT Rate / CRIT
+## DMG) and Advanced Stats (Break Efficiency only, with a circled info button
+## that toggles the break-meter explanation on click). The stats body scrolls
+## vertically whenever the rows/breakdowns exceed the panel height.
 func _build_stat_sheet() -> void:
 	_stat_sheet = Control.new()
 	_stat_sheet.name = "StatSheet"
@@ -2200,32 +2209,44 @@ func _build_stat_sheet() -> void:
 	_stat_sheet.gui_input.connect(_on_stat_sheet_scrim_input)
 	_root.add_child(_stat_sheet)
 
-	var scrim := ColorRect.new()
-	scrim.name = "StatSheetScrim"
-	scrim.color = Color(0.010, 0.006, 0.014, 0.66)
-	scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_stat_sheet.add_child(scrim)
+	# Full-screen frosted-glass backdrop: subtly blurs the stage and menu UI
+	# behind the stat sheet rather than covering them with a flat dark scrim.
+	_stat_sheet_backdrop = ColorRect.new()
+	_stat_sheet_backdrop.name = "StatSheetBackdrop"
+	_stat_sheet_backdrop.color = Color.WHITE
+	_stat_sheet_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_stat_sheet_backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var blur_mat := ShaderMaterial.new()
+	blur_mat.shader = load("res://shaders/ui_blur.gdshader")
+	blur_mat.set_shader_parameter("blur_radius", 5.0)
+	blur_mat.set_shader_parameter("tint_strength", 0.44)
+	blur_mat.set_shader_parameter("tint", Color(0.024, 0.016, 0.036, 1.0))
+	blur_mat.set_shader_parameter("brightness", 0.70)
+	_stat_sheet_backdrop.material = blur_mat
+	_stat_sheet.add_child(_stat_sheet_backdrop)
 
-	var center := CenterContainer.new()
-	center.name = "StatSheetCenter"
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_stat_sheet.add_child(center)
-
+	# Full-menu glass panel filling the screen with slim margins so a rim of
+	# the blurred menu stays visible around it (and clicking it closes).
 	_stat_sheet_panel = PanelContainer.new()
 	_stat_sheet_panel.name = "StatSheetPanel"
-	_stat_sheet_panel.custom_minimum_size = Vector2(648, 0)
+	_stat_sheet_panel.anchor_left = 0.0
+	_stat_sheet_panel.anchor_top = 0.0
+	_stat_sheet_panel.anchor_right = 1.0
+	_stat_sheet_panel.anchor_bottom = 1.0
+	_stat_sheet_panel.offset_left = 56.0
+	_stat_sheet_panel.offset_top = 20.0
+	_stat_sheet_panel.offset_right = -56.0
+	_stat_sheet_panel.offset_bottom = -20.0
 	_stat_sheet_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	var sheet_sb := _flat(Color(0.030, 0.022, 0.034, 0.97), Color(0.80, 0.58, 0.38, 0.72), 1, 4, 28, 22, 4)
-	sheet_sb.shadow_color = Color(0.0, 0.0, 0.0, 0.58)
-	sheet_sb.shadow_size = 24
+	var sheet_sb := _flat(Color(0.034, 0.024, 0.040, 0.62), Color(0.80, 0.58, 0.38, 0.62), 1, 6, 34, 22, 4)
+	sheet_sb.shadow_color = Color(0.0, 0.0, 0.0, 0.42)
+	sheet_sb.shadow_size = 22
 	_stat_sheet_panel.add_theme_stylebox_override("panel", sheet_sb)
-	center.add_child(_stat_sheet_panel)
+	_stat_sheet.add_child(_stat_sheet_panel)
 
 	var v := VBoxContainer.new()
 	v.name = "StatSheetBody"
-	v.add_theme_constant_override("separation", 8)
+	v.add_theme_constant_override("separation", 10)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_stat_sheet_panel.add_child(v)
 
@@ -2268,12 +2289,43 @@ func _build_stat_sheet() -> void:
 	top_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(top_rule)
 
+	# Scrollable stats body: rows live inside a vertical ScrollContainer whose
+	# bar stays hidden until the list (or an expanded breakdown) outgrows the
+	# available height.
+	_stat_sheet_scroll = ScrollContainer.new()
+	_stat_sheet_scroll.name = "StatSheetScroll"
+	_stat_sheet_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_stat_sheet_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_stat_sheet_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_stat_sheet_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_stat_sheet_scroll.mouse_filter = Control.MOUSE_FILTER_PASS
+	v.add_child(_stat_sheet_scroll)
+	var stat_scroll_bar := _stat_sheet_scroll.get_v_scroll_bar()
+	stat_scroll_bar.custom_minimum_size = Vector2(6, 0)
+	var sb_bg := StyleBoxFlat.new()
+	sb_bg.bg_color = Color(0.10, 0.07, 0.09, 0.45)
+	sb_bg.set_corner_radius_all(3)
+	var sb_grab := StyleBoxFlat.new()
+	sb_grab.bg_color = Color(0.80, 0.58, 0.38, 0.68)
+	sb_grab.set_corner_radius_all(3)
+	stat_scroll_bar.add_theme_stylebox_override("scroll", sb_bg)
+	stat_scroll_bar.add_theme_stylebox_override("grabber", sb_grab)
+	stat_scroll_bar.add_theme_stylebox_override("grabber_highlight", sb_grab)
+	stat_scroll_bar.add_theme_stylebox_override("grabber_pressed", sb_grab)
+
+	_stat_sheet_body = VBoxContainer.new()
+	_stat_sheet_body.name = "StatSheetContent"
+	_stat_sheet_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_stat_sheet_body.add_theme_constant_override("separation", 8)
+	_stat_sheet_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stat_sheet_scroll.add_child(_stat_sheet_body)
+
 	# Base Stats.
 	var base_head := HBoxContainer.new()
 	base_head.name = "BaseStatsHeader"
 	base_head.add_theme_constant_override("separation", 12)
 	base_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	v.add_child(base_head)
+	_stat_sheet_body.add_child(base_head)
 	var base_title := _label("Base Stats", f_caps_med, 16, C_GOLD, 3)
 	base_title.name = "BaseStatsTitle"
 	base_head.add_child(base_title)
@@ -2293,7 +2345,7 @@ func _build_stat_sheet() -> void:
 	for info in STAT_SUMMARY:
 		var sid := str(info["id"])
 		var row := _build_stat_sheet_row(sid, str(info["sheet_label"]), str(info["icon"]), true, "")
-		v.add_child(row["panel"])
+		_stat_sheet_body.add_child(row["panel"])
 		var base_row := {"id": sid, "label": row["label"], "value": row["value"], "icon": row["icon"], "panel": row["panel"]}
 		if row.has("bonus"):
 			base_row["bonus"] = row["bonus"]
@@ -2314,7 +2366,7 @@ func _build_stat_sheet() -> void:
 	adv_head.name = "AdvancedStatsHeader"
 	adv_head.add_theme_constant_override("separation", 12)
 	adv_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	v.add_child(adv_head)
+	_stat_sheet_body.add_child(adv_head)
 	var adv_title := _label("Advanced Stats", f_caps_med, 16, C_GOLD, 3)
 	adv_title.name = "AdvancedStatsTitle"
 	adv_head.add_child(adv_title)
@@ -2335,16 +2387,18 @@ func _build_stat_sheet() -> void:
 	tip_sb.shadow_size = 10
 	_stat_sheet_tip.add_theme_stylebox_override("panel", tip_sb)
 	_stat_sheet_tip.visible = false
-	v.add_child(_stat_sheet_tip)
+	_stat_sheet_tip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_stat_sheet_body.add_child(_stat_sheet_tip)
 	_stat_sheet_tip_label = _label(BREAK_EFFICIENCY_HELP, f_body_i, 16, C_IVORY, 3)
 	_stat_sheet_tip_label.name = "BreakEfficiencyTipLabel"
 	_stat_sheet_tip_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_stat_sheet_tip_label.custom_minimum_size = Vector2(560, 0)
+	_stat_sheet_tip_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_stat_sheet_tip_label.custom_minimum_size = Vector2(0, 0)
 	_stat_sheet_tip.add_child(_stat_sheet_tip_label)
 
 	_stat_sheet_advanced_rows.clear()
 	var break_row := _build_stat_sheet_row("break", "Break Efficiency", "break", false, "info")
-	v.add_child(break_row["panel"])
+	_stat_sheet_body.add_child(break_row["panel"])
 	_break_efficiency_label = break_row["value"] as Label
 	_break_efficiency_label.name = "BreakEfficiencyValue"
 	_break_efficiency_label.text = "10"
@@ -2353,6 +2407,17 @@ func _build_stat_sheet() -> void:
 	_break_info_button.pressed.connect(_on_break_info_pressed)
 	_stat_sheet_values["break"] = _break_efficiency_label
 	_stat_sheet_advanced_rows.append({"id": "break", "label": break_row["label"], "value": _break_efficiency_label, "icon": break_row["icon"], "panel": break_row["panel"], "info": _break_info_button})
+
+	var foot_rule := ColorRect.new()
+	foot_rule.name = "StatSheetFooterRule"
+	foot_rule.color = Color(0.80, 0.58, 0.38, 0.22)
+	foot_rule.custom_minimum_size = Vector2(0, 1)
+	foot_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(foot_rule)
+	_stat_sheet_hint = _label("W / S  ·  SELECT STAT        →  ·  EXPAND        ←  ·  COLLAPSE        ESC  ·  CLOSE",
+		f_caps_small, 11, Color(0.72, 0.64, 0.60, 0.9), 3)
+	_stat_sheet_hint.name = "StatSheetHint"
+	v.add_child(_stat_sheet_hint)
 
 
 func _build_stat_sheet_row(key: String, row_label: String, icon_kind: String, has_bonus: bool, trailing: String) -> Dictionary:
@@ -2547,8 +2612,21 @@ func _set_stat_sheet_row_expanded(key: String, expanded: bool, silent: bool = fa
 		var chev := detail["chev"] as Button
 		chev.text = "▲" if expanded else "▼"
 		chev.tooltip_text = "Collapse breakdown" if expanded else "Expand breakdown"
+	if expanded:
+		call_deferred("_ensure_stat_sheet_row_visible", key)
 	if not silent:
 		_play_ui("play_ui_hover")
+
+
+## Keeps keyboard selection / an opened breakdown inside the stat sheet's
+## scroll viewport. Deferred so the new layout height is applied first.
+func _ensure_stat_sheet_row_visible(key: String) -> void:
+	if _stat_sheet_scroll == null or key == "":
+		return
+	for row in _stat_sheet_base_rows:
+		if str(row.get("id", "")) == key and row.has("panel"):
+			_stat_sheet_scroll.ensure_control_visible(row["panel"] as Control)
+			return
 
 
 func _collapse_all_stat_sheet_rows() -> void:
