@@ -146,7 +146,7 @@ like *Zenless Zone Zero*: the new page fades in with a brief gold flash, the sta
   centered panel with **Base Stats** rows (HP, ATK, DEF, CRIT Rate, CRIT DMG — icon, label,
   base value and bonus) and an **Advanced Stats** section containing only
   **Break Efficiency**, with a circled **i** button that reveals (and hides on a second click) the
-  explanation *"The higher the character's break efficiency, the faster you build up the enemy's stun bar."* Each Base Stats row has a clickable **▼ / ▲** chevron; inside the sheet **W** / **S**
+  explanation *"The higher the character's break efficiency, the faster you build up the enemy's stun bar."* Clicking anywhere on a Base Stats row (or its trailing **▼ / ▲** chevron) toggles its breakdown; inside the sheet **W** / **S**
   (or **Up** / **Down**) select a row and **Right** / **Left** (or **D** / **A**, or **Enter** /
   **Space**) expand or collapse its breakdown. The **ATK** breakdown follows the reference hierarchy:
   **Base ATK** is split into **Base Level ATK** (the editable `resource/player.tres` base) and

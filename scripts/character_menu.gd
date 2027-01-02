@@ -2148,7 +2148,8 @@ func _stat_sheet_selected_key() -> String:
 	return str(_stat_sheet_base_rows[_stat_sheet_selected]["id"])
 
 
-## Clicking anywhere on a Base Stats row selects it for keyboard expansion.
+## Clicking anywhere on a Base Stats row selects it and toggles its
+## breakdown, just like the trailing chevron button.
 func _on_stat_sheet_row_gui_input(event: InputEvent, key: String) -> void:
 	if not _stat_sheet_open or not (event is InputEventMouseButton):
 		return
@@ -2158,7 +2159,8 @@ func _on_stat_sheet_row_gui_input(event: InputEvent, key: String) -> void:
 	for i in range(_stat_sheet_base_rows.size()):
 		if str(_stat_sheet_base_rows[i]["id"]) == key:
 			_select_stat_sheet_row(i)
-			return
+			break
+	_toggle_stat_sheet_row(key)
 
 
 func _on_stat_sheet_close_pressed() -> void:
@@ -2358,6 +2360,8 @@ func _build_stat_sheet_row(key: String, row_label: String, icon_kind: String, ha
 	var panel := PanelContainer.new()
 	panel.name = "StatSheetRow_%s" % key
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	if trailing != "info":
+		panel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	panel.add_theme_stylebox_override("panel", _flat(Color(0.060, 0.044, 0.058, 0.86), Color(0.45, 0.35, 0.30, 0.35), 1, 2, 14, 9))
 	panel.gui_input.connect(_on_stat_sheet_row_gui_input.bind(key))
 	var stack := VBoxContainer.new()
