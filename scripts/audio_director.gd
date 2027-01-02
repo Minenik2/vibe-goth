@@ -40,7 +40,7 @@ const BUS_MUSIC := "Music"
 const BUS_SOUND := "Sound"
 const SETTINGS_PATH := "user://audio_settings.cfg"
 
-const TITLE_DB := -23.0
+const TITLE_DB := -15.0
 const EXPLORE_DB := -20.0
 const COMBAT_DB := -20.0
 const CHARACTER_DB := -20.0
