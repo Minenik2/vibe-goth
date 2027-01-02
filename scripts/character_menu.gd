@@ -2041,7 +2041,6 @@ func _on_stat_gui_input(event: InputEvent, i: int) -> void:
 	if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
 		_selected_stat = i
 		_paint_stat_rows()
-		_play_ui("play_ui_confirm")
 
 
 func _on_stat_hover(i: int) -> void:
